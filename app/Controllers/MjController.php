@@ -16,11 +16,30 @@ final class MjController
     public static function ensureTableExists(): void
     {
         try {
-            Database::fetchColumn('SELECT 1 FROM mj_requests LIMIT 1');
+            Database::fetchColumn('SELECT applicant_ktp_path, claim_token FROM mj_requests LIMIT 1');
+            return;
         } catch (\Throwable) {
+            $pdo = Database::connect();
             $sql = @file_get_contents(BASE_PATH . '/database/migrations/006_mj_requests.sql');
             if ($sql) {
-                Database::connect()->exec($sql);
+                $pdo->exec($sql);
+            }
+            $extraCols = [
+                'claim_token' => 'VARCHAR(64) NULL UNIQUE AFTER request_code',
+                'applicant_ktp_path' => 'VARCHAR(255) NULL AFTER applicant_relation',
+                'piket_notified_count' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER wa_send_error',
+                'assigned_officer_name' => 'VARCHAR(150) NULL AFTER piket_notified_count',
+                'assigned_officer_phone' => 'VARCHAR(40) NULL AFTER assigned_officer_name',
+                'assigned_at' => 'TIMESTAMP NULL AFTER assigned_officer_phone',
+            ];
+            foreach ($extraCols as $col => $def) {
+                $exists = Database::fetch(
+                    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mj_requests' AND COLUMN_NAME = ?",
+                    [$col]
+                );
+                if (!$exists) {
+                    $pdo->exec("ALTER TABLE mj_requests ADD COLUMN `{$col}` {$def}");
+                }
             }
         }
     }
@@ -204,18 +223,31 @@ final class MjController
                 ], null);
                 return;
             }
-            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-            $mime = $finfo ? (string) finfo_file($finfo, $ktpFile['tmp_name']) : '';
-            if ($finfo) {
-                finfo_close($finfo);
+            $mime = '';
+            if (function_exists('finfo_open')) {
+                $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+                if ($finfo) {
+                    $mime = (string) @finfo_file($finfo, $ktpFile['tmp_name']);
+                    @finfo_close($finfo);
+                }
+            } elseif (function_exists('mime_content_type')) {
+                $mime = (string) @mime_content_type($ktpFile['tmp_name']);
             }
             $allowedMimes = [
                 'image/jpeg' => 'jpg',
+                'image/jpg' => 'jpg',
                 'image/png' => 'png',
                 'image/webp' => 'webp',
                 'application/pdf' => 'pdf',
             ];
-            if (!isset($allowedMimes[$mime])) {
+            $ext = $allowedMimes[$mime] ?? '';
+            if ($ext === '') {
+                $rawExt = strtolower(pathinfo((string) ($ktpFile['name'] ?? ''), PATHINFO_EXTENSION));
+                if (in_array($rawExt, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
+                    $ext = $rawExt === 'jpeg' ? 'jpg' : $rawExt;
+                }
+            }
+            if ($ext === '') {
                 View::render('InformationCenter/mj_public_form', [
                     'pageTitle' => 'Formulir Permintaan Mobil Jenazah',
                     'submitted' => null,
@@ -230,7 +262,7 @@ final class MjController
             if (!is_dir($uploadDir)) {
                 @mkdir($uploadDir, 0755, true);
             }
-            $fileName = 'ktp_' . date('Ymd_His') . '_' . bin2hex(random_bytes(6)) . '.' . $allowedMimes[$mime];
+            $fileName = 'ktp_' . date('Ymd_His') . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
             if (move_uploaded_file($ktpFile['tmp_name'], $uploadDir . '/' . $fileName)) {
                 $ktpPath = 'uploads/mj_ktp/' . $fileName;
             }

@@ -85,15 +85,13 @@ $logoPath = $appSettings['official_logo_path'] ?? '';
             </div>
             <div class="col-md-5">
               <label class="form-label small fw-semibold">Hubungan dengan Jenazah *</label>
-              <input type="text" name="applicant_relation" list="relationPresets" class="form-control" value="<?= e($old['applicant_relation'] ?? '') ?>" placeholder="cth: Keluarga / Kerabat" required>
-              <datalist id="relationPresets">
-                <option value="Keluarga">
-                <option value="Anak">
-                <option value="Suami / Istri">
-                <option value="Kerabat">
-                <option value="Tetangga">
-                <option value="Petugas Rumah Sakit">
-              </datalist>
+              <?php $curRel = $old['applicant_relation'] ?? ''; ?>
+              <select name="applicant_relation" class="form-select" required>
+                <option value="">-- Pilih Hubungan --</option>
+                <?php foreach (['Keluarga', 'Suami / Istri', 'Anak', 'Orang Tua', 'Saudara Kandung', 'Kerabat', 'Tetangga', 'Petugas Rumah Sakit', 'Lainnya'] as $relOpt): ?>
+                  <option value="<?= e($relOpt) ?>" <?= $curRel === $relOpt ? 'selected' : '' ?>><?= e($relOpt) ?></option>
+                <?php endforeach; ?>
+              </select>
             </div>
             <div class="col-12">
               <label class="form-label small fw-semibold"><i class="fa-regular fa-id-card text-danger me-1"></i>Upload Foto KTP Pemohon *</label>
