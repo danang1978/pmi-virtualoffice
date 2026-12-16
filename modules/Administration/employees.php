@@ -114,6 +114,7 @@
         <option value="pegawai" <?= $typeFilter === 'pegawai' ? 'selected' : '' ?>>Hanya Staf / Pegawai</option>
         <option value="pengurus" <?= $typeFilter === 'pengurus' ? 'selected' : '' ?>>Hanya Pengurus</option>
         <option value="dewan_kehormatan" <?= $typeFilter === 'dewan_kehormatan' ? 'selected' : '' ?>>Hanya Dewan Kehormatan</option>
+        <option value="relawan" <?= $typeFilter === 'relawan' ? 'selected' : '' ?>>Hanya Relawan (Posko)</option>
       </select>
     </div>
     <div class="col-md-2">
@@ -145,11 +146,13 @@
                 $badgeCls = match ($emp['person_type']) {
                     'pengurus' => 'bg-danger-subtle text-danger',
                     'dewan_kehormatan' => 'bg-warning-subtle text-dark',
+                    'relawan' => 'bg-success-subtle text-success',
                     default => 'bg-primary-subtle text-primary',
                 };
                 $badgeLbl = match ($emp['person_type']) {
                     'pengurus' => 'Pengurus',
                     'dewan_kehormatan' => 'Dewan Kehormatan',
+                    'relawan' => 'Relawan',
                     default => 'Staf / Pegawai',
                 };
               ?>
@@ -157,7 +160,7 @@
             </td>
             <td class="small">
               <?php
-                if ($emp['person_type'] === 'pengurus' || $emp['person_type'] === 'dewan_kehormatan') {
+                if (in_array($emp['person_type'], ['pengurus', 'dewan_kehormatan', 'relawan'], true)) {
                     echo '<span class="fw-semibold">' . e($emp['position'] ?: $badgeLbl) . '</span>';
                 } else {
                     $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
@@ -225,6 +228,7 @@
               <option value="pegawai">Staf / Pegawai</option>
               <option value="pengurus">Pengurus</option>
               <option value="dewan_kehormatan">Dewan Kehormatan</option>
+              <option value="relawan">Relawan (Posko — tidak dihitung sbg pegawai)</option>
             </select>
           </div>
           <div class="col-md-7">
@@ -285,6 +289,7 @@
               <option value="pegawai">Staf / Pegawai</option>
               <option value="pengurus">Pengurus</option>
               <option value="dewan_kehormatan">Dewan Kehormatan</option>
+              <option value="relawan">Relawan (Posko — tidak dihitung sbg pegawai)</option>
             </select>
           </div>
           <div class="col-md-7"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" required></div>
@@ -350,7 +355,7 @@
 function togglePegawaiFields(selectEl) {
   const form = selectEl.closest('form');
   const row = form?.querySelector('.emp-pegawai-only');
-  const isNonPegawai = selectEl.value === 'pengurus' || selectEl.value === 'dewan_kehormatan';
+  const isNonPegawai = ['pengurus', 'dewan_kehormatan', 'relawan'].includes(selectEl.value);
   if (row) row.classList.toggle('d-none', isNonPegawai);
   const posInput = form?.querySelector('input[name="position"]');
   if (posInput) {
@@ -358,6 +363,8 @@ function togglePegawaiFields(selectEl) {
       posInput.placeholder = 'Ketua / Wakil Ketua / Sekretaris / Bendahara';
     } else if (selectEl.value === 'dewan_kehormatan') {
       posInput.placeholder = 'Ketua / Anggota Dewan Kehormatan';
+    } else if (selectEl.value === 'relawan') {
+      posInput.placeholder = 'Relawan Posko / KSR / TSR / Driver MJ';
     } else {
       posInput.placeholder = 'Staf / Pelaksana / Kepala Bagian';
     }
@@ -374,7 +381,7 @@ document.querySelectorAll('.btn-edit-emp').forEach(btn => {
     document.getElementById('editEmpForm').action = d.action || '';
     document.getElementById('editEmpModalTitle').textContent = 'Edit: ' + (d.name || '');
     const typeSel = document.getElementById('editPersonType');
-    typeSel.value = ['pegawai', 'pengurus', 'dewan_kehormatan'].includes(d.personType) ? d.personType : 'pegawai';
+    typeSel.value = ['pegawai', 'pengurus', 'dewan_kehormatan', 'relawan'].includes(d.personType) ? d.personType : 'pegawai';
     togglePegawaiFields(typeSel);
 
     document.getElementById('editName').value = d.name || '';

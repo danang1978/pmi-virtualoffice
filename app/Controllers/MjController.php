@@ -469,10 +469,10 @@ final class MjController
         ];
 
         $staffList = Database::fetchAll(
-            "SELECT id, name, phone_wa, unit_name, bagian_name, seksi_name
+            "SELECT id, name, person_type, phone_wa, unit_name, bagian_name, seksi_name
              FROM employees
-             WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai' AND phone_wa IS NOT NULL AND phone_wa != ''
-             ORDER BY name ASC"
+             WHERE deleted_at IS NULL AND is_active = 1 AND person_type IN ('pegawai', 'relawan') AND phone_wa IS NOT NULL AND phone_wa != ''
+             ORDER BY FIELD(person_type, 'relawan', 'pegawai'), name ASC"
         );
 
         View::render('InformationCenter/mj_dashboard', [

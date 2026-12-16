@@ -58,6 +58,9 @@
                 <label class="form-check small mb-0">
                   <input class="form-check-input" type="checkbox" name="piket_employee_ids[]" value="<?= (int) $st['id'] ?>" <?= in_array((int) $st['id'], $selIds, true) ? 'checked' : '' ?>>
                   <span class="fw-semibold"><?= e($st['name']) ?></span>
+                  <?php if (($st['person_type'] ?? '') === 'relawan'): ?>
+                    <span class="badge bg-success-subtle text-success" style="font-size:0.65rem;">Relawan</span>
+                  <?php endif; ?>
                   <span class="text-muted" style="font-size:0.72rem;">(<?= e($st['phone_wa']) ?>)</span>
                 </label>
               </div>

@@ -23,7 +23,7 @@ $pdo->exec("ALTER TABLE wa_bot_responses MODIFY COLUMN source_type ENUM('static_
 
 // Add person_type, unit_name, bagian_name, seksi_name & wa_group_jid to employees if missing
 $empCols = [
-    'person_type' => "ENUM('pegawai','pengurus','dewan_kehormatan') NOT NULL DEFAULT 'pegawai' AFTER department_id",
+    'person_type' => "ENUM('pegawai','pengurus','dewan_kehormatan','relawan') NOT NULL DEFAULT 'pegawai' AFTER department_id",
     'unit_name' => "VARCHAR(150) NULL AFTER person_type",
     'bagian_name' => "VARCHAR(150) NULL AFTER unit_name",
     'seksi_name' => "VARCHAR(150) NULL AFTER bagian_name",
@@ -38,7 +38,7 @@ foreach ($empCols as $col => $def) {
         $pdo->exec("ALTER TABLE employees ADD COLUMN `{$col}` {$def}");
     }
 }
-$pdo->exec("ALTER TABLE employees MODIFY COLUMN person_type ENUM('pegawai','pengurus','dewan_kehormatan') NOT NULL DEFAULT 'pegawai'");
+$pdo->exec("ALTER TABLE employees MODIFY COLUMN person_type ENUM('pegawai','pengurus','dewan_kehormatan','relawan') NOT NULL DEFAULT 'pegawai'");
 
 // Add birthday config columns to wa_bot_settings if missing
 $cols = [

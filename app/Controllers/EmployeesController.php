@@ -27,7 +27,7 @@ final class EmployeesController
             $sql .= ' AND e.department_id = ?';
             $params[] = $deptId;
         }
-        if (in_array($typeFilter, ['pegawai', 'pengurus', 'dewan_kehormatan'], true)) {
+        if (in_array($typeFilter, ['pegawai', 'pengurus', 'dewan_kehormatan', 'relawan'], true)) {
             $sql .= ' AND e.person_type = ?';
             $params[] = $typeFilter;
         }
@@ -102,11 +102,12 @@ final class EmployeesController
         }
 
         $rawType = (string) $request->input('person_type', 'pegawai');
-        $personType = in_array($rawType, ['pegawai', 'pengurus', 'dewan_kehormatan'], true) ? $rawType : 'pegawai';
+        $personType = in_array($rawType, ['pegawai', 'pengurus', 'dewan_kehormatan', 'relawan'], true) ? $rawType : 'pegawai';
         $phone = self::normalizeWaPhone((string) $request->input('phone_wa', ''));
         $defaultPos = match ($personType) {
             'pengurus' => 'Pengurus',
             'dewan_kehormatan' => 'Dewan Kehormatan',
+            'relawan' => 'Relawan / Posko',
             default => 'Staf / Pegawai',
         };
 
@@ -119,7 +120,7 @@ final class EmployeesController
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => $name,
             'position' => trim((string) $request->input('position', '')) ?: $defaultPos,
-            'employment_status' => in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap'),
+            'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap')),
             'phone_wa' => $phone,
             'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
             'email' => trim((string) $request->input('email', '')) ?: null,
@@ -137,7 +138,7 @@ final class EmployeesController
     {
         $id = (int) $request->param('id');
         $rawType = (string) $request->input('person_type', 'pegawai');
-        $personType = in_array($rawType, ['pegawai', 'pengurus', 'dewan_kehormatan'], true) ? $rawType : 'pegawai';
+        $personType = in_array($rawType, ['pegawai', 'pengurus', 'dewan_kehormatan', 'relawan'], true) ? $rawType : 'pegawai';
         $phone = self::normalizeWaPhone((string) $request->input('phone_wa', ''));
 
         Database::update('employees', [
@@ -149,7 +150,7 @@ final class EmployeesController
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => trim((string) $request->input('name', '')),
             'position' => trim((string) $request->input('position', '')) ?: null,
-            'employment_status' => in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap'),
+            'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap')),
             'phone_wa' => $phone,
             'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
             'email' => trim((string) $request->input('email', '')) ?: null,
@@ -220,6 +221,8 @@ final class EmployeesController
             $rawType = strtolower(trim((string) ($row[4] ?? '')));
             if (in_array($rawType, ['dewan_kehormatan', 'dewan kehormatan', 'dk'], true)) {
                 $personType = 'dewan_kehormatan';
+            } elseif ($rawType === 'relawan' || $rawType === 'posko') {
+                $personType = 'relawan';
             } elseif ($rawType === 'pengurus' || $rawType === 'pegawai' || $rawType === 'staf') {
                 $personType = $rawType === 'staf' ? 'pegawai' : $rawType;
             } else {
@@ -228,6 +231,7 @@ final class EmployeesController
             $defaultPos = match ($personType) {
                 'pengurus' => 'Pengurus',
                 'dewan_kehormatan' => 'Dewan Kehormatan',
+                'relawan' => 'Relawan / Posko',
                 default => 'Staf / Pegawai',
             };
             $position = trim((string) ($row[5] ?? '')) ?: $defaultPos;

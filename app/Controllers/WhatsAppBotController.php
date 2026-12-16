@@ -1008,7 +1008,10 @@ final class WhatsAppBotController
                 $targetType = $askDewan ? 'dewan_kehormatan'
                     : ($askPengurus && !$askPegawai ? 'pengurus'
                     : ($askPegawai && !$askPengurus ? 'pegawai' : 'all'));
-                $typeWhere = $targetType === 'all' ? '' : " AND e.person_type = '{$targetType}'";
+                // Exclude 'relawan' from Pegawai / Pengurus / Dewan Kehormatan counts & lists
+                $typeWhere = $targetType === 'all'
+                    ? " AND e.person_type IN ('pegawai','pengurus','dewan_kehormatan')"
+                    : " AND e.person_type = '{$targetType}'";
                 $labelCap = match ($targetType) {
                     'dewan_kehormatan' => 'Dewan Kehormatan',
                     'pengurus' => 'Pengurus',
