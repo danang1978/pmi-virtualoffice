@@ -11,6 +11,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\AIGatewayService;
+use App\Services\EofficeAgendaSyncService;
 use App\Services\NewsSearchService;
 use App\Services\UddSyncService;
 use App\Services\WeatherService;
@@ -1056,13 +1057,22 @@ final class WhatsAppBotController
                 $more = $total > 50 ? "\n\n_(Menampilkan 50 dari {$total} {$labelCap} aktif)_" : '';
                 return ($header ?: "👥 *Daftar {$labelCap} Aktif ({$total} orang):*\n\n") . implode("\n", $lines) . $more;
             })(),
-            'db_agendas' => (function () use ($header): string {
-                $items = Database::fetchAll("SELECT title, start_datetime, location FROM agendas WHERE start_datetime >= NOW() AND status != 'cancelled' ORDER BY start_datetime ASC LIMIT 5");
+            'db_agendas' => (function () use ($header, $queryText): string {
+                EofficeAgendaSyncService::ensureFresh(30);
+                if (preg_match('/hari\s+ini/i', $queryText)) {
+                    $items = Database::fetchAll("SELECT title, start_datetime, location, category FROM agendas WHERE DATE(start_datetime) = CURDATE() AND status != 'cancelled' ORDER BY start_datetime ASC LIMIT 10");
+                    if (empty($items)) {
+                        return $header . 'Tidak ada agenda kegiatan yang terjadwal untuk hari ini (' . date('d M Y') . ').';
+                    }
+                    $lines = array_map(fn($a, $i) => ($i + 1) . ". *{$a['title']}*\n   📅 " . format_date_id($a['start_datetime'], true) . ($a['location'] ? " | 📍 {$a['location']}" : '') . ($a['category'] ? " | 🏷️ {$a['category']}" : ''), $items, array_keys($items));
+                    return ($header ?: "📅 *Agenda Kegiatan Hari Ini (" . date('d M Y') . "):*\n\n") . implode("\n", $lines);
+                }
+                $items = Database::fetchAll("SELECT title, start_datetime, location, category FROM agendas WHERE DATE(start_datetime) >= CURDATE() AND status != 'cancelled' ORDER BY start_datetime ASC LIMIT 10");
                 if (empty($items)) {
                     return $header . 'Saat ini belum ada agenda kegiatan mendatang yang terjadwal.';
                 }
-                $lines = array_map(fn($a, $i) => ($i + 1) . ". *{$a['title']}*\n   📅 " . format_date_id($a['start_datetime'], true) . ($a['location'] ? " | 📍 {$a['location']}" : ''), $items, array_keys($items));
-                return ($header ?: "*Agenda Kegiatan Mendatang:*\n\n") . implode("\n", $lines);
+                $lines = array_map(fn($a, $i) => ($i + 1) . ". *{$a['title']}*\n   📅 " . format_date_id($a['start_datetime'], true) . ($a['location'] ? " | 📍 {$a['location']}" : '') . ($a['category'] ? " | 🏷️ {$a['category']}" : ''), $items, array_keys($items));
+                return ($header ?: "📅 *Agenda Kegiatan Mendatang:*\n\n") . implode("\n", $lines);
             })(),
             'db_news' => (function () use ($header): string {
                 $items = Database::fetchAll("SELECT title, event_date, event_location FROM news WHERE deleted_at IS NULL AND status = 'published' ORDER BY published_at DESC, id DESC LIMIT 5");

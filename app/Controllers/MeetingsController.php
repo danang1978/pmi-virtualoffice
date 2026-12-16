@@ -11,13 +11,16 @@ use App\Core\Response;
 use App\Core\Uploader;
 use App\Core\View;
 use App\Services\AIGatewayService;
+use App\Services\EofficeAgendaSyncService;
 
 final class MeetingsController
 {
     public function index(Request $request): void
     {
+        EofficeAgendaSyncService::ensureFresh(30);
+
         $agendas = Database::fetchAll(
-            'SELECT a.*, u.name AS pic_name FROM agendas a LEFT JOIN users u ON u.id = a.pic_user_id ORDER BY a.start_datetime DESC LIMIT 40'
+            'SELECT a.*, u.name AS pic_name FROM agendas a LEFT JOIN users u ON u.id = a.pic_user_id ORDER BY a.start_datetime DESC LIMIT 60'
         );
         $meetings = Database::fetchAll(
             'SELECT m.*, u.name AS organizer_name,
@@ -26,6 +29,7 @@ final class MeetingsController
              ORDER BY m.meeting_date DESC LIMIT 40'
         );
         $users = Database::fetchAll('SELECT id, name FROM users WHERE is_active = 1 AND deleted_at IS NULL ORDER BY name ASC');
+        $eofficeLastSync = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'eoffice_agenda_last_sync' LIMIT 1");
 
         View::render('Meetings/index', [
             'pageTitle' => 'Agenda & Meeting Management',
@@ -34,7 +38,16 @@ final class MeetingsController
             'agendas' => $agendas,
             'meetings' => $meetings,
             'users' => $users,
+            'eofficeConfigured' => EofficeAgendaSyncService::isConfigured(),
+            'eofficeLastSync' => $eofficeLastSync,
         ]);
+    }
+
+    public function syncEoffice(Request $request): void
+    {
+        $res = EofficeAgendaSyncService::sync();
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/meetings');
     }
 
     public function show(Request $request): void

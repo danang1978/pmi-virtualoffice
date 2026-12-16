@@ -147,6 +147,7 @@ $router->get('/employees/export', [EmployeesController::class, 'exportCsv'], ['a
 // Agenda & Meeting Management
 $router->get('/meetings', [MeetingsController::class, 'index'], ['auth', 'can:meetings.view']);
 $router->post('/meetings/agenda', [MeetingsController::class, 'storeAgenda'], ['auth', 'csrf', 'can:meetings.manage']);
+$router->post('/meetings/sync-eoffice', [MeetingsController::class, 'syncEoffice'], ['auth', 'csrf', 'can:meetings.manage']);
 $router->post('/meetings', [MeetingsController::class, 'storeMeeting'], ['auth', 'csrf', 'can:meetings.manage']);
 $router->get('/meetings/{id}', [MeetingsController::class, 'show'], ['auth', 'can:meetings.view']);
 $router->post('/meetings/{id}/minutes', [MeetingsController::class, 'saveMinutes'], ['auth', 'csrf', 'can:meetings.manage']);

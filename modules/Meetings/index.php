@@ -4,7 +4,13 @@
     <p class="text-muted small mb-0">Kalender kegiatan, jadwal rapat, reservasi ruangan, notulen, tindak lanjut, dan AI Meeting Assistant</p>
   </div>
   <?php if (can('meetings.manage')): ?>
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
+    <form method="POST" action="<?= e(url('/meetings/sync-eoffice')) ?>" class="d-inline">
+      <?= csrf_field() ?>
+      <button type="submit" class="btn btn-outline-primary btn-sm" title="Tarik data agenda kegiatan dari E-Office PMI Jateng">
+        <i class="fa-solid fa-rotate me-1"></i>Sync Agenda E-Office
+      </button>
+    </form>
     <button class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#newAgendaModal"><i class="fa-solid fa-calendar-plus me-1"></i>Agenda Baru</button>
     <button class="btn btn-pmi btn-sm" data-bs-toggle="modal" data-bs-target="#newMeetingModal"><i class="fa-solid fa-video me-1"></i>Jadwalkan Rapat</button>
   </div>
@@ -35,15 +41,28 @@
 
   <div class="col-lg-6">
     <div class="card-enterprise p-3 h-100">
-      <h6 class="fw-bold mb-3"><i class="fa-solid fa-calendar-days text-primary me-2"></i>Kalender Agenda Kegiatan (<?= count($agendas) ?>)</h6>
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-calendar-days text-primary me-2"></i>Kalender Agenda Kegiatan (<?= count($agendas) ?>)</h6>
+        <?php if (!empty($eofficeLastSync)): ?>
+          <span class="text-muted" style="font-size:0.72rem;">Sync E-Office: <?= e(format_date_id($eofficeLastSync, true)) ?></span>
+        <?php endif; ?>
+      </div>
       <?php if (empty($agendas)): ?>
         <div class="empty-state py-4"><i class="fa-regular fa-calendar"></i><div class="small">Belum ada agenda kegiatan.</div></div>
       <?php else: ?>
         <div class="list-group list-group-flush">
           <?php foreach ($agendas as $a): ?>
             <div class="list-group-item px-0 bg-transparent">
-              <div class="d-flex justify-content-between"><strong class="small"><?= e($a['title']) ?></strong><span class="badge bg-light text-dark border"><?= e($a['category']) ?></span></div>
-              <div class="small text-muted"><?= e(format_date_id($a['start_datetime'], true)) ?> &bull; <?= e($a['location'] ?: '-') ?> &bull; PIC: <?= e($a['pic_name'] ?: '-') ?></div>
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <strong class="small"><?= e($a['title']) ?></strong>
+                <div class="d-flex gap-1 flex-shrink-0">
+                  <?php if (($a['external_source'] ?? '') === 'eoffice'): ?>
+                    <span class="badge bg-primary-subtle text-primary">E-Office</span>
+                  <?php endif; ?>
+                  <span class="badge bg-light text-dark border"><?= e($a['category']) ?></span>
+                </div>
+              </div>
+              <div class="small text-muted"><?= e(format_date_id($a['start_datetime'], true)) ?> &bull; <?= e($a['location'] ?: '-') ?><?= !empty($a['pic_name']) ? ' &bull; PIC: ' . e($a['pic_name']) : '' ?></div>
             </div>
           <?php endforeach; ?>
         </div>
