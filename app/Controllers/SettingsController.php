@@ -22,15 +22,21 @@ final class SettingsController
         foreach ($rows as $r) {
             $settings[$r['setting_key']] = $r['is_encrypted'] ? (!empty($r['setting_value']) ? '********' : '') : $r['setting_value'];
         }
+        $departments = Database::fetchAll(
+            'SELECT d.*, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id AND u.deleted_at IS NULL) AS member_count
+             FROM departments d WHERE d.deleted_at IS NULL ORDER BY d.id ASC'
+        );
 
         View::render('System/settings', [
-            'pageTitle' => 'Pengaturan Sistem & Backup',
+            'pageTitle' => 'Pengaturan Sistem, Unit Kerja & Backup',
             'activeMenu' => 'system-settings',
             'breadcrumbs' => [
                 ['label' => 'System', 'url' => url('/system/settings')],
                 ['label' => 'Settings & Backup', 'url' => url('/system/settings')],
             ],
             'settings' => $settings,
+            'departments' => $departments,
+            'enabledModulesList' => View::enabledModules($settings),
             'backups' => BackupService::listBackups(),
         ]);
     }
@@ -41,9 +47,14 @@ final class SettingsController
             'app_name' => 'branding',
             'app_subtitle' => 'branding',
             'organization_name' => 'branding',
+            'unit_name' => 'branding',
             'primary_color' => 'branding',
             'accent_ai_color' => 'branding',
             'brand_fonts' => 'branding',
+            'vo_room_exec' => 'virtual_office',
+            'vo_room_meeting' => 'virtual_office',
+            'vo_room_work' => 'virtual_office',
+            'vo_room_lounge' => 'virtual_office',
             'pmi_website_api_url' => 'integration',
             'n8n_base_url' => 'integration',
             'telegram_default_chat_id' => 'integration',
@@ -54,6 +65,13 @@ final class SettingsController
             if (array_key_exists($key, $request->body)) {
                 $this->upsertSetting($group, $key, trim((string) $request->body[$key]), false);
             }
+        }
+
+        // Dynamic Module Activation Toggles
+        if (isset($request->body['modules_form_present'])) {
+            $mods = $request->body['enabled_modules'] ?? [];
+            $mods = is_array($mods) ? array_values($mods) : [];
+            $this->upsertSetting('modules', 'enabled_modules', json_encode($mods), false);
         }
 
         // Encrypted secrets (only update if user enters a new non-masked value)
@@ -109,6 +127,39 @@ final class SettingsController
         $path = BASE_PATH . '/storage/backups/' . $file;
         AuditLogger::log('database_backup_downloaded', 'system', 'backup', $file, "Mengunduh backup {$file}");
         Response::download($path, $file, 'application/sql');
+    }
+
+    public function storeDepartment(Request $request): void
+    {
+        $code = strtoupper(trim((string) $request->input('code', '')));
+        $name = trim((string) $request->input('name', ''));
+        $desc = trim((string) $request->input('description', ''));
+        if ($code === '' || $name === '') {
+            flash('error', 'Kode dan nama unit kerja/divisi wajib diisi.');
+            Response::redirect('/system/settings');
+        }
+        $exists = Database::fetch('SELECT id FROM departments WHERE code = ?', [$code]);
+        if ($exists) {
+            Database::update('departments', ['name' => $name, 'description' => $desc, 'deleted_at' => null, 'is_active' => 1], 'id = ?', [(int) $exists['id']]);
+        } else {
+            Database::insert('departments', ['code' => $code, 'name' => $name, 'description' => $desc, 'is_active' => 1]);
+        }
+        AuditLogger::log('department_saved', 'system', 'department', $code, "Menyimpan unit kerja: {$name}");
+        flash('success', "Unit kerja \"{$name}\" berhasil disimpan.");
+        Response::redirect('/system/settings');
+    }
+
+    public function deleteDepartment(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        if ($id === 1) {
+            flash('error', 'Unit kerja utama (#1) tidak dapat dihapus, namun namanya bisa diubah.');
+            Response::redirect('/system/settings');
+        }
+        Database::update('departments', ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0], 'id = ?', [$id]);
+        AuditLogger::log('department_deleted', 'system', 'department', (string) $id, "Menghapus unit kerja #{$id}");
+        flash('success', 'Unit kerja berhasil dihapus.');
+        Response::redirect('/system/settings');
     }
 
     private function upsertSetting(string $group, string $key, string $value, bool $encrypted): void

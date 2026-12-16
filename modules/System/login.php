@@ -48,9 +48,9 @@
             <i class="fa-solid fa-plus"></i>
           <?php endif; ?>
         </div>
-        <h4 class="fw-bold mb-1"><?= e($appSettings['app_name'] ?? 'PMI HUMAS AI OFFICE') ?></h4>
+        <h4 class="fw-bold mb-1"><?= e($appSettings['app_name'] ?? 'PMI VIRTUAL AI OFFICE') ?></h4>
         <p class="text-muted small mb-0"><?= e($appSettings['organization_name'] ?? 'Palang Merah Indonesia Provinsi Jawa Tengah') ?></p>
-        <div class="badge bg-primary-subtle text-primary mt-2 fw-semibold">Bagian Humas &amp; Infokom</div>
+        <div class="badge bg-primary-subtle text-primary mt-2 fw-semibold"><?= e($appSettings['unit_name'] ?? 'Intelligent Digital Workplace') ?></div>
       </div>
 
       <?php if ($err = flash('error')): ?>

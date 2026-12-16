@@ -1,10 +1,14 @@
 <?php
-$pageTitle = $pageTitle ?? ($appSettings['app_name'] ?? 'PMI HUMAS AI OFFICE');
+$pageTitle = $pageTitle ?? ($appSettings['app_name'] ?? 'PMI VIRTUAL AI OFFICE');
 $activeMenu = $activeMenu ?? 'dashboard';
 $breadcrumbs = $breadcrumbs ?? [['label' => 'Command Center', 'url' => url('/')]];
 $theme = $currentUser['theme_preference'] ?? 'light';
 $logoPath = $appSettings['official_logo_path'] ?? '';
 $roleNames = implode(', ', array_column($userRoles ?? [], 'name'));
+$primaryColor = $appSettings['primary_color'] ?? '#D71920';
+$accentAiColor = $appSettings['accent_ai_color'] ?? '#2563EB';
+$mods = $enabledModules ?? [];
+$modOn = fn(string $key): bool => empty($mods) || in_array($key, $mods, true);
 ?>
 <!doctype html>
 <html lang="id" data-bs-theme="<?= e($theme) ?>">
@@ -13,13 +17,14 @@ $roleNames = implode(', ', array_column($userRoles ?? [], 'name'));
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
   <meta name="base-url" content="<?= e(base_path_url()) ?>">
-  <title><?= e($pageTitle) ?> — <?= e($appSettings['app_name'] ?? 'PMI HUMAS AI OFFICE') ?></title>
+  <title><?= e($pageTitle) ?> — <?= e($appSettings['app_name'] ?? 'PMI VIRTUAL AI OFFICE') ?></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
   <link href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
   <link href="<?= e(asset('css/app.css')) ?>" rel="stylesheet">
+  <style>:root{--pmi-red:<?= e($primaryColor) ?>;--ai-blue:<?= e($accentAiColor) ?>;}</style>
 </head>
 <body>
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
@@ -35,8 +40,8 @@ $roleNames = implode(', ', array_column($userRoles ?? [], 'name'));
         <?php endif; ?>
       </div>
       <div class="overflow-hidden">
-        <div class="fw-bold text-truncate" style="font-size:0.9rem; line-height:1.2;"><?= e($appSettings['app_name'] ?? 'PMI HUMAS AI OFFICE') ?></div>
-        <div class="text-muted text-truncate" style="font-size:0.7rem;">PMI Provinsi Jawa Tengah</div>
+        <div class="fw-bold text-truncate" style="font-size:0.9rem; line-height:1.2;"><?= e($appSettings['app_name'] ?? 'PMI VIRTUAL AI OFFICE') ?></div>
+        <div class="text-muted text-truncate" style="font-size:0.7rem;"><?= e($appSettings['unit_name'] ?? $appSettings['organization_name'] ?? '') ?></div>
       </div>
     </div>
 
@@ -45,14 +50,16 @@ $roleNames = implode(', ', array_column($userRoles ?? [], 'name'));
       <a href="<?= e(url('/')) ?>" class="sidebar-link <?= $activeMenu === 'dashboard' ? 'active' : '' ?>">
         <i class="fa-solid fa-gauge-high"></i><span>Command Center</span>
       </a>
+      <?php if ($modOn('virtual_office')): ?>
       <a href="<?= e(url('/virtual-office')) ?>" class="sidebar-link <?= $activeMenu === 'virtual-office' ? 'active' : '' ?>">
         <i class="fa-solid fa-building-user"></i><span>Virtual Office 2.5D</span>
       </a>
+      <?php endif; ?>
       <a href="<?= e(url('/workspace')) ?>" class="sidebar-link <?= $activeMenu === 'workspace' ? 'active' : '' ?>">
         <i class="fa-solid fa-briefcase"></i><span>My Workspace</span>
       </a>
 
-      <?php if (can('ai.use')): ?>
+      <?php if ($modOn('ai_office') && can('ai.use')): ?>
       <div class="nav-section-title">AI Staff Office</div>
       <a href="<?= e(url('/ai/chat')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'ai-chat' ? 'active' : '' ?>">
         <i class="fa-solid fa-comments"></i><span>AI Assistant</span>
@@ -65,103 +72,80 @@ $roleNames = implode(', ', array_column($userRoles ?? [], 'name'));
         <i class="fa-solid fa-diagram-project"></i><span>AI Orchestrator</span>
       </a>
       <?php endif; ?>
-      <?php if (can('ai.secretary')): ?>
-      <a href="<?= e(url('/ai/agent/ai-secretary')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-secretary' ? 'active' : '' ?>">
-        <i class="fa-solid fa-user-tie"></i><span>AI Secretary</span>
+      <?php
+        $permDefs = require BASE_PATH . '/config/permissions.php';
+        foreach (($sidebarAgents ?? []) as $sAg):
+          $pKey = 'ai.' . str_replace('-', '_', preg_replace('/^ai-/', '', (string) $sAg['slug']));
+          if (isset($permDefs[$pKey]) && !can($pKey)) continue;
+      ?>
+      <a href="<?= e(url('/ai/agent/' . $sAg['slug'])) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-' . $sAg['slug'] ? 'active' : '' ?>">
+        <i class="fa-solid <?= e($sAg['avatar_icon'] ?: 'fa-robot') ?>"></i><span><?= e($sAg['name']) ?></span>
       </a>
-      <?php endif; ?>
-      <?php if (can('ai.journalist')): ?>
-      <a href="<?= e(url('/ai/agent/ai-journalist')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-journalist' ? 'active' : '' ?>">
-        <i class="fa-solid fa-newspaper"></i><span>AI Journalist</span>
-      </a>
-      <?php endif; ?>
-      <?php if (can('ai.social_media')): ?>
-      <a href="<?= e(url('/ai/agent/ai-social-media')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-social-media' ? 'active' : '' ?>">
-        <i class="fa-solid fa-hashtag"></i><span>AI Social Media</span>
-      </a>
-      <?php endif; ?>
-      <?php if (can('ai.creative_designer')): ?>
-      <a href="<?= e(url('/ai/agent/ai-creative-designer')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-creative-designer' ? 'active' : '' ?>">
-        <i class="fa-solid fa-palette"></i><span>AI Creative Designer</span>
-      </a>
-      <?php endif; ?>
-      <?php if (can('ai.media_analyst')): ?>
-      <a href="<?= e(url('/ai/agent/ai-media-analyst')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-media-analyst' ? 'active' : '' ?>">
-        <i class="fa-solid fa-chart-line"></i><span>AI Media Analyst</span>
-      </a>
-      <?php endif; ?>
-      <?php if (can('ai.information_officer')): ?>
-      <a href="<?= e(url('/ai/agent/ai-information-officer')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-information-officer' ? 'active' : '' ?>">
-        <i class="fa-solid fa-broadcast-tower"></i><span>AI Information Officer</span>
-      </a>
-      <?php endif; ?>
-      <?php if (can('ai.it_assistant')): ?>
-      <a href="<?= e(url('/ai/agent/ai-it-assistant')) ?>" class="sidebar-link ai-link <?= $activeMenu === 'agent-ai-it-assistant' ? 'active' : '' ?>">
-        <i class="fa-solid fa-server"></i><span>AI IT Assistant</span>
-      </a>
-      <?php endif; ?>
+      <?php endforeach; ?>
       <?php endif; ?>
 
-      <div class="nav-section-title">Communication</div>
-      <?php if (can('newsroom.view')): ?>
+      <?php if ($modOn('newsroom') || $modOn('social_media') || $modOn('creative_studio') || $modOn('media_library') || $modOn('media_monitoring') || $modOn('information_center') || $modOn('wa_chatbot')): ?>
+      <div class="nav-section-title">Communication &amp; Media</div>
+      <?php if ($modOn('newsroom') && can('newsroom.view')): ?>
       <a href="<?= e(url('/newsroom')) ?>" class="sidebar-link <?= $activeMenu === 'newsroom' ? 'active' : '' ?>">
         <i class="fa-regular fa-newspaper"></i><span>Newsroom</span>
       </a>
       <?php endif; ?>
-      <?php if (can('social.view')): ?>
+      <?php if ($modOn('social_media') && can('social.view')): ?>
       <a href="<?= e(url('/social-media')) ?>" class="sidebar-link <?= $activeMenu === 'social-media' ? 'active' : '' ?>">
         <i class="fa-solid fa-share-nodes"></i><span>Social Media Center</span>
       </a>
       <?php endif; ?>
-      <?php if (can('creative.view')): ?>
+      <?php if ($modOn('creative_studio') && can('creative.view')): ?>
       <a href="<?= e(url('/creative-studio')) ?>" class="sidebar-link <?= $activeMenu === 'creative-studio' ? 'active' : '' ?>">
         <i class="fa-solid fa-wand-magic-sparkles"></i><span>Creative Studio</span>
       </a>
       <?php endif; ?>
-      <?php if (can('media.view')): ?>
+      <?php if ($modOn('media_library') && can('media.view')): ?>
       <a href="<?= e(url('/media-library')) ?>" class="sidebar-link <?= $activeMenu === 'media-library' ? 'active' : '' ?>">
         <i class="fa-solid fa-photo-film"></i><span>Media Library</span>
       </a>
       <?php endif; ?>
-      <?php if (can('monitoring.view')): ?>
+      <?php if ($modOn('media_monitoring') && can('monitoring.view')): ?>
       <a href="<?= e(url('/media-monitoring')) ?>" class="sidebar-link <?= $activeMenu === 'media-monitoring' ? 'active' : '' ?>">
         <i class="fa-solid fa-radar"></i><span>Media Monitoring</span>
       </a>
       <?php endif; ?>
-      <?php if (can('info.view')): ?>
+      <?php if ($modOn('information_center') && can('info.view')): ?>
       <a href="<?= e(url('/information-center')) ?>" class="sidebar-link <?= $activeMenu === 'information-center' ? 'active' : '' ?>">
         <i class="fa-solid fa-tower-broadcast"></i><span>Information Center</span>
       </a>
       <?php endif; ?>
-      <?php if (can('ai.configure')): ?>
+      <?php if ($modOn('wa_chatbot') && can('ai.configure')): ?>
       <a href="<?= e(url('/wa-chatbot')) ?>" class="sidebar-link <?= $activeMenu === 'wa-chatbot' ? 'active' : '' ?>">
         <i class="fa-brands fa-whatsapp"></i><span>WhatsApp AI Chatbot</span>
       </a>
       <?php endif; ?>
+      <?php endif; ?>
 
       <div class="nav-section-title">Work Management</div>
-      <?php if (can('tasks.view')): ?>
+      <?php if ($modOn('tasks') && can('tasks.view')): ?>
       <a href="<?= e(url('/tasks')) ?>" class="sidebar-link <?= $activeMenu === 'tasks' ? 'active' : '' ?>">
         <i class="fa-solid fa-list-check"></i><span>Task Management</span>
       </a>
       <?php endif; ?>
-      <?php if (can('meetings.view')): ?>
+      <?php if ($modOn('meetings') && can('meetings.view')): ?>
       <a href="<?= e(url('/meetings')) ?>" class="sidebar-link <?= $activeMenu === 'meetings' ? 'active' : '' ?>">
         <i class="fa-solid fa-calendar-days"></i><span>Agenda &amp; Meetings</span>
       </a>
       <?php endif; ?>
-      <?php if (can('admin_office.view')): ?>
+      <?php if ($modOn('administration') && can('admin_office.view')): ?>
       <a href="<?= e(url('/administration')) ?>" class="sidebar-link <?= $activeMenu === 'administration' ? 'active' : '' ?>">
         <i class="fa-solid fa-envelope-open-text"></i><span>Administration</span>
       </a>
       <?php endif; ?>
-      <?php if (can('kb.view')): ?>
+      <?php if ($modOn('knowledge_base') && can('kb.view')): ?>
       <a href="<?= e(url('/knowledge-base')) ?>" class="sidebar-link <?= $activeMenu === 'knowledge-base' ? 'active' : '' ?>">
         <i class="fa-solid fa-book-open-reader"></i><span>Knowledge Base (RAG)</span>
       </a>
       <?php endif; ?>
 
-      <?php if (can('reports.view')): ?>
+      <?php if ($modOn('reports') && can('reports.view')): ?>
       <div class="nav-section-title">Reporting</div>
       <a href="<?= e(url('/reports')) ?>" class="sidebar-link <?= $activeMenu === 'reports' ? 'active' : '' ?>">
         <i class="fa-solid fa-chart-pie"></i><span>Analytics &amp; Reports</span>

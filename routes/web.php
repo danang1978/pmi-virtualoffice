@@ -140,7 +140,9 @@ $router->post('/system/roles/{id}/permissions', [UsersController::class, 'update
 $router->get('/system/ai-config', [AIController::class, 'config'], ['auth', 'can:ai.configure']);
 $router->post('/system/ai-config/provider', [AIController::class, 'saveProvider'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/system/ai-config/model', [AIController::class, 'saveModel'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/system/ai-config/agent', [AIController::class, 'storeAgent'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/system/ai-config/agent/{id}', [AIController::class, 'updateAgent'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/system/ai-config/agent/{id}/delete', [AIController::class, 'deleteAgent'], ['auth', 'csrf', 'can:ai.configure']);
 
 $router->get('/system/automation', [AutomationController::class, 'index'], ['auth', 'can:system.automation']);
 $router->post('/system/automation', [AutomationController::class, 'store'], ['auth', 'csrf', 'can:system.automation']);
@@ -149,6 +151,8 @@ $router->post('/system/automation/retry/{id}', [AutomationController::class, 're
 
 $router->get('/system/settings', [SettingsController::class, 'index'], ['auth', 'can:system.settings']);
 $router->post('/system/settings', [SettingsController::class, 'save'], ['auth', 'csrf', 'can:system.settings']);
+$router->post('/system/departments', [SettingsController::class, 'storeDepartment'], ['auth', 'csrf', 'can:system.settings']);
+$router->post('/system/departments/{id}/delete', [SettingsController::class, 'deleteDepartment'], ['auth', 'csrf', 'can:system.settings']);
 $router->post('/system/backup/create', [SettingsController::class, 'createBackup'], ['auth', 'csrf', 'can:system.settings']);
 $router->get('/system/backup/download/{file}', [SettingsController::class, 'downloadBackup'], ['auth', 'can:system.settings']);
 

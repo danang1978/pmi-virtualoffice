@@ -51,9 +51,10 @@ final class AIController
             Response::html(View::renderError(404, 'AI Agent tidak ditemukan.'), 404);
         }
 
-        // Enforce agent permission by slug
+        // Enforce agent permission for built-in agents; custom agents require ai.use
+        $permConfig = require BASE_PATH . '/config/permissions.php';
         $permSlug = 'ai.' . str_replace('-', '_', preg_replace('/^ai-/', '', $slug));
-        if (!Auth::can($permSlug) && !Auth::hasRole('administrator')) {
+        if (isset($permConfig[$permSlug]) && !Auth::can($permSlug) && !Auth::hasRole('administrator')) {
             Response::html(View::renderError(403, 'Role Anda tidak memiliki izin untuk mengakses ' . $agent['name']), 403);
         }
 
@@ -469,19 +470,71 @@ final class AIController
         Response::redirect('/system/ai-config');
     }
 
+    public function storeAgent(Request $request): void
+    {
+        $name = trim((string) $request->input('name', ''));
+        $roleTitle = trim((string) $request->input('role_title', ''));
+        $prompt = trim((string) $request->input('system_prompt', ''));
+        if ($name === '' || $roleTitle === '' || $prompt === '') {
+            flash('error', 'Nama AI Staff, Jabatan/Peran, dan System Prompt wajib diisi.');
+            Response::redirect('/system/ai-config');
+        }
+
+        $slug = 'ai-' . slugify(preg_replace('/^ai\s+/i', '', $name));
+        $exists = Database::fetch('SELECT id FROM ai_agents WHERE slug = ?', [$slug]);
+        if ($exists) {
+            $slug .= '-' . substr((string) time(), -4);
+        }
+
+        $id = Database::insert('ai_agents', [
+            'slug' => $slug,
+            'name' => $name,
+            'role_title' => $roleTitle,
+            'description' => trim((string) $request->input('description', '')),
+            'avatar_icon' => trim((string) $request->input('avatar_icon', 'fa-robot')),
+            'accent_color' => trim((string) $request->input('accent_color', '#2563EB')),
+            'system_prompt' => $prompt,
+            'model_id' => (int) $request->input('model_id', 0) ?: null,
+            'temperature' => (float) $request->input('temperature', 0.4),
+            'max_tokens' => max(256, (int) $request->input('max_tokens', 2048)),
+            'status' => 'online',
+            'is_active' => 1,
+        ]);
+
+        AuditLogger::log('ai_agent_created', 'ai', 'ai_agent', (string) $id, "Menambahkan AI Staff baru: {$name}");
+        flash('success', "AI Staff \"{$name}\" berhasil ditambahkan dan aktif di Sidebar & Virtual Office 2.5D.");
+        Response::redirect('/system/ai-config');
+    }
+
     public function updateAgent(Request $request): void
     {
         $id = (int) $request->param('id');
-        Database::update('ai_agents', [
+        $upd = [
             'model_id' => (int) $request->input('model_id', 0) ?: null,
             'temperature' => (float) $request->input('temperature', 0.4),
             'max_tokens' => max(256, (int) $request->input('max_tokens', 2048)),
             'system_prompt' => trim((string) $request->input('system_prompt', '')),
             'status' => (string) $request->input('status', 'online'),
-        ], 'id = ?', [$id]);
+        ];
+        if (trim((string) $request->input('name', '')) !== '') {
+            $upd['name'] = trim((string) $request->input('name'));
+        }
+        if (trim((string) $request->input('role_title', '')) !== '') {
+            $upd['role_title'] = trim((string) $request->input('role_title'));
+        }
+        Database::update('ai_agents', $upd, 'id = ?', [$id]);
 
         AuditLogger::log('ai_agent_updated', 'ai', 'ai_agent', (string) $id, "Memperbarui konfigurasi AI Agent #{$id}");
         flash('success', 'Konfigurasi AI Agent berhasil diperbarui.');
+        Response::redirect('/system/ai-config');
+    }
+
+    public function deleteAgent(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        Database::update('ai_agents', ['is_active' => 0, 'status' => 'disabled'], 'id = ?', [$id]);
+        AuditLogger::log('ai_agent_disabled', 'ai', 'ai_agent', (string) $id, "Menonaktifkan AI Agent #{$id}");
+        flash('success', 'AI Staff berhasil dinonaktifkan.');
         Response::redirect('/system/ai-config');
     }
 }

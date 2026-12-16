@@ -14,7 +14,9 @@ final class VirtualOfficeController
 {
     public function index(Request $request): void
     {
-        $state = $this->buildOfficeState();
+        $deptId = (int) $request->input('department_id', 0);
+        $state = $this->buildOfficeState($deptId);
+        $departments = Database::fetchAll('SELECT id, code, name FROM departments WHERE deleted_at IS NULL AND is_active = 1 ORDER BY id ASC');
         View::render('Dashboard/virtual_office', [
             'pageTitle' => 'Virtual Office — Live Isometric Floor',
             'activeMenu' => 'virtual-office',
@@ -23,12 +25,15 @@ final class VirtualOfficeController
                 ['label' => 'Virtual Office 2.5D', 'url' => url('/virtual-office')],
             ],
             'initialState' => $state,
+            'departments' => $departments,
+            'selectedDeptId' => $deptId,
         ]);
     }
 
     public function state(Request $request): void
     {
-        Response::json(['success' => true, 'data' => $this->buildOfficeState()]);
+        $deptId = (int) $request->input('department_id', 0);
+        Response::json(['success' => true, 'data' => $this->buildOfficeState($deptId)]);
     }
 
     public function updateStatus(Request $request): void
@@ -63,7 +68,7 @@ final class VirtualOfficeController
         Response::json(['success' => true, 'message' => 'Status Virtual Office diperbarui.']);
     }
 
-    private function buildOfficeState(): array
+    private function buildOfficeState(int $deptId = 0): array
     {
         // 1. Load 7 AI Staff Agents + latest usage & recent jobs
         $agents = Database::fetchAll(
@@ -154,6 +159,8 @@ final class VirtualOfficeController
         }
 
         // 2. Load Real Human Staff + real task progress & audit activity
+        $deptWhere = $deptId > 0 ? ' AND u.department_id = ?' : '';
+        $deptParams = $deptId > 0 ? [$deptId] : [];
         $users = Database::fetchAll(
             'SELECT u.id, u.name, u.job_title, u.last_login_at,
                     GROUP_CONCAT(r.slug) AS role_slugs,
@@ -163,10 +170,11 @@ final class VirtualOfficeController
              FROM users u
              LEFT JOIN user_roles ur ON ur.user_id = u.id
              LEFT JOIN roles r ON r.id = ur.role_id
-             WHERE u.is_active = 1 AND u.deleted_at IS NULL
+             WHERE u.is_active = 1 AND u.deleted_at IS NULL' . $deptWhere . '
              GROUP BY u.id
              ORDER BY FIELD(SUBSTRING_INDEX(GROUP_CONCAT(r.slug), ",", 1), "kepala_bagian", "administrator", "pelaksana_humas", "pelaksana_it", "petugas_posko", "pengelola_logistik"), u.id ASC
-             LIMIT 10'
+             LIMIT 10',
+            $deptParams
         );
 
         $customStatuses = [];

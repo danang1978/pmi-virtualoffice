@@ -16,11 +16,15 @@ final class View
 
         $settings = self::loadSettings();
         $unreadNotifCount = 0;
+        $sidebarAgents = [];
         if (Auth::check()) {
             try {
                 $unreadNotifCount = (int) Database::fetchColumn(
                     'SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0',
                     [Auth::id()]
+                );
+                $sidebarAgents = Database::fetchAll(
+                    'SELECT id, slug, name, avatar_icon, accent_color FROM ai_agents WHERE is_active = 1 ORDER BY id ASC'
                 );
             } catch (Throwable) {
                 $unreadNotifCount = 0;
@@ -31,6 +35,8 @@ final class View
         $data['currentUser'] = Auth::user();
         $data['userRoles'] = Auth::roles();
         $data['unreadNotifCount'] = $unreadNotifCount;
+        $data['sidebarAgents'] = $sidebarAgents;
+        $data['enabledModules'] = self::enabledModules($settings);
 
         extract($data, EXTR_SKIP);
 
@@ -56,12 +62,18 @@ final class View
             return $cache;
         }
         $defaults = [
-            'app_name' => 'PMI HUMAS AI OFFICE',
-            'app_subtitle' => 'Intelligent Digital Workplace for Public Relations & Information Technology',
+            'app_name' => 'PMI VIRTUAL AI OFFICE',
+            'app_subtitle' => 'Intelligent Digital Workplace Platform',
             'organization_name' => 'Palang Merah Indonesia Provinsi Jawa Tengah',
+            'unit_name' => 'Bagian Humas & Infokom',
             'primary_color' => '#D71920',
             'accent_ai_color' => '#2563EB',
             'official_logo_path' => '',
+            'vo_room_exec' => 'RUANG PIMPINAN',
+            'vo_room_meeting' => 'RUANG RAPAT',
+            'vo_room_work' => 'AREA AI STAFF',
+            'vo_room_lounge' => 'LOUNGE',
+            'enabled_modules' => '',
         ];
         try {
             $rows = Database::fetchAll('SELECT setting_key, setting_value FROM settings WHERE is_encrypted = 0');
@@ -73,6 +85,20 @@ final class View
         }
         $cache = $defaults;
         return $cache;
+    }
+
+    public static function enabledModules(array $settings): array
+    {
+        $all = [
+            'virtual_office', 'ai_office', 'newsroom', 'social_media', 'creative_studio',
+            'media_library', 'media_monitoring', 'information_center', 'wa_chatbot',
+            'tasks', 'meetings', 'administration', 'knowledge_base', 'reports',
+        ];
+        if (empty($settings['enabled_modules'])) {
+            return $all;
+        }
+        $decoded = json_decode((string) $settings['enabled_modules'], true);
+        return is_array($decoded) ? $decoded : $all;
     }
 
     public static function renderError(int $code, string $message): string

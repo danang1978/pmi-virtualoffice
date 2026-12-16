@@ -21,6 +21,7 @@
           <thead>
             <tr>
               <th>Nama &amp; Jabatan</th>
+              <th>Unit Kerja</th>
               <th>Username / Email</th>
               <th>Role</th>
               <th>Status</th>
@@ -35,6 +36,7 @@
                 <div class="fw-semibold"><?= e($u['name']) ?></div>
                 <div class="text-muted small"><?= e($u['job_title'] ?: '-') ?></div>
               </td>
+              <td class="small"><?= e($u['department_name'] ?: '-') ?></td>
               <td>
                 <div class="small fw-semibold"><?= e($u['username']) ?></div>
                 <div class="text-muted small"><?= e($u['email']) ?></div>
@@ -68,6 +70,13 @@
                   <div class="modal-body">
                     <div class="mb-2"><label class="form-label small fw-semibold">Nama Lengkap</label><input type="text" name="name" class="form-control" value="<?= e($u['name']) ?>" required></div>
                     <div class="mb-2"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="job_title" class="form-control" value="<?= e($u['job_title']) ?>"></div>
+                    <div class="mb-2"><label class="form-label small fw-semibold">Unit Kerja / Divisi</label>
+                      <select name="department_id" class="form-select">
+                        <?php foreach ($departments as $d): ?>
+                          <option value="<?= (int) $d['id'] ?>" <?= (int) $u['department_id'] === (int) $d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option>
+                        <?php endforeach; ?>
+                      </select>
+                    </div>
                     <div class="mb-2"><label class="form-label small fw-semibold">Role</label>
                       <select name="role_id" class="form-select">
                         <?php foreach ($roles as $r): ?>
@@ -135,6 +144,13 @@
           <div class="col-md-6"><label class="form-label small fw-semibold">Email *</label><input type="email" name="email" class="form-control" required></div>
         </div>
         <div class="mb-2"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="job_title" class="form-control" placeholder="cth: Pelaksana Humas"></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Unit Kerja / Divisi *</label>
+          <select name="department_id" class="form-select" required>
+            <?php foreach ($departments as $d): ?>
+              <option value="<?= (int) $d['id'] ?>"><?= e($d['name']) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
         <div class="mb-2"><label class="form-label small fw-semibold">Role Hak Akses *</label>
           <select name="role_id" class="form-select" required>
             <?php foreach ($roles as $r): ?>

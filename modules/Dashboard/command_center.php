@@ -1,7 +1,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
   <div>
-    <h4 class="fw-bold mb-1">Command Center — Bagian Humas &amp; Infokom</h4>
-    <p class="text-muted mb-0 small">Pusat kendali operasional, publikasi, dan aktivitas AI Staff PMI Provinsi Jawa Tengah</p>
+    <h4 class="fw-bold mb-1">Command Center — <?= e($appSettings['unit_name'] ?? 'Virtual Office') ?></h4>
+    <p class="text-muted mb-0 small">Pusat kendali operasional, kolaborasi tim, dan aktivitas AI Staff — <?= e($appSettings['organization_name'] ?? '') ?></p>
   </div>
   <div class="d-flex flex-wrap gap-2">
     <a href="<?= e(url('/virtual-office')) ?>" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-building-user me-1"></i>Buka Virtual Office 2.5D</a>

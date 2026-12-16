@@ -122,9 +122,12 @@
 
 <!-- AI Agents System Prompt & Model Config -->
 <div class="card-enterprise p-4">
-  <h6 class="fw-bold mb-3">Pengaturan Model &amp; System Prompt per AI Agent</h6>
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h6 class="fw-bold mb-0">Pengaturan &amp; Kustomisasi AI Staff Dinamis (<?= count($agents) ?> Agen)</h6>
+    <button type="button" class="btn btn-pmi btn-sm" data-bs-toggle="modal" data-bs-target="#addAgentModal"><i class="fa-solid fa-plus me-1"></i>Tambah AI Staff Baru</button>
+  </div>
   <div class="accordion" id="agentsAccordion">
-    <?php foreach ($agents as $ag): ?>
+    <?php foreach ($agents as $ag): if (empty($ag['is_active'])) continue; ?>
       <div class="accordion-item">
         <h2 class="accordion-header">
           <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#agCol<?= (int) $ag['id'] ?>">
@@ -135,6 +138,10 @@
         <div id="agCol<?= (int) $ag['id'] ?>" class="accordion-collapse collapse" data-bs-parent="#agentsAccordion">
           <form method="POST" action="<?= e(url('/system/ai-config/agent/' . $ag['id'])) ?>" class="accordion-body">
             <?= csrf_field() ?>
+            <div class="row g-2 mb-2">
+              <div class="col-md-6"><label class="form-label small fw-semibold">Nama AI Staff</label><input type="text" name="name" class="form-control form-control-sm" value="<?= e($ag['name']) ?>" required></div>
+              <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan / Spesialisasi</label><input type="text" name="role_title" class="form-control form-control-sm" value="<?= e($ag['role_title']) ?>" required></div>
+            </div>
             <div class="row g-2 mb-2">
               <div class="col-md-5">
                 <label class="form-label small fw-semibold">Model AI</label>
@@ -160,11 +167,54 @@
               <label class="form-label small fw-semibold">System Prompt</label>
               <textarea name="system_prompt" rows="4" class="form-control form-control-sm"><?= e($ag['system_prompt']) ?></textarea>
             </div>
-            <button type="submit" class="btn btn-ai btn-sm">Simpan Konfigurasi <?= e($ag['name']) ?></button>
+            <div class="d-flex justify-content-between">
+              <button type="submit" class="btn btn-ai btn-sm">Simpan Konfigurasi <?= e($ag['name']) ?></button>
+              <button type="submit" formaction="<?= e(url('/system/ai-config/agent/' . $ag['id'] . '/delete')) ?>" class="btn btn-outline-danger btn-sm" onclick="return confirm('Nonaktifkan AI Staff ini?')">Nonaktifkan</button>
+            </div>
           </form>
         </div>
       </div>
     <?php endforeach; ?>
+  </div>
+</div>
+
+<!-- Modal Add Custom AI Staff -->
+<div class="modal fade" id="addAgentModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <form method="POST" action="<?= e(url('/system/ai-config/agent')) ?>" class="modal-content">
+      <?= csrf_field() ?>
+      <div class="modal-header"><h6 class="modal-title fw-bold">Tambah AI Staff Baru (Kustom untuk Divisi/Kantor Mana Saja)</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-2 mb-2">
+          <div class="col-md-6"><label class="form-label small fw-semibold">Nama AI Staff *</label><input type="text" name="name" class="form-control" placeholder="cth: AI Finance Analyst / AI HR Assistant" required></div>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan / Spesialisasi *</label><input type="text" name="role_title" class="form-control" placeholder="cth: Analis Keuangan & Anggaran" required></div>
+        </div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Deskripsi Singkat</label><input type="text" name="description" class="form-control form-control-sm" placeholder="Tugas utama AI Staff ini..."></div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-4"><label class="form-label small fw-semibold">Ikon FontAwesome</label>
+            <select name="avatar_icon" class="form-select form-select-sm">
+              <option value="fa-robot">Robot (fa-robot)</option>
+              <option value="fa-coins">Keuangan (fa-coins)</option>
+              <option value="fa-scale-balanced">Hukum / Legal (fa-scale-balanced)</option>
+              <option value="fa-users-gear">SDM / HR (fa-users-gear)</option>
+              <option value="fa-headset">Layanan / CS (fa-headset)</option>
+              <option value="fa-briefcase-medical">Medis / UDD (fa-briefcase-medical)</option>
+              <option value="fa-truck-fast">Logistik (fa-truck-fast)</option>
+              <option value="fa-chart-column">Data / Analis (fa-chart-column)</option>
+            </select>
+          </div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Warna Aksen</label><input type="color" name="accent_color" class="form-control form-control-color form-control-sm w-100" value="#2563EB"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Model AI</label>
+            <select name="model_id" class="form-select form-select-sm">
+              <option value="0">Default Gateway</option>
+              <?php foreach ($models as $m): ?><option value="<?= (int) $m['id'] ?>"><?= e($m['display_name']) ?></option><?php endforeach; ?>
+            </select>
+          </div>
+        </div>
+        <div class="mb-2"><label class="form-label small fw-semibold">System Prompt (Instruksi Kerja AI) *</label><textarea name="system_prompt" rows="4" class="form-control" placeholder="Anda adalah asisten AI profesional untuk bagian... Tugas Anda adalah..." required></textarea></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Buat AI Staff</button></div>
+    </form>
   </div>
 </div>
 

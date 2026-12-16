@@ -124,10 +124,20 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <div>
-    <h4 class="fw-bold mb-1">Virtual Office 2.5D — Bagian Humas &amp; Infokom</h4>
-    <p class="text-muted small mb-0">Visualisasi lantai kantor digital secara real-time: Kepala Bagian, Staf, dan 7 AI Staff PMI Provinsi Jawa Tengah</p>
+    <h4 class="fw-bold mb-1">Virtual Office 2.5D — <?= e($appSettings['unit_name'] ?? 'Live Floor') ?></h4>
+    <p class="text-muted small mb-0">Visualisasi lantai kantor digital real-time: Pimpinan, Staf, dan AI Staff — <?= e($appSettings['organization_name'] ?? '') ?></p>
   </div>
-  <div class="d-flex flex-wrap gap-2">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <?php if (!empty($departments) && count($departments) > 1): ?>
+      <form method="GET" action="<?= e(url('/virtual-office')) ?>">
+        <select name="department_id" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="0">Semua Unit Kerja</option>
+          <?php foreach ($departments as $d): ?>
+            <option value="<?= (int) $d['id'] ?>" <?= (int) ($selectedDeptId ?? 0) === (int) $d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </form>
+    <?php endif; ?>
     <button type="button" class="btn btn-ai btn-sm" id="btnSimulateOrch">
       <i class="fa-solid fa-diagram-project me-1"></i>Simulasi Kolaborasi AI
     </button>
@@ -439,19 +449,19 @@
     // Back Right Wall (y=0, x=0..COLS)
     drawPoly([iso(0, 0, 8), iso(COLS, 0, 8), iso(COLS, 0, 64), iso(0, 0, 64)], '#FFFFFF', '#CBD5E1', 1);
 
-    // PMI Red Accent Stripe on Back Wall
-    drawPoly([iso(0.4, 0, 44), iso(6.2, 0, 44), iso(6.2, 0, 56), iso(0.4, 0, 56)], '#D71920', null);
+    // Brand Primary Accent Stripe on Back Wall
+    drawPoly([iso(0.4, 0, 44), iso(6.2, 0, 44), iso(6.2, 0, 56), iso(0.4, 0, 56)], <?= json_encode($appSettings['primary_color'] ?? '#D71920') ?>, null);
 
-    // Zone Labels on Floor
+    // Dynamic Zone Labels on Floor
     ctx.save();
     ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
     const lblExec = iso(10.8, 0.8, 9);
-    ctx.fillText('RUANG KEPALA BAGIAN', lblExec.x - 52, lblExec.y);
+    ctx.fillText(<?= json_encode($appSettings['vo_room_exec'] ?? 'RUANG PIMPINAN') ?>, lblExec.x - 46, lblExec.y);
     const lblMeet = iso(11.3, 5.7, 9);
-    ctx.fillText('RUANG RAPAT', lblMeet.x - 32, lblMeet.y);
+    ctx.fillText(<?= json_encode($appSettings['vo_room_meeting'] ?? 'RUANG RAPAT') ?>, lblMeet.x - 32, lblMeet.y);
     const lblAi = iso(2.5, 0.7, 9);
-    ctx.fillText('AI STAFF OFFICE', lblAi.x - 30, lblAi.y);
+    ctx.fillText(<?= json_encode($appSettings['vo_room_work'] ?? 'AREA AI STAFF') ?>, lblAi.x - 30, lblAi.y);
     ctx.restore();
   }
 

@@ -16,8 +16,9 @@ final class UsersController
     public function index(Request $request): void
     {
         $users = Database::fetchAll(
-            'SELECT u.*, GROUP_CONCAT(r.name SEPARATOR ", ") AS role_names, GROUP_CONCAT(r.id) AS role_ids
+            'SELECT u.*, d.name AS department_name, GROUP_CONCAT(r.name SEPARATOR ", ") AS role_names, GROUP_CONCAT(r.id) AS role_ids
              FROM users u
+             LEFT JOIN departments d ON d.id = u.department_id
              LEFT JOIN user_roles ur ON ur.user_id = u.id
              LEFT JOIN roles r ON r.id = ur.role_id
              WHERE u.deleted_at IS NULL
@@ -25,6 +26,7 @@ final class UsersController
              ORDER BY u.id ASC'
         );
         $roles = Database::fetchAll('SELECT * FROM roles ORDER BY id ASC');
+        $departments = Database::fetchAll('SELECT * FROM departments WHERE deleted_at IS NULL AND is_active = 1 ORDER BY id ASC');
         $permissions = Database::fetchAll('SELECT * FROM permissions ORDER BY module, slug');
 
         // Map role permissions for matrix display
@@ -43,6 +45,7 @@ final class UsersController
             ],
             'users' => $users,
             'roles' => $roles,
+            'departments' => $departments,
             'permissions' => $permissions,
             'rolePermMap' => $rolePermMap,
         ]);
@@ -71,7 +74,7 @@ final class UsersController
         }
 
         $userId = Database::insert('users', [
-            'department_id' => 1,
+            'department_id' => (int) ($data['department_id'] ?? 1) ?: 1,
             'name' => trim((string) $data['name']),
             'email' => strtolower(trim((string) $data['email'])),
             'username' => strtolower(trim((string) $data['username'])),
@@ -102,6 +105,7 @@ final class UsersController
 
         $data = $request->body;
         $update = [
+            'department_id' => (int) ($data['department_id'] ?? $user['department_id']) ?: 1,
             'name' => trim((string) ($data['name'] ?? $user['name'])),
             'job_title' => trim((string) ($data['job_title'] ?? $user['job_title'])),
             'phone' => trim((string) ($data['phone'] ?? $user['phone'])),
