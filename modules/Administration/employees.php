@@ -141,8 +141,12 @@
             </td>
             <td class="small">
               <?php
-                $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
-                echo !empty($ubs) ? e(implode(' / ', $ubs)) : '<span class="text-muted">-</span>';
+                if ($emp['person_type'] === 'pengurus') {
+                    echo '<span class="fw-semibold">' . e($emp['position'] ?: 'Pengurus') . '</span>';
+                } else {
+                    $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
+                    echo !empty($ubs) ? e(implode(' / ', $ubs)) : '<span class="text-muted">-</span>';
+                }
               ?>
             </td>
             <td class="small"><code><?= e($emp['phone_wa'] ?: '-') ?></code></td>
@@ -178,20 +182,20 @@
                 <div class="modal-body">
                   <div class="row g-2 mb-2">
                     <div class="col-md-4"><label class="form-label small fw-semibold">Kategori *</label>
-                      <select name="person_type" class="form-select form-select-sm">
+                      <select name="person_type" class="form-select form-select-sm emp-type-select">
                         <option value="pegawai" <?= $emp['person_type'] === 'pegawai' ? 'selected' : '' ?>>Pegawai</option>
                         <option value="pengurus" <?= $emp['person_type'] === 'pengurus' ? 'selected' : '' ?>>Pengurus</option>
                       </select>
                     </div>
                     <div class="col-md-8"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" value="<?= e($emp['name']) ?>" required></div>
                   </div>
-                  <div class="row g-2 mb-2">
+                  <div class="row g-2 mb-2 emp-pegawai-only <?= $emp['person_type'] === 'pengurus' ? 'd-none' : '' ?>">
                     <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" class="form-control form-control-sm" value="<?= e($emp['unit_name'] ?? '') ?>" placeholder="cth: Markas / UDD"></div>
                     <div class="col-md-4"><label class="form-label small fw-semibold">Bagian</label><input type="text" name="bagian_name" class="form-control form-control-sm" value="<?= e($emp['bagian_name'] ?? '') ?>" placeholder="cth: Humas & Infokom"></div>
                     <div class="col-md-4"><label class="form-label small fw-semibold">Seksi</label><input type="text" name="seksi_name" class="form-control form-control-sm" value="<?= e($emp['seksi_name'] ?? '') ?>" placeholder="cth: IT / Posko"></div>
                   </div>
                   <div class="row g-2 mb-2">
-                    <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" class="form-control form-control-sm" value="<?= e($emp['position']) ?>"></div>
+                    <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" list="jabatanPengurusList" class="form-control form-control-sm" value="<?= e($emp['position']) ?>" placeholder="Ketua / Wakil Ketua / Bendahara / Staf"></div>
                     <div class="col-md-6"><label class="form-label small fw-semibold">Departemen Sistem</label>
                       <select name="department_id" class="form-select form-select-sm">
                         <?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>" <?= (int) $emp['department_id'] === (int) $d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option><?php endforeach; ?>
@@ -241,17 +245,17 @@
       <div class="modal-body">
         <div class="row g-2 mb-2">
           <div class="col-md-4"><label class="form-label small fw-semibold">Kategori *</label>
-            <select name="person_type" class="form-select form-select-sm"><option value="pegawai">Pegawai</option><option value="pengurus">Pengurus</option></select>
+            <select name="person_type" class="form-select form-select-sm emp-type-select"><option value="pegawai">Pegawai</option><option value="pengurus">Pengurus</option></select>
           </div>
           <div class="col-md-8"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" required></div>
         </div>
-        <div class="row g-2 mb-2">
+        <div class="row g-2 mb-2 emp-pegawai-only">
           <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" class="form-control form-control-sm" placeholder="cth: Markas / UDD"></div>
           <div class="col-md-4"><label class="form-label small fw-semibold">Bagian</label><input type="text" name="bagian_name" class="form-control form-control-sm" placeholder="cth: Humas & Infokom"></div>
           <div class="col-md-4"><label class="form-label small fw-semibold">Seksi</label><input type="text" name="seksi_name" class="form-control form-control-sm" placeholder="cth: IT / Posko"></div>
         </div>
         <div class="row g-2 mb-2">
-          <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" class="form-control form-control-sm"></div>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" list="jabatanPengurusList" class="form-control form-control-sm" placeholder="Ketua / Wakil Ketua / Bendahara / Staf"></div>
           <div class="col-md-6"><label class="form-label small fw-semibold">Departemen Sistem</label>
             <select name="department_id" class="form-select form-select-sm"><?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>"><?= e($d['name']) ?></option><?php endforeach; ?></select>
           </div>
@@ -290,7 +294,26 @@
   </div>
 </div>
 
+<datalist id="jabatanPengurusList">
+  <option value="Ketua">
+  <option value="Wakil Ketua">
+  <option value="Sekretaris">
+  <option value="Wakil Sekretaris">
+  <option value="Bendahara">
+  <option value="Ketua Bidang">
+  <option value="Anggota Pengurus">
+  <option value="Dewan Kehormatan">
+</datalist>
+
 <script>
+document.querySelectorAll('.emp-type-select').forEach(sel => {
+  sel.addEventListener('change', function () {
+    const form = this.closest('form');
+    const row = form?.querySelector('.emp-pegawai-only');
+    if (row) row.classList.toggle('d-none', this.value === 'pengurus');
+  });
+});
+
 document.getElementById('btnSyncWaGroups')?.addEventListener('click', async function () {
   this.disabled = true;
   this.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Menyinkronkan...';
