@@ -26,7 +26,7 @@
     },
     {
       "parameters": {
-        "chatId": "={{ $env.TELEGRAM_DEFAULT_CHAT_ID }}",
+        "chatId": "ISI_ANGKA_CHAT_ID_ANDA",
         "text": "={{ $json.message }}",
         "additionalFields": {}
       },

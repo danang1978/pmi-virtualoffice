@@ -67,8 +67,8 @@ INSERT IGNORE INTO ai_providers (id, name, driver, api_endpoint, is_active, is_d
 (4, 'Local AI (Ollama)', 'local', 'http://127.0.0.1:11434/v1', 0, 0, 4);
 
 INSERT IGNORE INTO ai_models (id, provider_id, model_id, display_name, capabilities, max_tokens, cost_input_per_1k, cost_output_per_1k, is_default, is_active) VALUES
-(1, 1, 'gemini-2.5-flash', 'Gemini 2.5 Flash', '["chat","vision","document"]', 8192, 0.000150, 0.000600, 1, 1),
-(2, 1, 'gemini-2.5-pro', 'Gemini 2.5 Pro', '["chat","vision","document","reasoning"]', 8192, 0.001250, 0.005000, 0, 1),
+(1, 1, 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', '["chat","vision","document"]', 8192, 0.000100, 0.000400, 1, 1),
+(2, 1, 'gemini-3.5-flash', 'Gemini 3.5 Flash', '["chat","vision","document","reasoning"]', 8192, 0.000300, 0.001200, 0, 1),
 (3, 2, 'gpt-4o-mini', 'GPT-4o Mini', '["chat","vision"]', 4096, 0.000150, 0.000600, 0, 1),
 (4, 2, 'gpt-4o', 'GPT-4o', '["chat","vision","reasoning"]', 4096, 0.002500, 0.010000, 0, 1),
 (5, 4, 'llama3.1:8b', 'Llama 3.1 8B (Local)', '["chat"]', 4096, 0.000000, 0.000000, 0, 1);

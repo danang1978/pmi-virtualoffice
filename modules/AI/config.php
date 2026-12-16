@@ -89,8 +89,8 @@
             <?php foreach ($providers as $p): ?><option value="<?= (int) $p['id'] ?>"><?= e($p['name']) ?></option><?php endforeach; ?>
           </select>
         </div>
-        <div class="mb-2"><label class="form-label small fw-semibold">Model ID</label><input type="text" name="model_id" class="form-control form-control-sm" placeholder="cth: gemini-2.5-flash" required></div>
-        <div class="mb-2"><label class="form-label small fw-semibold">Display Name</label><input type="text" name="display_name" class="form-control form-control-sm" placeholder="cth: Gemini 2.5 Flash" required></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Model ID</label><input type="text" name="model_id" class="form-control form-control-sm" placeholder="cth: gemini-3.5-flash-lite" required></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Display Name</label><input type="text" name="display_name" class="form-control form-control-sm" placeholder="cth: Gemini 3.5 Flash Lite" required></div>
         <div class="mb-3"><label class="form-label small fw-semibold">Max Tokens</label><input type="number" name="max_tokens" class="form-control form-control-sm" value="4096"></div>
         <button type="submit" class="btn btn-pmi btn-sm">Tambah Model</button>
       </form>

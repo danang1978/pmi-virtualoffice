@@ -137,7 +137,7 @@ final class AIGatewayService
         if (!$row) {
             return ['success' => false, 'message' => 'Provider tidak ditemukan.'];
         }
-        $row['model_id'] = $row['model_id'] ?: ($row['driver'] === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');
+        $row['model_id'] = $row['model_id'] ?: ($row['driver'] === 'gemini' ? 'gemini-3.5-flash-lite' : 'gpt-4o-mini');
         $row['api_key'] = self::resolveApiKey($row);
 
         if ($row['driver'] !== 'local' && $row['api_key'] === '') {
