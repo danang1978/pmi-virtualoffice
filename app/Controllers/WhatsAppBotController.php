@@ -287,11 +287,13 @@ final class WhatsAppBotController
 
         if ($hmacSecret !== '') {
             if (!str_starts_with($sigHeader, 'sha256=')) {
+                $this->logMessage('', 'group', '', 'WAGW Webhook', '', '[Webhook diterima tanpa X-WAGW-Signature]', null, false, null, 'error', 'Missing X-WAGW-Signature header');
                 Response::json(['success' => false, 'message' => 'Missing signature'], 401);
             }
             $expected = hash_hmac('sha256', $rawBody, $hmacSecret);
             $received = substr($sigHeader, 7);
             if (!hash_equals($expected, $received)) {
+                $this->logMessage('', 'group', '', 'WAGW Webhook', '', '[Webhook ditolak: HMAC Secret tidak cocok]', null, false, null, 'error', 'Invalid HMAC signature — periksa WAGW HMAC Secret');
                 Response::json(['success' => false, 'message' => 'Invalid signature'], 401);
             }
         }
@@ -675,7 +677,7 @@ final class WhatsAppBotController
         $keywords = array_values(array_filter(array_map('trim', explode(',', (string) ($settings['group_trigger_keywords'] ?? 'PMI')))));
         $matchesKeyword = false;
         foreach ($keywords as $kw) {
-            if ($kw !== '' && preg_match('/^' . preg_quote($kw, '/') . '\b/i', $content)) {
+            if ($kw !== '' && preg_match('/^@?' . preg_quote($kw, '/') . '\b/i', $content)) {
                 $matchesKeyword = true;
                 break;
             }
