@@ -11,9 +11,9 @@ final class ExportService
         header('Content-Disposition: attachment; filename="' . basename($filename) . '"');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel compatibility
-        fputcsv($out, $headers);
+        fputcsv($out, $headers, ',', '"', '\\');
         foreach ($rows as $row) {
-            fputcsv($out, $row);
+            fputcsv($out, $row, ',', '"', '\\');
         }
         fclose($out);
         exit;

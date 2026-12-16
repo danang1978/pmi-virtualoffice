@@ -190,7 +190,7 @@ final class EmployeesController
         $updated = 0;
         $lineNo = 0;
 
-        while (($row = fgetcsv($handle)) !== false) {
+        while (($row = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
             $lineNo++;
             if ($lineNo === 1 && stripos((string) ($row[0] ?? ''), 'nama') !== false) {
                 continue; // skip header
