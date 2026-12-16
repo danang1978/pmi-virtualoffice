@@ -55,15 +55,15 @@ final class EmployeesController
                     (SELECT l.sent_at FROM employee_birthday_logs l WHERE l.employee_id = e.id AND l.birthday_year = YEAR(CURDATE()) LIMIT 1) AS greeted_at
              FROM employees e
              LEFT JOIN departments d ON d.id = e.department_id
-             WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+             WHERE e.deleted_at IS NULL AND e.birth_date IS NOT NULL
                AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE())
              ORDER BY e.name ASC"
         );
 
         $monthBirthdays = Database::fetchAll(
-            "SELECT e.id, e.name, e.person_type, e.position, e.birth_date, d.name AS department_name
+            "SELECT e.id, e.name, e.person_type, e.position, e.birth_date, e.is_active, d.name AS department_name
              FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-             WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+             WHERE e.deleted_at IS NULL AND e.birth_date IS NOT NULL
                AND MONTH(e.birth_date) = MONTH(CURDATE())
              ORDER BY DAY(e.birth_date) ASC"
         );
@@ -117,7 +117,7 @@ final class EmployeesController
             'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
             'email' => trim((string) $request->input('email', '')) ?: null,
             'birth_date' => $request->input('birth_date') ?: null,
-            'is_active' => isset($request->body['is_active']) ? 1 : 1,
+            'is_active' => isset($request->body['is_active']) ? 1 : 0,
             'created_by' => Auth::id(),
         ]);
 
@@ -299,16 +299,16 @@ final class EmployeesController
         $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
         $year = (int) date('Y');
 
-        // ONLY active employees/pengurus (is_active = 1)
+        // Include BOTH Aktif and Nonaktif (exclude ONLY Keluar/Hapus where deleted_at IS NOT NULL)
         $celebrants = Database::fetchAll(
             "SELECT e.*, d.name AS department_name
              FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-             WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+             WHERE e.deleted_at IS NULL AND e.birth_date IS NOT NULL
                AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE())"
         );
 
         if (empty($celebrants)) {
-            return ['sent_count' => 0, 'message' => 'Tidak ada pegawai/pengurus aktif yang berulang tahun hari ini (' . date('d/m') . ').'];
+            return ['sent_count' => 0, 'message' => 'Tidak ada staf/pengurus yang berulang tahun hari ini (' . date('d/m') . ').'];
         }
 
         $sentCount = 0;

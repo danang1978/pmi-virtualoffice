@@ -1,7 +1,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
   <div>
-    <h4 class="fw-bold mb-1"><i class="fa-solid fa-id-card-clip text-danger me-2"></i>Data Pegawai &amp; Pengurus — Otomasi Ulang Tahun</h4>
-    <p class="text-muted small mb-0">Bedakan Pegawai &amp; Pengurus, atur status Aktif/Nonaktif (nonaktif tidak ikut chatbot &amp; ucapan ulang tahun), dan kelola grup WA per orang</p>
+    <h4 class="fw-bold mb-1"><i class="fa-solid fa-id-card-clip text-danger me-2"></i>Data Staf / Pegawai &amp; Pengurus — Otomasi Ulang Tahun</h4>
+    <p class="text-muted small mb-0">Aktif = masuk hitungan data &amp; dapat ucapan ultah &bull; Nonaktif = tidak masuk hitungan data, tetapi <strong>tetap menerima ucapan ultah</strong> &bull; Keluar/Hapus = berhenti total</p>
   </div>
   <div class="d-flex flex-wrap gap-2">
     <button type="button" class="btn btn-outline-success btn-sm" id="btnSyncWaGroups"><i class="fa-brands fa-whatsapp me-1"></i>Sync Grup WA Bot</button>
@@ -13,9 +13,9 @@
 
 <!-- Summary KPIs -->
 <div class="row g-3 mb-4">
-  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Pegawai Aktif</div><div class="kpi-value text-primary"><?= (int) ($counts['pegawai_active'] ?? 0) ?></div></div></div>
+  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Staf / Pegawai Aktif</div><div class="kpi-value text-primary"><?= (int) ($counts['pegawai_active'] ?? 0) ?></div></div></div>
   <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Pengurus Aktif</div><div class="kpi-value text-danger"><?= (int) ($counts['pengurus_active'] ?? 0) ?></div></div></div>
-  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Nonaktif (Tidak Berfungsi)</div><div class="kpi-value text-secondary"><?= (int) ($counts['inactive'] ?? 0) ?></div></div></div>
+  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Nonaktif (Tetap Dapat Ultah)</div><div class="kpi-value text-secondary"><?= (int) ($counts['inactive'] ?? 0) ?></div></div></div>
 </div>
 
 <!-- Birthday Highlights & Config -->
@@ -33,12 +33,16 @@
         <?php endif; ?>
       </div>
       <?php if (empty($todayBirthdays)): ?>
-        <p class="small text-muted mb-2">Tidak ada pegawai/pengurus aktif yang berulang tahun hari ini (<?= date('d M') ?>).</p>
+        <p class="small text-muted mb-2">Tidak ada staf/pengurus yang berulang tahun hari ini (<?= date('d M') ?>).</p>
       <?php else: ?>
         <ul class="list-group list-group-flush mb-2">
           <?php foreach ($todayBirthdays as $tb): ?>
             <li class="list-group-item px-0 py-1 bg-transparent small d-flex justify-content-between">
-              <span><strong><?= e($tb['name']) ?></strong> <span class="badge bg-light text-dark border text-uppercase"><?= e($tb['person_type']) ?></span></span>
+              <span>
+                <strong><?= e($tb['name']) ?></strong>
+                <span class="badge bg-light text-dark border text-uppercase"><?= $tb['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf' ?></span>
+                <?php if (empty($tb['is_active'])): ?><span class="badge bg-secondary">Nonaktif</span><?php endif; ?>
+              </span>
               <span class="badge bg-<?= $tb['greeted_at'] ? 'success' : 'warning text-dark' ?>"><?= $tb['greeted_at'] ? 'Sudah Dikirim' : 'Belum Dikirim' ?></span>
             </li>
           <?php endforeach; ?>
@@ -105,8 +109,8 @@
   <form method="GET" action="<?= e(url('/employees')) ?>" class="row g-2 mb-3">
     <div class="col-md-3">
       <select name="type" class="form-select form-select-sm" onchange="this.form.submit()">
-        <option value="">Semua Kategori (Pegawai &amp; Pengurus)</option>
-        <option value="pegawai" <?= $typeFilter === 'pegawai' ? 'selected' : '' ?>>Hanya Pegawai</option>
+        <option value="">Semua Kategori (Staf &amp; Pengurus)</option>
+        <option value="pegawai" <?= $typeFilter === 'pegawai' ? 'selected' : '' ?>>Hanya Staf / Pegawai</option>
         <option value="pengurus" <?= $typeFilter === 'pengurus' ? 'selected' : '' ?>>Hanya Pengurus</option>
       </select>
     </div>
@@ -135,8 +139,8 @@
               <div class="text-muted" style="font-size:0.72rem;"><?= e($emp['position'] ?: '-') ?></div>
             </td>
             <td>
-              <span class="badge bg-<?= $emp['person_type'] === 'pengurus' ? 'danger' : 'primary' ?>-subtle text-<?= $emp['person_type'] === 'pengurus' ? 'danger' : 'primary' ?> text-uppercase">
-                <?= e($emp['person_type']) ?>
+              <span class="badge bg-<?= $emp['person_type'] === 'pengurus' ? 'danger' : 'primary' ?>-subtle text-<?= $emp['person_type'] === 'pengurus' ? 'danger' : 'primary' ?>">
+                <?= $emp['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf / Pegawai' ?>
               </span>
             </td>
             <td class="small">
@@ -161,74 +165,30 @@
             <td class="text-end text-nowrap">
               <form method="POST" action="<?= e(url('/employees/' . $emp['id'] . '/toggle')) ?>" class="d-inline">
                 <?= csrf_field() ?>
-                <button type="submit" class="btn btn-outline-<?= $emp['is_active'] ? 'warning' : 'success' ?> btn-sm py-0 px-2" title="<?= $emp['is_active'] ? 'Nonaktifkan (tidak ikut bot & ultah)' : 'Aktifkan kembali' ?>">
+                <button type="submit" class="btn btn-outline-<?= $emp['is_active'] ? 'warning' : 'success' ?> btn-sm py-0 px-2" title="<?= $emp['is_active'] ? 'Nonaktifkan (tidak masuk hitungan data, tetap dapat ucapan ultah)' : 'Aktifkan kembali ke hitungan data' ?>">
                   <?= $emp['is_active'] ? 'Nonaktifkan' : 'Aktifkan' ?>
                 </button>
               </form>
-              <button class="btn btn-outline-primary btn-sm py-0 px-2" data-bs-toggle="modal" data-bs-target="#editEmpModal<?= (int) $emp['id'] ?>">Edit</button>
-              <form method="POST" action="<?= e(url('/employees/' . $emp['id'] . '/delete')) ?>" class="d-inline" data-confirm-delete="Hapus data ini?">
+              <button type="button"
+                class="btn btn-outline-primary btn-sm py-0 px-2 btn-edit-emp"
+                data-action="<?= e(url('/employees/' . $emp['id'] . '/update')) ?>"
+                data-person-type="<?= e($emp['person_type'] ?? 'pegawai') ?>"
+                data-name="<?= e($emp['name'] ?? '') ?>"
+                data-unit="<?= e($emp['unit_name'] ?? '') ?>"
+                data-bagian="<?= e($emp['bagian_name'] ?? '') ?>"
+                data-seksi="<?= e($emp['seksi_name'] ?? '') ?>"
+                data-position="<?= e($emp['position'] ?? '') ?>"
+                data-department-id="<?= (int) ($emp['department_id'] ?? 1) ?>"
+                data-phone="<?= e($emp['phone_wa'] ?? '') ?>"
+                data-birth-date="<?= e($emp['birth_date'] ?? '') ?>"
+                data-wa-group="<?= e($emp['wa_group_jid'] ?? '') ?>"
+                data-is-active="<?= !empty($emp['is_active']) ? '1' : '0' ?>">Edit</button>
+              <form method="POST" action="<?= e(url('/employees/' . $emp['id'] . '/delete')) ?>" class="d-inline" data-confirm-delete="Tandai keluar / hapus data ini? (Tidak lagi dihitung dan tidak menerima ucapan ulang tahun)">
                 <?= csrf_field() ?>
-                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2"><i class="fa-solid fa-trash"></i></button>
+                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Keluar / Hapus (berhenti menerima ucapan ultah)"><i class="fa-solid fa-trash"></i></button>
               </form>
             </td>
           </tr>
-
-          <!-- Edit Modal -->
-          <div class="modal fade" id="editEmpModal<?= (int) $emp['id'] ?>" tabindex="-1">
-            <div class="modal-dialog">
-              <form method="POST" action="<?= e(url('/employees/' . $emp['id'] . '/update')) ?>" class="modal-content">
-                <?= csrf_field() ?>
-                <div class="modal-header"><h6 class="modal-title fw-bold">Edit: <?= e($emp['name']) ?></h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                <div class="modal-body">
-                  <div class="row g-2 mb-2">
-                    <div class="col-md-4"><label class="form-label small fw-semibold">Kategori *</label>
-                      <select name="person_type" class="form-select form-select-sm emp-type-select">
-                        <option value="pegawai" <?= $emp['person_type'] === 'pegawai' ? 'selected' : '' ?>>Pegawai</option>
-                        <option value="pengurus" <?= $emp['person_type'] === 'pengurus' ? 'selected' : '' ?>>Pengurus</option>
-                      </select>
-                    </div>
-                    <div class="col-md-8"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" value="<?= e($emp['name']) ?>" required></div>
-                  </div>
-                  <div class="row g-2 mb-2 emp-pegawai-only <?= $emp['person_type'] === 'pengurus' ? 'd-none' : '' ?>">
-                    <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" class="form-control form-control-sm" value="<?= e($emp['unit_name'] ?? '') ?>" placeholder="cth: Markas / UDD"></div>
-                    <div class="col-md-4"><label class="form-label small fw-semibold">Bagian</label><input type="text" name="bagian_name" class="form-control form-control-sm" value="<?= e($emp['bagian_name'] ?? '') ?>" placeholder="cth: Humas & Infokom"></div>
-                    <div class="col-md-4"><label class="form-label small fw-semibold">Seksi</label><input type="text" name="seksi_name" class="form-control form-control-sm" value="<?= e($emp['seksi_name'] ?? '') ?>" placeholder="cth: IT / Posko"></div>
-                  </div>
-                  <div class="row g-2 mb-2">
-                    <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" list="jabatanPengurusList" class="form-control form-control-sm" value="<?= e($emp['position']) ?>" placeholder="Ketua / Wakil Ketua / Bendahara / Staf"></div>
-                    <div class="col-md-6"><label class="form-label small fw-semibold">Departemen Sistem</label>
-                      <select name="department_id" class="form-select form-select-sm">
-                        <?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>" <?= (int) $emp['department_id'] === (int) $d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option><?php endforeach; ?>
-                      </select>
-                    </div>
-                  </div>
-                  <div class="row g-2 mb-2">
-                    <div class="col-md-6"><label class="form-label small fw-semibold">No. WhatsApp (628...)</label><input type="text" name="phone_wa" class="form-control form-control-sm" value="<?= e($emp['phone_wa']) ?>"></div>
-                    <div class="col-md-6"><label class="form-label small fw-semibold">Tanggal Lahir</label><input type="date" name="birth_date" class="form-control form-control-sm" value="<?= e($emp['birth_date']) ?>"></div>
-                  </div>
-                  <div class="mb-2">
-                    <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
-                    <select name="wa_group_jid" class="form-select form-select-sm">
-                      <option value="">-- Tanpa Grup WA (Hanya Japri) --</option>
-                      <?php
-                        $curJid = (string) ($emp['wa_group_jid'] ?? '');
-                        $foundCur = false;
-                        foreach (($waGroups ?? []) as $wg):
-                          if ($wg['jid'] === $curJid) $foundCur = true;
-                      ?>
-                        <option value="<?= e($wg['jid']) ?>" <?= $curJid === $wg['jid'] ? 'selected' : '' ?>><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
-                      <?php endforeach; ?>
-                      <?php if ($curJid !== '' && !$foundCur): ?>
-                        <option value="<?= e($curJid) ?>" selected><?= e($curJid) ?></option>
-                      <?php endif; ?>
-                    </select>
-                  </div>
-                  <label class="form-check small"><input class="form-check-input" type="checkbox" name="is_active" <?= $emp['is_active'] ? 'checked' : '' ?>> Status Aktif (centang agar aktif di chatbot &amp; ucapan ulang tahun)</label>
-                </div>
-                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan</button></div>
-              </form>
-            </div>
-          </div>
           <?php endforeach; ?>
         </tbody>
       </table>
@@ -236,18 +196,84 @@
   <?php endif; ?>
 </div>
 
-<!-- Add Modal -->
-<div class="modal fade" id="addEmpModal" tabindex="-1">
-  <div class="modal-dialog">
-    <form method="POST" action="<?= e(url('/employees')) ?>" class="modal-content">
+<!-- Reusable Edit Modal (di luar tabel agar layout tidak rusak) -->
+<div class="modal fade" id="editEmpModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="POST" action="" id="editEmpForm" class="modal-content">
       <?= csrf_field() ?>
-      <div class="modal-header"><h6 class="modal-title fw-bold">Tambah Data Pegawai / Pengurus</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold" id="editEmpModalTitle">Edit Data</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
       <div class="modal-body">
         <div class="row g-2 mb-2">
-          <div class="col-md-4"><label class="form-label small fw-semibold">Kategori *</label>
-            <select name="person_type" class="form-select form-select-sm emp-type-select"><option value="pegawai">Pegawai</option><option value="pengurus">Pengurus</option></select>
+          <div class="col-md-5">
+            <label class="form-label small fw-semibold">Kategori *</label>
+            <select name="person_type" id="editPersonType" class="form-select form-select-sm emp-type-select" required>
+              <option value="pegawai">Staf / Pegawai</option>
+              <option value="pengurus">Pengurus</option>
+            </select>
           </div>
-          <div class="col-md-8"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" required></div>
+          <div class="col-md-7">
+            <label class="form-label small fw-semibold">Nama Lengkap *</label>
+            <input type="text" name="name" id="editName" class="form-control form-control-sm" required>
+          </div>
+        </div>
+        <div class="row g-2 mb-2 emp-pegawai-only" id="editPegawaiOnlyRow">
+          <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" id="editUnit" class="form-control form-control-sm" placeholder="cth: Markas / UDD"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Bagian</label><input type="text" name="bagian_name" id="editBagian" class="form-control form-control-sm" placeholder="cth: Humas & Infokom"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Seksi</label><input type="text" name="seksi_name" id="editSeksi" class="form-control form-control-sm" placeholder="cth: IT / Posko"></div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" id="editPosition" list="jabatanPengurusList" class="form-control form-control-sm" placeholder="Ketua / Wakil Ketua / Bendahara / Staf"></div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Departemen Sistem</label>
+            <select name="department_id" id="editDepartmentId" class="form-select form-select-sm">
+              <?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>"><?= e($d['name']) ?></option><?php endforeach; ?>
+            </select>
+          </div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-6"><label class="form-label small fw-semibold">No. WhatsApp (628...)</label><input type="text" name="phone_wa" id="editPhone" class="form-control form-control-sm"></div>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Tanggal Lahir</label><input type="date" name="birth_date" id="editBirthDate" class="form-control form-control-sm"></div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
+          <select name="wa_group_jid" id="editWaGroup" class="form-select form-select-sm">
+            <option value="">-- Tanpa Grup WA (Hanya Japri) --</option>
+            <?php foreach (($waGroups ?? []) as $wg): ?>
+              <option value="<?= e($wg['jid']) ?>"><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <label class="form-check small mt-2">
+          <input class="form-check-input" type="checkbox" name="is_active" id="editIsActive">
+          Status Aktif (jika tidak dicentang = Nonaktif: tidak masuk hitungan data Staf/Pengurus, tetapi <strong>tetap menerima ucapan ulang tahun</strong>)
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+        <button type="submit" class="btn btn-pmi">Simpan Perubahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Add Modal -->
+<div class="modal fade" id="addEmpModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="POST" action="<?= e(url('/employees')) ?>" class="modal-content">
+      <?= csrf_field() ?>
+      <div class="modal-header"><h6 class="modal-title fw-bold">Tambah Data Staf / Pegawai atau Pengurus</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-2 mb-2">
+          <div class="col-md-5"><label class="form-label small fw-semibold">Kategori *</label>
+            <select name="person_type" class="form-select form-select-sm emp-type-select" required>
+              <option value="pegawai">Staf / Pegawai</option>
+              <option value="pengurus">Pengurus</option>
+            </select>
+          </div>
+          <div class="col-md-7"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" required></div>
         </div>
         <div class="row g-2 mb-2 emp-pegawai-only">
           <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" class="form-control form-control-sm" placeholder="cth: Markas / UDD"></div>
@@ -273,6 +299,7 @@
             <?php endforeach; ?>
           </select>
         </div>
+        <label class="form-check small mt-2"><input class="form-check-input" type="checkbox" name="is_active" checked> Status Aktif (masuk hitungan data Staf/Pengurus)</label>
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan</button></div>
     </form>
@@ -306,11 +333,53 @@
 </datalist>
 
 <script>
+function togglePegawaiFields(selectEl) {
+  const form = selectEl.closest('form');
+  const row = form?.querySelector('.emp-pegawai-only');
+  if (row) row.classList.toggle('d-none', selectEl.value === 'pengurus');
+  const posInput = form?.querySelector('input[name="position"]');
+  if (posInput) {
+    posInput.placeholder = selectEl.value === 'pengurus'
+      ? 'Ketua / Wakil Ketua / Sekretaris / Bendahara'
+      : 'Staf / Pelaksana / Kepala Bagian';
+  }
+}
+
 document.querySelectorAll('.emp-type-select').forEach(sel => {
-  sel.addEventListener('change', function () {
-    const form = this.closest('form');
-    const row = form?.querySelector('.emp-pegawai-only');
-    if (row) row.classList.toggle('d-none', this.value === 'pengurus');
+  sel.addEventListener('change', function () { togglePegawaiFields(this); });
+});
+
+document.querySelectorAll('.btn-edit-emp').forEach(btn => {
+  btn.addEventListener('click', function () {
+    const d = this.dataset;
+    document.getElementById('editEmpForm').action = d.action || '';
+    document.getElementById('editEmpModalTitle').textContent = 'Edit: ' + (d.name || '');
+    const typeSel = document.getElementById('editPersonType');
+    typeSel.value = d.personType === 'pengurus' ? 'pengurus' : 'pegawai';
+    togglePegawaiFields(typeSel);
+
+    document.getElementById('editName').value = d.name || '';
+    document.getElementById('editUnit').value = d.unit || '';
+    document.getElementById('editBagian').value = d.bagian || '';
+    document.getElementById('editSeksi').value = d.seksi || '';
+    document.getElementById('editPosition').value = d.position || '';
+    document.getElementById('editDepartmentId').value = d.departmentId || '1';
+    document.getElementById('editPhone').value = d.phone || '';
+    document.getElementById('editBirthDate').value = d.birthDate || '';
+    document.getElementById('editIsActive').checked = d.isActive === '1';
+
+    const grpSel = document.getElementById('editWaGroup');
+    const jid = d.waGroup || '';
+    let exists = Array.from(grpSel.options).some(opt => opt.value === jid);
+    if (jid !== '' && !exists) {
+      const opt = document.createElement('option');
+      opt.value = jid;
+      opt.textContent = jid;
+      grpSel.appendChild(opt);
+    }
+    grpSel.value = jid;
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editEmpModal')).show();
   });
 });
 

@@ -872,27 +872,27 @@ final class WhatsAppBotController
                 $askPengurus = (bool) preg_match('/pengurus/i', $queryText);
                 $askPegawai = (bool) preg_match('/pegawai|karyawan|staf/i', $queryText);
 
-                // 1. Birthday query (active only)
+                // 1. Birthday query (includes Aktif & Nonaktif; excludes Keluar/deleted_at IS NOT NULL)
                 if (preg_match('/ulang tahun|ultah|birthday/i', $queryText)) {
                     $typeSql = $askPengurus && !$askPegawai ? " AND e.person_type = 'pengurus'" : ($askPegawai && !$askPengurus ? " AND e.person_type = 'pegawai'" : '');
                     $today = Database::fetchAll(
                         "SELECT e.name, e.person_type, e.position FROM employees e
-                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL {$typeSql}
+                         WHERE e.deleted_at IS NULL AND e.birth_date IS NOT NULL {$typeSql}
                            AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE()) ORDER BY e.name ASC"
                     );
                     if (!empty($today)) {
-                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ucfirst((string) $r['person_type']) . ")", $today, array_keys($today));
+                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ($r['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf/Pegawai') . ")", $today, array_keys($today));
                         return ($header ?: "🎂 *Ulang Tahun Hari Ini:*\n\n") . implode("\n", $lines);
                     }
                     $month = Database::fetchAll(
                         "SELECT e.name, e.person_type, e.birth_date FROM employees e
-                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL {$typeSql} AND MONTH(e.birth_date) = MONTH(CURDATE())
+                         WHERE e.deleted_at IS NULL AND e.birth_date IS NOT NULL {$typeSql} AND MONTH(e.birth_date) = MONTH(CURDATE())
                          ORDER BY DAY(e.birth_date) ASC LIMIT 15"
                     );
                     if (empty($month)) {
-                        return $header . 'Tidak ada pegawai/pengurus aktif yang berulang tahun hari ini maupun bulan ini.';
+                        return $header . 'Tidak ada staf/pengurus yang berulang tahun hari ini maupun bulan ini.';
                     }
-                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ucfirst((string) $r['person_type']) . ") — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
+                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ($r['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf/Pegawai') . ") — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
                     return "Hari ini tidak ada yang berulang tahun.\n\n🎂 *Ulang Tahun Bulan Ini:*\n" . implode("\n", $lines);
                 }
 
