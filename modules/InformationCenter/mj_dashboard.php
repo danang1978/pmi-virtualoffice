@@ -176,7 +176,11 @@
             <td class="text-end text-nowrap">
               <form method="POST" action="<?= e(url('/layanan-mj/' . $r['id'] . '/resend')) ?>" class="d-inline">
                 <?= csrf_field() ?>
-                <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim / Kirim Ulang ke Grup WA Layanan MJ"><i class="fa-brands fa-whatsapp"></i></button>
+                <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim / Kirim Ulang ke Grup WA Layanan MJ &amp; Piket"><i class="fa-brands fa-whatsapp"></i></button>
+              </form>
+              <form method="POST" action="<?= e(url('/layanan-mj/' . $r['id'] . '/delete')) ?>" class="d-inline" data-confirm-delete="Hapus permintaan Mobil Jenazah <?= e($r['request_code']) ?> ini?">
+                <?= csrf_field() ?>
+                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Hapus Permintaan"><i class="fa-solid fa-trash"></i></button>
               </form>
             </td>
           </tr>

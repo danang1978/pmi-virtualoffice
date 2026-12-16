@@ -97,6 +97,7 @@ $router->get('/layanan-mj', [MjController::class, 'index'], ['auth', 'can:info.v
 $router->post('/layanan-mj/config', [MjController::class, 'saveConfig'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/layanan-mj/{id}/status', [MjController::class, 'updateStatus'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/layanan-mj/{id}/resend', [MjController::class, 'resendWa'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/layanan-mj/{id}/delete', [MjController::class, 'delete'], ['auth', 'csrf', 'can:info.view']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);

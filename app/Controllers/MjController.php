@@ -529,6 +529,20 @@ final class MjController
         Response::redirect('/layanan-mj');
     }
 
+    public function delete(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $row = Database::fetch('SELECT request_code, deceased_name FROM mj_requests WHERE id = ? AND deleted_at IS NULL', [$id]);
+        if ($row) {
+            Database::update('mj_requests', ['deleted_at' => date('Y-m-d H:i:s')], 'id = ?', [$id]);
+            AuditLogger::log('mj_request_deleted', 'information_center', 'mj_request', (string) $id, "Menghapus permintaan MJ {$row['request_code']} ({$row['deceased_name']})");
+            flash('success', "Permintaan {$row['request_code']} berhasil dihapus.");
+        } else {
+            flash('error', 'Data permintaan tidak ditemukan.');
+        }
+        Response::redirect('/layanan-mj');
+    }
+
     public function resendWa(Request $request): void
     {
         $id = (int) $request->param('id');
