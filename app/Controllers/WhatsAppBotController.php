@@ -558,59 +558,65 @@ final class WhatsAppBotController
         $header = !empty($rule['response_text']) ? trim((string) $rule['response_text']) . "\n\n" : '';
         return match ($rule['source_type']) {
             'db_employees' => (function () use ($header, $queryText): string {
-                // 1. Birthday query
+                $askPengurus = (bool) preg_match('/pengurus/i', $queryText);
+                $askPegawai = (bool) preg_match('/pegawai|karyawan|staf/i', $queryText);
+
+                // 1. Birthday query (active only)
                 if (preg_match('/ulang tahun|ultah|birthday/i', $queryText)) {
+                    $typeSql = $askPengurus && !$askPegawai ? " AND e.person_type = 'pengurus'" : ($askPegawai && !$askPengurus ? " AND e.person_type = 'pegawai'" : '');
                     $today = Database::fetchAll(
-                        "SELECT e.name, e.position, d.name AS unit FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+                        "SELECT e.name, e.person_type, e.position FROM employees e
+                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL {$typeSql}
                            AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE()) ORDER BY e.name ASC"
                     );
                     if (!empty($today)) {
-                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* — " . ($r['position'] ?: 'Pegawai') . ($r['unit'] ? " ({$r['unit']})" : ''), $today, array_keys($today));
-                        return ($header ?: "🎂 *Pegawai yang Berulang Tahun Hari Ini:*\n\n") . implode("\n", $lines);
+                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ucfirst((string) $r['person_type']) . ")", $today, array_keys($today));
+                        return ($header ?: "🎂 *Ulang Tahun Hari Ini:*\n\n") . implode("\n", $lines);
                     }
                     $month = Database::fetchAll(
-                        "SELECT e.name, e.birth_date, e.position FROM employees e
-                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL AND MONTH(e.birth_date) = MONTH(CURDATE())
-                         ORDER BY DAY(e.birth_date) ASC LIMIT 10"
+                        "SELECT e.name, e.person_type, e.birth_date FROM employees e
+                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL {$typeSql} AND MONTH(e.birth_date) = MONTH(CURDATE())
+                         ORDER BY DAY(e.birth_date) ASC LIMIT 15"
                     );
                     if (empty($month)) {
-                        return $header . 'Tidak ada pegawai yang berulang tahun hari ini maupun bulan ini.';
+                        return $header . 'Tidak ada pegawai/pengurus aktif yang berulang tahun hari ini maupun bulan ini.';
                     }
-                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
+                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ucfirst((string) $r['person_type']) . ") — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
                     return "Hari ini tidak ada yang berulang tahun.\n\n🎂 *Ulang Tahun Bulan Ini:*\n" . implode("\n", $lines);
                 }
 
-                // 2. Count query (jumlah / total / berapa pegawai)
-                $total = (int) Database::fetchColumn('SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1');
+                $targetType = $askPengurus && !$askPegawai ? 'pengurus' : ($askPegawai && !$askPengurus ? 'pegawai' : 'all');
+                $typeWhere = $targetType === 'all' ? '' : " AND e.person_type = '{$targetType}'";
+                $labelCap = $targetType === 'pengurus' ? 'Pengurus' : ($targetType === 'pegawai' ? 'Pegawai' : 'Pegawai & Pengurus');
+
+                $total = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees e WHERE e.deleted_at IS NULL AND e.is_active = 1 {$typeWhere}");
                 if ($total === 0) {
-                    return $header . 'Belum ada data pegawai yang tercatat di database.';
-                }
-                if (preg_match('/berapa|jumlah|total/i', $queryText) && !preg_match('/tampilkan|daftar|list|siapa saja/i', $queryText)) {
-                    $byDept = Database::fetchAll(
-                        'SELECT COALESCE(d.name, "Umum") AS unit, COUNT(e.id) AS jml
-                         FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-                         WHERE e.deleted_at IS NULL AND e.is_active = 1
-                         GROUP BY unit ORDER BY jml DESC'
-                    );
-                    $breakdown = array_map(fn($b) => "• {$b['unit']}: *{$b['jml']} orang*", $byDept);
-                    return ($header ?: "👥 *Jumlah Pegawai Aktif:* *{$total} orang*\n\n*Rincian per Unit Kerja:*\n") . implode("\n", $breakdown);
+                    return $header . "Belum ada data {$labelCap} aktif yang tercatat di database.";
                 }
 
-                // 3. List / Display employee data
+                // 2. Count query
+                if (preg_match('/berapa|jumlah|total/i', $queryText) && !preg_match('/tampilkan|daftar|list|siapa saja/i', $queryText)) {
+                    if ($targetType === 'all') {
+                        $jmlPeg = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'");
+                        $jmlPng = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pengurus'");
+                        return "👥 *Jumlah Data Aktif:* *{$total} orang*\n• Pegawai Aktif: *{$jmlPeg} orang*\n• Pengurus Aktif: *{$jmlPng} orang*";
+                    }
+                    return "👥 *Jumlah {$labelCap} Aktif:* *{$total} orang*.";
+                }
+
+                // 3. List / Display active data
                 $emps = Database::fetchAll(
-                    'SELECT e.name, e.position, e.employment_status, d.name AS unit
-                     FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-                     WHERE e.deleted_at IS NULL AND e.is_active = 1
-                     ORDER BY e.name ASC LIMIT 30'
+                    "SELECT e.name, e.person_type, e.position FROM employees e
+                     WHERE e.deleted_at IS NULL AND e.is_active = 1 {$typeWhere}
+                     ORDER BY e.person_type DESC, e.name ASC LIMIT 50"
                 );
                 $lines = array_map(
-                    fn($e, $i) => ($i + 1) . ". *{$e['name']}* — " . ($e['position'] ?: 'Pegawai') . ($e['unit'] ? " ({$e['unit']})" : ''),
+                    fn($e, $i) => ($i + 1) . ". *{$e['name']}*" . ($targetType === 'all' ? ' (' . ucfirst((string) $e['person_type']) . ')' : ''),
                     $emps,
                     array_keys($emps)
                 );
-                $more = $total > 30 ? "\n\n_(Menampilkan 30 dari {$total} pegawai aktif)_" : '';
-                return ($header ?: "👥 *Daftar Pegawai Aktif ({$total} orang):*\n\n") . implode("\n", $lines) . $more;
+                $more = $total > 50 ? "\n\n_(Menampilkan 50 dari {$total} {$labelCap} aktif)_" : '';
+                return ($header ?: "👥 *Daftar {$labelCap} Aktif ({$total} orang):*\n\n") . implode("\n", $lines) . $more;
             })(),
             'db_agendas' => (function () use ($header): string {
                 $items = Database::fetchAll("SELECT title, start_datetime, location FROM agendas WHERE start_datetime >= NOW() AND status != 'cancelled' ORDER BY start_datetime ASC LIMIT 5");

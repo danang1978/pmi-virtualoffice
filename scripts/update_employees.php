@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Apply Employees & Birthday Greeting migration (004) + extend wa_bot_responses source_type
+ * Apply Employees/Pengurus & Birthday Greeting migration (004) safely (idempotent)
  * Usage: php scripts/update_employees.php
  */
 
@@ -12,7 +12,6 @@ use App\Core\Database;
 
 $pdo = Database::connect();
 
-// Ensure 002 & 003 exist too
 foreach (['002_wa_chatbot.sql', '003_wa_bot_responses.sql', '004_employees_birthday.sql'] as $file) {
     $sql = file_get_contents(BASE_PATH . '/database/migrations/' . $file);
     if ($sql !== false) {
@@ -20,8 +19,22 @@ foreach (['002_wa_chatbot.sql', '003_wa_bot_responses.sql', '004_employees_birth
     }
 }
 
-// Add db_employees to wa_bot_responses.source_type ENUM
 $pdo->exec("ALTER TABLE wa_bot_responses MODIFY COLUMN source_type ENUM('static_text','db_agendas','db_news','db_info_verified','db_tasks','db_employees') NOT NULL DEFAULT 'static_text'");
+
+// Add person_type & wa_group_jid to employees if missing
+$empCols = [
+    'person_type' => "ENUM('pegawai','pengurus') NOT NULL DEFAULT 'pegawai' AFTER department_id",
+    'wa_group_jid' => "VARCHAR(160) NULL AFTER phone_wa",
+];
+foreach ($empCols as $col => $def) {
+    $exists = Database::fetch(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'employees' AND COLUMN_NAME = ?",
+        [$col]
+    );
+    if (!$exists) {
+        $pdo->exec("ALTER TABLE employees ADD COLUMN `{$col}` {$def}");
+    }
+}
 
 // Add birthday config columns to wa_bot_settings if missing
 $cols = [
@@ -41,22 +54,27 @@ foreach ($cols as $col => $def) {
     }
 }
 
-// Set default birthday templates if empty
 Database::execute(
     "UPDATE wa_bot_settings SET
-        birthday_group_template = COALESCE(NULLIF(birthday_group_template, ''), '🎉 *Selamat Ulang Tahun, {nama}!* 🎂\n\nSegenap keluarga besar {organisasi} mengucapkan selamat ulang tahun untuk *{nama}* ({jabatan} — {unit}). Semoga selalu diberikan kesehatan, keberkahan, dan kesuksesan dalam pengabdian kemanusiaan. 🎈✨'),
+        birthday_group_template = COALESCE(NULLIF(birthday_group_template, ''), '🎉 *Selamat Ulang Tahun, {nama}!* 🎂\n\nSegenap keluarga besar {organisasi} mengucapkan selamat ulang tahun untuk *{nama}*. Semoga selalu diberikan kesehatan, keberkahan, dan kesuksesan dalam pengabdian kemanusiaan. 🎈✨'),
         birthday_private_template = COALESCE(NULLIF(birthday_private_template, ''), '🎂 *Selamat Ulang Tahun, {nama}!* 🎉\n\nKami dari {organisasi} mengucapkan selamat bertambah usia yang ke-{usia} tahun. Semoga panjang umur, sehat selalu, dan semakin sukses dalam berkarya. 🙏✨')
      WHERE id = 1"
 );
 
-// Seed default table-lookup rule for employee queries if not present
+// Ensure chatbot rule covers both Pegawai & Pengurus
 $empRule = Database::fetch("SELECT id FROM wa_bot_responses WHERE source_type = 'db_employees' LIMIT 1");
-if (!$empRule) {
+$defaultKeywords = 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, jumlah pengurus, total pengurus, berapa pengurus, data pengurus, daftar pengurus, tampilkan pengurus, ulang tahun, ultah';
+if ($empRule) {
+    Database::update('wa_bot_responses', [
+        'title' => 'Data & Jumlah Pegawai / Pengurus (Otomatis dari DB)',
+        'keywords' => $defaultKeywords,
+    ], 'id = ?', [(int) $empRule['id']]);
+} else {
     Database::insert('wa_bot_responses', [
-        'title' => 'Data & Jumlah Pegawai (Otomatis dari Tabel Pegawai)',
+        'title' => 'Data & Jumlah Pegawai / Pengurus (Otomatis dari DB)',
         'chat_scope' => 'both',
         'match_type' => 'contains',
-        'keywords' => 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, siapa saja pegawai, ulang tahun hari ini, siapa yang ulang tahun',
+        'keywords' => $defaultKeywords,
         'source_type' => 'db_employees',
         'response_text' => '',
         'priority' => 5,
@@ -64,4 +82,4 @@ if (!$empRule) {
     ]);
 }
 
-echo "[OK] Tabel Pegawai (employees), log ulang tahun, dan aturan chatbot db_employees berhasil dipasang.\n";
+echo "[OK] Struktur tabel Pegawai & Pengurus (person_type, wa_group_jid, is_active) siap digunakan.\n";

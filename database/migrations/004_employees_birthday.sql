@@ -1,15 +1,17 @@
 -- ============================================================================
--- PMI VIRTUAL AI OFFICE - EMPLOYEES & AUTOMATED WA BIRTHDAY GREETING MIGRATION
+-- PMI VIRTUAL AI OFFICE - EMPLOYEES, PENGURUS & WA BIRTHDAY GREETING MIGRATION
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS employees (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     department_id INT UNSIGNED NULL,
+    person_type ENUM('pegawai', 'pengurus') NOT NULL DEFAULT 'pegawai',
     nip VARCHAR(64) NULL,
     name VARCHAR(150) NOT NULL,
     position VARCHAR(150) NULL,
     employment_status ENUM('tetap', 'kontrak', 'relawan', 'pengurus', 'magang') NOT NULL DEFAULT 'tetap',
     phone_wa VARCHAR(32) NULL,
+    wa_group_jid VARCHAR(160) NULL,
     email VARCHAR(190) NULL,
     birth_date DATE NULL,
     join_date DATE NULL,
@@ -20,7 +22,7 @@ CREATE TABLE IF NOT EXISTS employees (
     deleted_at TIMESTAMP NULL DEFAULT NULL,
     INDEX idx_emp_birth (birth_date),
     INDEX idx_emp_dept (department_id),
-    INDEX idx_emp_active (is_active)
+    INDEX idx_emp_type_active (person_type, is_active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS employee_birthday_logs (

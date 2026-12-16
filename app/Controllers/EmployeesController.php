@@ -17,6 +17,8 @@ final class EmployeesController
     public function index(Request $request): void
     {
         $deptId = (int) $request->input('department_id', 0);
+        $typeFilter = trim((string) $request->input('type', ''));
+        $statusFilter = trim((string) $request->input('status', ''));
         $q = trim((string) $request->input('q', ''));
 
         $sql = 'SELECT e.*, d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.deleted_at IS NULL';
@@ -25,13 +27,28 @@ final class EmployeesController
             $sql .= ' AND e.department_id = ?';
             $params[] = $deptId;
         }
+        if (in_array($typeFilter, ['pegawai', 'pengurus'], true)) {
+            $sql .= ' AND e.person_type = ?';
+            $params[] = $typeFilter;
+        }
+        if ($statusFilter === 'active') {
+            $sql .= ' AND e.is_active = 1';
+        } elseif ($statusFilter === 'inactive') {
+            $sql .= ' AND e.is_active = 0';
+        }
         if ($q !== '') {
             $sql .= ' AND (e.name LIKE ? OR e.nip LIKE ? OR e.position LIKE ? OR e.phone_wa LIKE ?)';
             $like = "%{$q}%";
             array_push($params, $like, $like, $like, $like);
         }
-        $sql .= ' ORDER BY e.name ASC';
+        $sql .= ' ORDER BY e.is_active DESC, e.person_type DESC, e.name ASC';
         $employees = Database::fetchAll($sql, $params);
+
+        $counts = [
+            'pegawai_active' => (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND person_type = 'pegawai' AND is_active = 1"),
+            'pengurus_active' => (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND person_type = 'pengurus' AND is_active = 1"),
+            'inactive' => (int) Database::fetchColumn('SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 0'),
+        ];
 
         $todayBirthdays = Database::fetchAll(
             "SELECT e.*, d.name AS department_name,
@@ -44,7 +61,7 @@ final class EmployeesController
         );
 
         $monthBirthdays = Database::fetchAll(
-            "SELECT e.id, e.name, e.position, e.birth_date, d.name AS department_name
+            "SELECT e.id, e.name, e.person_type, e.position, e.birth_date, d.name AS department_name
              FROM employees e LEFT JOIN departments d ON d.id = e.department_id
              WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
                AND MONTH(e.birth_date) = MONTH(CURDATE())
@@ -55,18 +72,21 @@ final class EmployeesController
         $waSettings = Database::fetch('SELECT birthday_auto_enabled, birthday_group_jid, birthday_group_template, birthday_private_template FROM wa_bot_settings WHERE id = 1') ?: [];
 
         View::render('Administration/employees', [
-            'pageTitle' => 'Data Pegawai & Otomasi Ucapan Ulang Tahun',
+            'pageTitle' => 'Data Pegawai, Pengurus & Otomasi Ulang Tahun',
             'activeMenu' => 'employees',
             'breadcrumbs' => [
                 ['label' => 'Work Management', 'url' => url('/employees')],
-                ['label' => 'Data Pegawai', 'url' => url('/employees')],
+                ['label' => 'Data Pegawai & Pengurus', 'url' => url('/employees')],
             ],
             'employees' => $employees,
+            'counts' => $counts,
             'todayBirthdays' => $todayBirthdays,
             'monthBirthdays' => $monthBirthdays,
             'departments' => $departments,
             'waSettings' => $waSettings,
             'deptId' => $deptId,
+            'typeFilter' => $typeFilter,
+            'statusFilter' => $statusFilter,
             'q' => $q,
         ]);
     }
@@ -75,56 +95,68 @@ final class EmployeesController
     {
         $name = trim((string) $request->input('name', ''));
         if ($name === '') {
-            flash('error', 'Nama pegawai wajib diisi.');
+            flash('error', 'Nama wajib diisi.');
             Response::redirect('/employees');
         }
 
-        $phone = preg_replace('/[^0-9]/', '', (string) $request->input('phone_wa', '')) ?: null;
-        if ($phone && str_starts_with($phone, '0')) {
-            $phone = '62' . substr($phone, 1);
-        }
+        $personType = ($request->input('person_type') === 'pengurus') ? 'pengurus' : 'pegawai';
+        $phone = self::normalizeWaPhone((string) $request->input('phone_wa', ''));
 
         $id = Database::insert('employees', [
             'department_id' => (int) $request->input('department_id', 1) ?: null,
+            'person_type' => $personType,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => $name,
-            'position' => trim((string) $request->input('position', '')) ?: null,
-            'employment_status' => in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap',
+            'position' => trim((string) $request->input('position', '')) ?: ($personType === 'pengurus' ? 'Pengurus' : 'Pegawai'),
+            'employment_status' => $personType === 'pengurus' ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap'),
             'phone_wa' => $phone,
+            'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
             'email' => trim((string) $request->input('email', '')) ?: null,
             'birth_date' => $request->input('birth_date') ?: null,
-            'join_date' => $request->input('join_date') ?: null,
-            'is_active' => 1,
+            'is_active' => isset($request->body['is_active']) ? 1 : 1,
             'created_by' => Auth::id(),
         ]);
 
-        AuditLogger::log('employee_created', 'employees', 'employee', (string) $id, "Menambahkan data pegawai: {$name}");
-        flash('success', "Data pegawai \"{$name}\" berhasil disimpan.");
+        AuditLogger::log('employee_created', 'employees', 'employee', (string) $id, "Menambahkan {$personType}: {$name}");
+        flash('success', ucfirst($personType) . " \"{$name}\" berhasil disimpan.");
         Response::redirect('/employees');
     }
 
     public function update(Request $request): void
     {
         $id = (int) $request->param('id');
-        $phone = preg_replace('/[^0-9]/', '', (string) $request->input('phone_wa', '')) ?: null;
-        if ($phone && str_starts_with($phone, '0')) {
-            $phone = '62' . substr($phone, 1);
-        }
+        $personType = ($request->input('person_type') === 'pengurus') ? 'pengurus' : 'pegawai';
+        $phone = self::normalizeWaPhone((string) $request->input('phone_wa', ''));
 
         Database::update('employees', [
             'department_id' => (int) $request->input('department_id', 1) ?: null,
+            'person_type' => $personType,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => trim((string) $request->input('name', '')),
             'position' => trim((string) $request->input('position', '')) ?: null,
-            'employment_status' => in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap',
+            'employment_status' => $personType === 'pengurus' ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap'),
             'phone_wa' => $phone,
+            'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
             'email' => trim((string) $request->input('email', '')) ?: null,
             'birth_date' => $request->input('birth_date') ?: null,
             'is_active' => isset($request->body['is_active']) ? 1 : 0,
         ], 'id = ?', [$id]);
 
-        AuditLogger::log('employee_updated', 'employees', 'employee', (string) $id, "Memperbarui data pegawai #{$id}");
-        flash('success', 'Data pegawai berhasil diperbarui.');
+        AuditLogger::log('employee_updated', 'employees', 'employee', (string) $id, "Memperbarui data #{$id}");
+        flash('success', 'Data berhasil diperbarui.');
+        Response::redirect('/employees');
+    }
+
+    public function toggleActive(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $row = Database::fetch('SELECT id, name, is_active FROM employees WHERE id = ? AND deleted_at IS NULL', [$id]);
+        if ($row) {
+            $next = $row['is_active'] ? 0 : 1;
+            Database::update('employees', ['is_active' => $next], 'id = ?', [$id]);
+            AuditLogger::log('employee_toggled', 'employees', 'employee', (string) $id, "{$row['name']} diubah menjadi " . ($next ? 'Aktif' : 'Nonaktif'));
+            flash('success', "{$row['name']} sekarang berstatus: " . ($next ? 'AKTIF' : 'NONAKTIF (tidak ikut chatbot & ucapan ultah)'));
+        }
         Response::redirect('/employees');
     }
 
@@ -132,8 +164,79 @@ final class EmployeesController
     {
         $id = (int) $request->param('id');
         Database::update('employees', ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0], 'id = ?', [$id]);
-        AuditLogger::log('employee_deleted', 'employees', 'employee', (string) $id, "Menghapus data pegawai #{$id}");
-        flash('success', 'Data pegawai dihapus.');
+        AuditLogger::log('employee_deleted', 'employees', 'employee', (string) $id, "Menghapus data #{$id}");
+        flash('success', 'Data berhasil dihapus.');
+        Response::redirect('/employees');
+    }
+
+    /**
+     * Import Pegawai & Pengurus from CSV file
+     * Expected columns: Nama, Nomor WhatsApp, Tanggal Ulang Tahun (DD/MM/YYYY or YYYY-MM-DD), Nomor Grup WhatsApp, Kategori (pegawai/pengurus), Jabatan, Aktif (1/0)
+     */
+    public function importCsv(Request $request): void
+    {
+        if (empty($request->files['csv_file']['tmp_name'])) {
+            flash('error', 'Pilih file CSV terlebih dahulu.');
+            Response::redirect('/employees');
+        }
+
+        $handle = fopen($request->files['csv_file']['tmp_name'], 'r');
+        if (!$handle) {
+            flash('error', 'Gagal membaca file CSV.');
+            Response::redirect('/employees');
+        }
+
+        $inserted = 0;
+        $updated = 0;
+        $lineNo = 0;
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $lineNo++;
+            if ($lineNo === 1 && stripos((string) ($row[0] ?? ''), 'nama') !== false) {
+                continue; // skip header
+            }
+            $name = trim((string) ($row[0] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $phone = self::normalizeWaPhone((string) ($row[1] ?? ''));
+            $dob = self::parseDate((string) ($row[2] ?? ''));
+            $groupJid = trim((string) ($row[3] ?? '')) ?: null;
+            $rawType = strtolower(trim((string) ($row[4] ?? '')));
+            if ($rawType === 'pengurus' || $rawType === 'pegawai') {
+                $personType = $rawType;
+            } else {
+                $personType = ($groupJid === '62818296667-1633141696@g.us' || preg_match('/^(Bapak|Ibu)\s+/i', $name)) ? 'pengurus' : 'pegawai';
+            }
+            $position = trim((string) ($row[5] ?? '')) ?: ($personType === 'pengurus' ? 'Pengurus' : 'Pegawai');
+            $isActive = isset($row[6]) && trim((string) $row[6]) !== '' ? ((int) trim((string) $row[6]) ? 1 : 0) : 1;
+
+            $existing = Database::fetch('SELECT id FROM employees WHERE name = ? AND deleted_at IS NULL LIMIT 1', [$name]);
+            $payload = [
+                'person_type' => $personType,
+                'name' => $name,
+                'position' => $position,
+                'employment_status' => $personType === 'pengurus' ? 'pengurus' : 'tetap',
+                'phone_wa' => $phone,
+                'wa_group_jid' => $groupJid,
+                'birth_date' => $dob,
+                'is_active' => $isActive,
+            ];
+
+            if ($existing) {
+                Database::update('employees', $payload, 'id = ?', [(int) $existing['id']]);
+                $updated++;
+            } else {
+                $payload['department_id'] = 1;
+                $payload['created_by'] = Auth::id();
+                Database::insert('employees', $payload);
+                $inserted++;
+            }
+        }
+        fclose($handle);
+
+        AuditLogger::log('employees_imported', 'employees', 'employee', null, "Import CSV: {$inserted} baru, {$updated} diperbarui");
+        flash('success', "Import CSV selesai: {$inserted} data baru ditambahkan, {$updated} data diperbarui.");
         Response::redirect('/employees');
     }
 
@@ -163,20 +266,16 @@ final class EmployeesController
     public function exportCsv(Request $request): void
     {
         $rows = Database::fetchAll(
-            'SELECT e.nip, e.name, e.position, d.name AS unit, e.employment_status, e.phone_wa, e.birth_date, IF(e.is_active=1,"Aktif","Nonaktif")
-             FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-             WHERE e.deleted_at IS NULL ORDER BY e.name ASC'
+            'SELECT e.name, e.phone_wa, DATE_FORMAT(e.birth_date, "%d/%m/%Y"), e.wa_group_jid, e.person_type, e.position, e.is_active
+             FROM employees e WHERE e.deleted_at IS NULL ORDER BY e.person_type DESC, e.name ASC'
         );
         ExportService::sendCsv(
-            'data-pegawai-' . date('Ymd') . '.csv',
-            ['NIP', 'Nama', 'Jabatan', 'Unit Kerja', 'Status', 'No. WhatsApp', 'Tanggal Lahir', 'Keaktifan'],
+            'data-pegawai-pengurus-' . date('Ymd') . '.csv',
+            ['Nama', 'Nomor WhatsApp', 'Tanggal Ulang Tahun', 'Nomor Grup WhatsApp', 'Kategori', 'Jabatan', 'Aktif'],
             array_map('array_values', $rows)
         );
     }
 
-    /**
-     * Reusable birthday dispatcher called by both Manual Button and Daily Cron Job!
-     */
     public static function dispatchBirthdayGreetings(bool $force = false): array
     {
         $wa = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1');
@@ -187,6 +286,7 @@ final class EmployeesController
         $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
         $year = (int) date('Y');
 
+        // ONLY active employees/pengurus (is_active = 1)
         $celebrants = Database::fetchAll(
             "SELECT e.*, d.name AS department_name
              FROM employees e LEFT JOIN departments d ON d.id = e.department_id
@@ -195,7 +295,7 @@ final class EmployeesController
         );
 
         if (empty($celebrants)) {
-            return ['sent_count' => 0, 'message' => 'Tidak ada pegawai yang berulang tahun hari ini (' . date('d/m') . ').'];
+            return ['sent_count' => 0, 'message' => 'Tidak ada pegawai/pengurus aktif yang berulang tahun hari ini (' . date('d/m') . ').'];
         }
 
         $sentCount = 0;
@@ -211,7 +311,7 @@ final class EmployeesController
             $age = max(1, $year - (int) date('Y', strtotime((string) $emp['birth_date'])));
             $vars = [
                 '{nama}' => $emp['name'],
-                '{jabatan}' => $emp['position'] ?: 'Pegawai',
+                '{jabatan}' => $emp['position'] ?: ucfirst((string) $emp['person_type']),
                 '{unit}' => $emp['department_name'] ?: 'Kantor',
                 '{organisasi}' => $orgName,
                 '{usia}' => (string) $age,
@@ -223,9 +323,10 @@ final class EmployeesController
             $sentGroup = 0;
             $sentPrivate = 0;
 
-            // 1. Send to WA Group
-            if (!empty($wa['birthday_group_jid'])) {
-                $gRes = WhatsAppBotController::sendWagwStatic($wa, (string) $wa['birthday_group_jid'], $groupMsg);
+            // 1. Send to Person's own WA Group JID (or fallback to global birthday_group_jid)
+            $targetGroup = trim((string) ($emp['wa_group_jid'] ?: ($wa['birthday_group_jid'] ?? '')));
+            if ($targetGroup !== '') {
+                $gRes = WhatsAppBotController::sendWagwStatic($wa, $targetGroup, $groupMsg);
                 if ($gRes['success']) {
                     $sentGroup = 1;
                 } else {
@@ -233,7 +334,7 @@ final class EmployeesController
                 }
                 Database::insert('wa_messages', [
                     'chat_type' => 'group',
-                    'chat_jid' => $wa['birthday_group_jid'],
+                    'chat_jid' => $targetGroup,
                     'sender_name' => 'Auto Birthday Bot',
                     'incoming_text' => '[Auto Ucapan Ulang Tahun Grup: ' . $emp['name'] . ']',
                     'reply_text' => $groupMsg,
@@ -243,7 +344,7 @@ final class EmployeesController
                 ]);
             }
 
-            // 2. Send Private Japri to Employee WA
+            // 2. Send Private Japri to Employee/Pengurus WA
             if (!empty($emp['phone_wa'])) {
                 $pRes = WhatsAppBotController::sendWagwStatic($wa, (string) $emp['phone_wa'], $privMsg);
                 if ($pRes['success']) {
@@ -273,8 +374,8 @@ final class EmployeesController
                 );
                 AutomationService::trigger('employee.birthday', [
                     'employee_id' => (int) $emp['id'],
+                    'person_type' => $emp['person_type'],
                     'name' => $emp['name'],
-                    'position' => $emp['position'],
                     'age' => $age,
                     'sent_group' => (bool) $sentGroup,
                     'sent_private' => (bool) $sentPrivate,
@@ -283,10 +384,40 @@ final class EmployeesController
             }
         }
 
-        $msg = "Ucapan ulang tahun terkirim untuk {$sentCount} pegawai hari ini.";
+        $msg = "Ucapan ulang tahun terkirim untuk {$sentCount} pegawai/pengurus aktif hari ini.";
         if (!empty($errors)) {
             $msg .= ' Kendala: ' . implode('; ', $errors);
         }
         return ['sent_count' => $sentCount, 'message' => $msg];
+    }
+
+    public static function normalizeWaPhone(string $raw): ?string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $raw) ?? '';
+        if ($digits === '' || strlen($digits) < 8) {
+            return null;
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62' . substr($digits, 1);
+        }
+        if (str_starts_with($digits, '8')) {
+            return '62' . $digits;
+        }
+        return $digits;
+    }
+
+    public static function parseDate(string $raw): ?string
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return null;
+        }
+        if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $raw, $m)) {
+            return "{$m[3]}-{$m[2]}-{$m[1]}";
+        }
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw)) {
+            return $raw;
+        }
+        return null;
     }
 }
