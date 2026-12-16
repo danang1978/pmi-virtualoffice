@@ -14,6 +14,7 @@ use App\Controllers\KnowledgeBaseController;
 use App\Controllers\MediaLibraryController;
 use App\Controllers\MediaMonitoringController;
 use App\Controllers\MeetingsController;
+use App\Controllers\MjController;
 use App\Controllers\NewsroomController;
 use App\Controllers\NotificationsController;
 use App\Controllers\ReportsController;
@@ -86,12 +87,20 @@ $router->post('/media-monitoring/fetch', [MediaMonitoringController::class, 'fet
 $router->post('/media-monitoring/manual', [MediaMonitoringController::class, 'storeManual'], ['auth', 'csrf', 'can:monitoring.manage']);
 $router->get('/media-monitoring/export', [MediaMonitoringController::class, 'exportCsv'], ['auth', 'can:monitoring.view']);
 
-// Information Center & UDD PMI Jateng
+// Information Center, UDD PMI Jateng & Layanan Mobil Jenazah (MJ)
 $router->get('/information-center', [InformationCenterController::class, 'index'], ['auth', 'can:info.view']);
 $router->post('/information-center', [InformationCenterController::class, 'store'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/information-center/{id}/verify', [InformationCenterController::class, 'verify'], ['auth', 'csrf', 'can:info.verify']);
 $router->get('/udd-jateng', [UddController::class, 'index'], ['auth', 'can:info.view']);
 $router->post('/udd-jateng/sync', [UddController::class, 'sync'], ['auth', 'csrf', 'can:info.view']);
+$router->get('/layanan-mj', [MjController::class, 'index'], ['auth', 'can:info.view']);
+$router->post('/layanan-mj/config', [MjController::class, 'saveConfig'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/layanan-mj/{id}/status', [MjController::class, 'updateStatus'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/layanan-mj/{id}/resend', [MjController::class, 'resendWa'], ['auth', 'csrf', 'can:info.view']);
+
+// Public Form Layanan Mobil Jenazah (No Login Required)
+$router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);
+$router->post('/layanan/mobil-jenazah', [MjController::class, 'submitPublicForm'], ['csrf', 'rate:20']);
 
 // WhatsApp AI Chatbot (Group & Personal Rules)
 $router->get('/wa-chatbot', [WhatsAppBotController::class, 'index'], ['auth', 'can:ai.configure']);

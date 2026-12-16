@@ -478,6 +478,32 @@ final class WhatsAppBotController
             $cleanQuestion = $content;
         }
 
+        // 3.3. LAYANAN MOBIL JENAZAH (MJ) — Kirim link form publik yang auto-share ke Grup Layanan MJ
+        if (preg_match('/\b(mobil\s+jenazah|mobile\s+jenazah|layanan\s+mj|permintaan\s+mj|ambulan[cs]?e?\s+jenazah|pesan\s+mj|butuh\s+mj)\b/iu', $cleanQuestion)) {
+            $formUrl = MjController::publicFormUrl();
+            $mjReply = "🚑 *Layanan Mobil Jenazah — {$orgName}* 🚑\n\n"
+                . "Untuk mengajukan permintaan Mobil Jenazah, silakan mengisi formulir online berikut:\n"
+                . "👉 {$formUrl}\n\n"
+                . "*Data yang perlu disiapkan:*\n"
+                . "• Data Pemohon (Nama, Alamat, Telepon, Hubungan)\n"
+                . "• Data Jenazah (Nama, Alamat, Lokasi Penjemputan, Tujuan, Tanggal & Jam Pengantaran)\n\n"
+                . "_Setelah formulir dikirim, data akan otomatis diteruskan ke Grup Layanan Mobil Jenazah PMI Jawa Tengah untuk segera ditindaklanjuti._ 🙏";
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $mjReply,
+                false,
+                'Layanan Mobil Jenazah',
+                'replied',
+                'Kirim link formulir publik Layanan MJ'
+            );
+            return $this->buildCommandResponse($chatType, $mjReply, 'Layanan Mobil Jenazah');
+        }
+
         // 3.4. UDD PMI SE-JATENG (Stok Darah, Jadwal Mobile Unit, Alamat UDD — sync dari udd.pmi-jateng.or.id)
         if (UddSyncService::isUddQuery($cleanQuestion)) {
             $uddReply = UddSyncService::answerWhatsAppQuery($cleanQuestion);
