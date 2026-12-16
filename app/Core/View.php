@@ -9,48 +9,48 @@ final class View
 {
     public static function render(string $template, array $data = [], ?string $layout = 'System/layout'): void
     {
-        $viewFile = BASE_PATH . '/modules/' . ltrim($template, '/') . '.php';
-        if (!is_file($viewFile)) {
+        $_viewFile = BASE_PATH . '/modules/' . ltrim($template, '/') . '.php';
+        if (!is_file($_viewFile)) {
             Response::html(self::renderError(500, "View tidak ditemukan: {$template}"), 500);
         }
 
-        $settings = self::loadSettings();
-        $unreadNotifCount = 0;
-        $sidebarAgents = [];
+        $_appSettings = self::loadSettings();
+        $_unreadNotifCount = 0;
+        $_sidebarAgents = [];
         if (Auth::check()) {
             try {
-                $unreadNotifCount = (int) Database::fetchColumn(
+                $_unreadNotifCount = (int) Database::fetchColumn(
                     'SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0',
                     [Auth::id()]
                 );
-                $sidebarAgents = Database::fetchAll(
+                $_sidebarAgents = Database::fetchAll(
                     'SELECT id, slug, name, avatar_icon, accent_color FROM ai_agents WHERE is_active = 1 ORDER BY id ASC'
                 );
             } catch (Throwable) {
-                $unreadNotifCount = 0;
+                $_unreadNotifCount = 0;
             }
         }
 
-        $data['appSettings'] = $settings;
+        $data['appSettings'] = $_appSettings;
         $data['currentUser'] = Auth::user();
         $data['userRoles'] = Auth::roles();
-        $data['unreadNotifCount'] = $unreadNotifCount;
-        $data['sidebarAgents'] = $sidebarAgents;
-        $data['enabledModules'] = self::enabledModules($settings);
+        $data['unreadNotifCount'] = $_unreadNotifCount;
+        $data['sidebarAgents'] = $_sidebarAgents;
+        $data['enabledModules'] = self::enabledModules($_appSettings);
 
         extract($data, EXTR_SKIP);
 
         ob_start();
-        require $viewFile;
+        require $_viewFile;
         $content = (string) ob_get_clean();
 
         if ($layout === null) {
             Response::html($content);
         }
 
-        $layoutFile = BASE_PATH . '/modules/' . ltrim($layout, '/') . '.php';
+        $_layoutFile = BASE_PATH . '/modules/' . ltrim($layout, '/') . '.php';
         ob_start();
-        require $layoutFile;
+        require $_layoutFile;
         $fullHtml = (string) ob_get_clean();
         Response::html($fullHtml);
     }
