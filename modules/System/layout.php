@@ -121,6 +121,9 @@ $modOn = fn(string $key): bool => empty($mods) || in_array($key, $mods, true);
       <a href="<?= e(url('/layanan-mj')) ?>" class="sidebar-link <?= $activeMenu === 'layanan-mj' ? 'active' : '' ?>">
         <i class="fa-solid fa-truck-medical"></i><span>Layanan Mobil Jenazah</span>
       </a>
+      <a href="<?= e(url('/bmkg-alert')) ?>" class="sidebar-link <?= $activeMenu === 'bmkg-alert' ? 'active' : '' ?>">
+        <i class="fa-solid fa-house-crack"></i><span>Alert Gempa BMKG</span>
+      </a>
       <?php endif; ?>
       <?php if ($modOn('wa_chatbot') && can('ai.configure')): ?>
       <a href="<?= e(url('/wa-chatbot')) ?>" class="sidebar-link <?= $activeMenu === 'wa-chatbot' ? 'active' : '' ?>">

@@ -11,6 +11,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\AIGatewayService;
+use App\Services\BmkgAlertService;
 use App\Services\EofficeAgendaSyncService;
 use App\Services\NewsSearchService;
 use App\Services\UddSyncService;
@@ -527,6 +528,25 @@ final class WhatsAppBotController
                 );
                 return $this->buildCommandResponse($chatType, $uddReply, 'Tabel UDD Jateng (Sync)');
             }
+        }
+
+        // 3.45. INFO GEMPA BMKG REAL-TIME
+        if (BmkgAlertService::isEarthquakeQuery($cleanQuestion)) {
+            $eqReply = BmkgAlertService::answerWhatsAppQuery();
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $eqReply,
+                false,
+                'BMKG TEWS Real-Time',
+                'replied',
+                'Informasi gempa bumi terkini BMKG'
+            );
+            return $this->buildCommandResponse($chatType, $eqReply, 'BMKG TEWS Real-Time');
         }
 
         // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)

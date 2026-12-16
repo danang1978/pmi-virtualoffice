@@ -6,6 +6,7 @@ use App\Controllers\AIController;
 use App\Controllers\AuditController;
 use App\Controllers\AuthController;
 use App\Controllers\AutomationController;
+use App\Controllers\BmkgController;
 use App\Controllers\CreativeStudioController;
 use App\Controllers\DashboardController;
 use App\Controllers\EmployeesController;
@@ -98,6 +99,10 @@ $router->post('/layanan-mj/config', [MjController::class, 'saveConfig'], ['auth'
 $router->post('/layanan-mj/{id}/status', [MjController::class, 'updateStatus'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/layanan-mj/{id}/resend', [MjController::class, 'resendWa'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/layanan-mj/{id}/delete', [MjController::class, 'delete'], ['auth', 'csrf', 'can:info.view']);
+$router->get('/bmkg-alert', [BmkgController::class, 'index'], ['auth', 'can:info.view']);
+$router->post('/bmkg-alert/config', [BmkgController::class, 'saveConfig'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/bmkg-alert/poll', [BmkgController::class, 'pollNow'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/bmkg-alert/{id}/send', [BmkgController::class, 'sendAlert'], ['auth', 'csrf', 'can:info.view']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);
