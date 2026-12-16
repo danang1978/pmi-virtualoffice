@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Apply Employees & Birthday Greeting migration (004) + extend wa_bot_responses source_type
+ * Usage: php scripts/update_employees.php
+ */
+
+require_once dirname(__DIR__) . '/app/Core/Bootstrap.php';
+
+use App\Core\Database;
+
+$pdo = Database::connect();
+
+// Ensure 002 & 003 exist too
+foreach (['002_wa_chatbot.sql', '003_wa_bot_responses.sql', '004_employees_birthday.sql'] as $file) {
+    $sql = file_get_contents(BASE_PATH . '/database/migrations/' . $file);
+    if ($sql !== false) {
+        $pdo->exec($sql);
+    }
+}
+
+// Add db_employees to wa_bot_responses.source_type ENUM
+$pdo->exec("ALTER TABLE wa_bot_responses MODIFY COLUMN source_type ENUM('static_text','db_agendas','db_news','db_info_verified','db_tasks','db_employees') NOT NULL DEFAULT 'static_text'");
+
+// Add birthday config columns to wa_bot_settings if missing
+$cols = [
+    'reply_engine_mode' => "ENUM('table_then_ai','table_only','ai_only') NOT NULL DEFAULT 'table_then_ai'",
+    'birthday_auto_enabled' => "TINYINT(1) NOT NULL DEFAULT 1",
+    'birthday_group_jid' => "VARCHAR(160) NULL",
+    'birthday_group_template' => "TEXT NULL",
+    'birthday_private_template' => "TEXT NULL",
+];
+foreach ($cols as $col => $def) {
+    $exists = Database::fetch(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wa_bot_settings' AND COLUMN_NAME = ?",
+        [$col]
+    );
+    if (!$exists) {
+        $pdo->exec("ALTER TABLE wa_bot_settings ADD COLUMN `{$col}` {$def}");
+    }
+}
+
+// Set default birthday templates if empty
+Database::execute(
+    "UPDATE wa_bot_settings SET
+        birthday_group_template = COALESCE(NULLIF(birthday_group_template, ''), '🎉 *Selamat Ulang Tahun, {nama}!* 🎂\n\nSegenap keluarga besar {organisasi} mengucapkan selamat ulang tahun untuk *{nama}* ({jabatan} — {unit}). Semoga selalu diberikan kesehatan, keberkahan, dan kesuksesan dalam pengabdian kemanusiaan. 🎈✨'),
+        birthday_private_template = COALESCE(NULLIF(birthday_private_template, ''), '🎂 *Selamat Ulang Tahun, {nama}!* 🎉\n\nKami dari {organisasi} mengucapkan selamat bertambah usia yang ke-{usia} tahun. Semoga panjang umur, sehat selalu, dan semakin sukses dalam berkarya. 🙏✨')
+     WHERE id = 1"
+);
+
+// Seed default table-lookup rule for employee queries if not present
+$empRule = Database::fetch("SELECT id FROM wa_bot_responses WHERE source_type = 'db_employees' LIMIT 1");
+if (!$empRule) {
+    Database::insert('wa_bot_responses', [
+        'title' => 'Data & Jumlah Pegawai (Otomatis dari Tabel Pegawai)',
+        'chat_scope' => 'both',
+        'match_type' => 'contains',
+        'keywords' => 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, siapa saja pegawai, ulang tahun hari ini, siapa yang ulang tahun',
+        'source_type' => 'db_employees',
+        'response_text' => '',
+        'priority' => 5,
+        'is_active' => 1,
+    ]);
+}
+
+echo "[OK] Tabel Pegawai (employees), log ulang tahun, dan aturan chatbot db_employees berhasil dipasang.\n";

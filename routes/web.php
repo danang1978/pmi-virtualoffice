@@ -8,6 +8,7 @@ use App\Controllers\AuthController;
 use App\Controllers\AutomationController;
 use App\Controllers\CreativeStudioController;
 use App\Controllers\DashboardController;
+use App\Controllers\EmployeesController;
 use App\Controllers\InformationCenterController;
 use App\Controllers\KnowledgeBaseController;
 use App\Controllers\MediaLibraryController;
@@ -114,6 +115,15 @@ $router->post('/administration/incoming', [AdministrationController::class, 'sto
 $router->post('/administration/outgoing', [AdministrationController::class, 'storeOutgoing'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/administration/memo', [AdministrationController::class, 'storeMemo'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/administration/document', [AdministrationController::class, 'storeDocument'], ['auth', 'csrf', 'can:admin_office.manage']);
+
+// Data Pegawai & Automated WA Birthday Greetings
+$router->get('/employees', [EmployeesController::class, 'index'], ['auth', 'can:admin_office.view']);
+$router->post('/employees', [EmployeesController::class, 'store'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/employees/{id}/update', [EmployeesController::class, 'update'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/employees/{id}/delete', [EmployeesController::class, 'delete'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/employees/birthday/config', [EmployeesController::class, 'saveBirthdayConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/employees/birthday/send', [EmployeesController::class, 'sendTodayBirthdays'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->get('/employees/export', [EmployeesController::class, 'exportCsv'], ['auth', 'can:admin_office.view']);
 
 // Agenda & Meeting Management
 $router->get('/meetings', [MeetingsController::class, 'index'], ['auth', 'can:meetings.view']);

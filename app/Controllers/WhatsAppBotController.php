@@ -169,7 +169,7 @@ final class WhatsAppBotController
             'chat_scope' => in_array($request->input('chat_scope'), ['both', 'group', 'private'], true) ? $request->input('chat_scope') : 'both',
             'match_type' => in_array($request->input('match_type'), ['contains', 'exact', 'starts_with'], true) ? $request->input('match_type') : 'contains',
             'keywords' => $keywords,
-            'source_type' => in_array($sourceType, ['static_text', 'db_agendas', 'db_news', 'db_info_verified', 'db_tasks'], true) ? $sourceType : 'static_text',
+            'source_type' => in_array($sourceType, ['static_text', 'db_agendas', 'db_news', 'db_info_verified', 'db_tasks', 'db_employees'], true) ? $sourceType : 'static_text',
             'response_text' => $responseText ?: null,
             'priority' => max(1, (int) $request->input('priority', 10)),
             'is_active' => 1,
@@ -496,13 +496,14 @@ final class WhatsAppBotController
 
             if ($matched) {
                 Database::execute('UPDATE wa_bot_responses SET hit_count = hit_count + 1 WHERE id = ?', [(int) $r['id']]);
-                $reply = $this->renderTableSource($r);
+                $reply = $this->renderTableSource($r, $normalized);
                 $labels = [
                     'static_text' => 'Teks Tabel',
                     'db_agendas' => 'Tabel Agenda',
                     'db_news' => 'Tabel Berita',
                     'db_info_verified' => 'Tabel Info Terverifikasi',
                     'db_tasks' => 'Tabel Tugas',
+                    'db_employees' => 'Tabel Pegawai',
                 ];
                 return [
                     'title' => $r['title'],
@@ -514,10 +515,65 @@ final class WhatsAppBotController
         return null;
     }
 
-    private function renderTableSource(array $rule): string
+    private function renderTableSource(array $rule, string $queryText = ''): string
     {
         $header = !empty($rule['response_text']) ? trim((string) $rule['response_text']) . "\n\n" : '';
         return match ($rule['source_type']) {
+            'db_employees' => (function () use ($header, $queryText): string {
+                // 1. Birthday query
+                if (preg_match('/ulang tahun|ultah|birthday/i', $queryText)) {
+                    $today = Database::fetchAll(
+                        "SELECT e.name, e.position, d.name AS unit FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+                           AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE()) ORDER BY e.name ASC"
+                    );
+                    if (!empty($today)) {
+                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* — " . ($r['position'] ?: 'Pegawai') . ($r['unit'] ? " ({$r['unit']})" : ''), $today, array_keys($today));
+                        return ($header ?: "🎂 *Pegawai yang Berulang Tahun Hari Ini:*\n\n") . implode("\n", $lines);
+                    }
+                    $month = Database::fetchAll(
+                        "SELECT e.name, e.birth_date, e.position FROM employees e
+                         WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL AND MONTH(e.birth_date) = MONTH(CURDATE())
+                         ORDER BY DAY(e.birth_date) ASC LIMIT 10"
+                    );
+                    if (empty($month)) {
+                        return $header . 'Tidak ada pegawai yang berulang tahun hari ini maupun bulan ini.';
+                    }
+                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
+                    return "Hari ini tidak ada yang berulang tahun.\n\n🎂 *Ulang Tahun Bulan Ini:*\n" . implode("\n", $lines);
+                }
+
+                // 2. Count query (jumlah / total / berapa pegawai)
+                $total = (int) Database::fetchColumn('SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1');
+                if ($total === 0) {
+                    return $header . 'Belum ada data pegawai yang tercatat di database.';
+                }
+                if (preg_match('/berapa|jumlah|total/i', $queryText) && !preg_match('/tampilkan|daftar|list|siapa saja/i', $queryText)) {
+                    $byDept = Database::fetchAll(
+                        'SELECT COALESCE(d.name, "Umum") AS unit, COUNT(e.id) AS jml
+                         FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+                         WHERE e.deleted_at IS NULL AND e.is_active = 1
+                         GROUP BY unit ORDER BY jml DESC'
+                    );
+                    $breakdown = array_map(fn($b) => "• {$b['unit']}: *{$b['jml']} orang*", $byDept);
+                    return ($header ?: "👥 *Jumlah Pegawai Aktif:* *{$total} orang*\n\n*Rincian per Unit Kerja:*\n") . implode("\n", $breakdown);
+                }
+
+                // 3. List / Display employee data
+                $emps = Database::fetchAll(
+                    'SELECT e.name, e.position, e.employment_status, d.name AS unit
+                     FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+                     WHERE e.deleted_at IS NULL AND e.is_active = 1
+                     ORDER BY e.name ASC LIMIT 30'
+                );
+                $lines = array_map(
+                    fn($e, $i) => ($i + 1) . ". *{$e['name']}* — " . ($e['position'] ?: 'Pegawai') . ($e['unit'] ? " ({$e['unit']})" : ''),
+                    $emps,
+                    array_keys($emps)
+                );
+                $more = $total > 30 ? "\n\n_(Menampilkan 30 dari {$total} pegawai aktif)_" : '';
+                return ($header ?: "👥 *Daftar Pegawai Aktif ({$total} orang):*\n\n") . implode("\n", $lines) . $more;
+            })(),
             'db_agendas' => (function () use ($header): string {
                 $items = Database::fetchAll("SELECT title, start_datetime, location FROM agendas WHERE start_datetime >= NOW() AND status != 'cancelled' ORDER BY start_datetime ASC LIMIT 5");
                 if (empty($items)) {
@@ -599,6 +655,12 @@ final class WhatsAppBotController
             }
         }
         return null;
+    }
+
+    public static function sendWagwStatic(array $settings, string $target, string $message): array
+    {
+        $ctrl = new self();
+        return $ctrl->sendViaWagw($settings, $target, $message);
     }
 
     private function sendViaWagw(array $settings, string $target, string $message): array

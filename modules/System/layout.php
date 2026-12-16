@@ -138,6 +138,9 @@ $modOn = fn(string $key): bool => empty($mods) || in_array($key, $mods, true);
       <a href="<?= e(url('/administration')) ?>" class="sidebar-link <?= $activeMenu === 'administration' ? 'active' : '' ?>">
         <i class="fa-solid fa-envelope-open-text"></i><span>Administration</span>
       </a>
+      <a href="<?= e(url('/employees')) ?>" class="sidebar-link <?= $activeMenu === 'employees' ? 'active' : '' ?>">
+        <i class="fa-solid fa-id-card-clip"></i><span>Data Pegawai &amp; Ultah</span>
+      </a>
       <?php endif; ?>
       <?php if ($modOn('knowledge_base') && can('kb.view')): ?>
       <a href="<?= e(url('/knowledge-base')) ?>" class="sidebar-link <?= $activeMenu === 'knowledge-base' ? 'active' : '' ?>">

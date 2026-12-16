@@ -1,0 +1,292 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\AuditLogger;
+use App\Core\Auth;
+use App\Core\Database;
+use App\Core\Request;
+use App\Core\Response;
+use App\Core\View;
+use App\Services\AutomationService;
+use App\Services\ExportService;
+
+final class EmployeesController
+{
+    public function index(Request $request): void
+    {
+        $deptId = (int) $request->input('department_id', 0);
+        $q = trim((string) $request->input('q', ''));
+
+        $sql = 'SELECT e.*, d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.deleted_at IS NULL';
+        $params = [];
+        if ($deptId > 0) {
+            $sql .= ' AND e.department_id = ?';
+            $params[] = $deptId;
+        }
+        if ($q !== '') {
+            $sql .= ' AND (e.name LIKE ? OR e.nip LIKE ? OR e.position LIKE ? OR e.phone_wa LIKE ?)';
+            $like = "%{$q}%";
+            array_push($params, $like, $like, $like, $like);
+        }
+        $sql .= ' ORDER BY e.name ASC';
+        $employees = Database::fetchAll($sql, $params);
+
+        $todayBirthdays = Database::fetchAll(
+            "SELECT e.*, d.name AS department_name,
+                    (SELECT l.sent_at FROM employee_birthday_logs l WHERE l.employee_id = e.id AND l.birthday_year = YEAR(CURDATE()) LIMIT 1) AS greeted_at
+             FROM employees e
+             LEFT JOIN departments d ON d.id = e.department_id
+             WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+               AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE())
+             ORDER BY e.name ASC"
+        );
+
+        $monthBirthdays = Database::fetchAll(
+            "SELECT e.id, e.name, e.position, e.birth_date, d.name AS department_name
+             FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+             WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+               AND MONTH(e.birth_date) = MONTH(CURDATE())
+             ORDER BY DAY(e.birth_date) ASC"
+        );
+
+        $departments = Database::fetchAll('SELECT id, code, name FROM departments WHERE deleted_at IS NULL AND is_active = 1 ORDER BY id ASC');
+        $waSettings = Database::fetch('SELECT birthday_auto_enabled, birthday_group_jid, birthday_group_template, birthday_private_template FROM wa_bot_settings WHERE id = 1') ?: [];
+
+        View::render('Administration/employees', [
+            'pageTitle' => 'Data Pegawai & Otomasi Ucapan Ulang Tahun',
+            'activeMenu' => 'employees',
+            'breadcrumbs' => [
+                ['label' => 'Work Management', 'url' => url('/employees')],
+                ['label' => 'Data Pegawai', 'url' => url('/employees')],
+            ],
+            'employees' => $employees,
+            'todayBirthdays' => $todayBirthdays,
+            'monthBirthdays' => $monthBirthdays,
+            'departments' => $departments,
+            'waSettings' => $waSettings,
+            'deptId' => $deptId,
+            'q' => $q,
+        ]);
+    }
+
+    public function store(Request $request): void
+    {
+        $name = trim((string) $request->input('name', ''));
+        if ($name === '') {
+            flash('error', 'Nama pegawai wajib diisi.');
+            Response::redirect('/employees');
+        }
+
+        $phone = preg_replace('/[^0-9]/', '', (string) $request->input('phone_wa', '')) ?: null;
+        if ($phone && str_starts_with($phone, '0')) {
+            $phone = '62' . substr($phone, 1);
+        }
+
+        $id = Database::insert('employees', [
+            'department_id' => (int) $request->input('department_id', 1) ?: null,
+            'nip' => trim((string) $request->input('nip', '')) ?: null,
+            'name' => $name,
+            'position' => trim((string) $request->input('position', '')) ?: null,
+            'employment_status' => in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap',
+            'phone_wa' => $phone,
+            'email' => trim((string) $request->input('email', '')) ?: null,
+            'birth_date' => $request->input('birth_date') ?: null,
+            'join_date' => $request->input('join_date') ?: null,
+            'is_active' => 1,
+            'created_by' => Auth::id(),
+        ]);
+
+        AuditLogger::log('employee_created', 'employees', 'employee', (string) $id, "Menambahkan data pegawai: {$name}");
+        flash('success', "Data pegawai \"{$name}\" berhasil disimpan.");
+        Response::redirect('/employees');
+    }
+
+    public function update(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $phone = preg_replace('/[^0-9]/', '', (string) $request->input('phone_wa', '')) ?: null;
+        if ($phone && str_starts_with($phone, '0')) {
+            $phone = '62' . substr($phone, 1);
+        }
+
+        Database::update('employees', [
+            'department_id' => (int) $request->input('department_id', 1) ?: null,
+            'nip' => trim((string) $request->input('nip', '')) ?: null,
+            'name' => trim((string) $request->input('name', '')),
+            'position' => trim((string) $request->input('position', '')) ?: null,
+            'employment_status' => in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap',
+            'phone_wa' => $phone,
+            'email' => trim((string) $request->input('email', '')) ?: null,
+            'birth_date' => $request->input('birth_date') ?: null,
+            'is_active' => isset($request->body['is_active']) ? 1 : 0,
+        ], 'id = ?', [$id]);
+
+        AuditLogger::log('employee_updated', 'employees', 'employee', (string) $id, "Memperbarui data pegawai #{$id}");
+        flash('success', 'Data pegawai berhasil diperbarui.');
+        Response::redirect('/employees');
+    }
+
+    public function delete(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        Database::update('employees', ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0], 'id = ?', [$id]);
+        AuditLogger::log('employee_deleted', 'employees', 'employee', (string) $id, "Menghapus data pegawai #{$id}");
+        flash('success', 'Data pegawai dihapus.');
+        Response::redirect('/employees');
+    }
+
+    public function saveBirthdayConfig(Request $request): void
+    {
+        Database::update('wa_bot_settings', [
+            'birthday_auto_enabled' => isset($request->body['birthday_auto_enabled']) ? 1 : 0,
+            'birthday_group_jid' => trim((string) $request->input('birthday_group_jid', '')) ?: null,
+            'birthday_group_template' => trim((string) $request->input('birthday_group_template', '')),
+            'birthday_private_template' => trim((string) $request->input('birthday_private_template', '')),
+            'updated_by' => Auth::id(),
+        ], 'id = ?', [1]);
+
+        AuditLogger::log('birthday_config_updated', 'employees', 'wa_bot_settings', '1', 'Memperbarui pengaturan ucapan ulang tahun WA');
+        flash('success', 'Pengaturan ucapan ulang tahun WhatsApp (Grup & Japri) berhasil disimpan.');
+        Response::redirect('/employees');
+    }
+
+    public function sendTodayBirthdays(Request $request): void
+    {
+        $force = !empty($request->body['force']);
+        $res = self::dispatchBirthdayGreetings($force);
+        flash($res['sent_count'] > 0 ? 'success' : 'error', $res['message']);
+        Response::redirect('/employees');
+    }
+
+    public function exportCsv(Request $request): void
+    {
+        $rows = Database::fetchAll(
+            'SELECT e.nip, e.name, e.position, d.name AS unit, e.employment_status, e.phone_wa, e.birth_date, IF(e.is_active=1,"Aktif","Nonaktif")
+             FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+             WHERE e.deleted_at IS NULL ORDER BY e.name ASC'
+        );
+        ExportService::sendCsv(
+            'data-pegawai-' . date('Ymd') . '.csv',
+            ['NIP', 'Nama', 'Jabatan', 'Unit Kerja', 'Status', 'No. WhatsApp', 'Tanggal Lahir', 'Keaktifan'],
+            array_map('array_values', $rows)
+        );
+    }
+
+    /**
+     * Reusable birthday dispatcher called by both Manual Button and Daily Cron Job!
+     */
+    public static function dispatchBirthdayGreetings(bool $force = false): array
+    {
+        $wa = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1');
+        if (!$wa || empty($wa['birthday_auto_enabled'])) {
+            return ['sent_count' => 0, 'message' => 'Otomasi ucapan ulang tahun sedang nonaktif.'];
+        }
+
+        $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
+        $year = (int) date('Y');
+
+        $celebrants = Database::fetchAll(
+            "SELECT e.*, d.name AS department_name
+             FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+             WHERE e.deleted_at IS NULL AND e.is_active = 1 AND e.birth_date IS NOT NULL
+               AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE())"
+        );
+
+        if (empty($celebrants)) {
+            return ['sent_count' => 0, 'message' => 'Tidak ada pegawai yang berulang tahun hari ini (' . date('d/m') . ').'];
+        }
+
+        $sentCount = 0;
+        $errors = [];
+        foreach ($celebrants as $emp) {
+            if (!$force) {
+                $already = Database::fetch('SELECT id FROM employee_birthday_logs WHERE employee_id = ? AND birthday_year = ?', [(int) $emp['id'], $year]);
+                if ($already) {
+                    continue;
+                }
+            }
+
+            $age = max(1, $year - (int) date('Y', strtotime((string) $emp['birth_date'])));
+            $vars = [
+                '{nama}' => $emp['name'],
+                '{jabatan}' => $emp['position'] ?: 'Pegawai',
+                '{unit}' => $emp['department_name'] ?: 'Kantor',
+                '{organisasi}' => $orgName,
+                '{usia}' => (string) $age,
+            ];
+
+            $groupMsg = strtr((string) ($wa['birthday_group_template'] ?: 'Selamat Ulang Tahun, {nama}!'), $vars);
+            $privMsg = strtr((string) ($wa['birthday_private_template'] ?: 'Selamat Ulang Tahun, {nama}!'), $vars);
+
+            $sentGroup = 0;
+            $sentPrivate = 0;
+
+            // 1. Send to WA Group
+            if (!empty($wa['birthday_group_jid'])) {
+                $gRes = WhatsAppBotController::sendWagwStatic($wa, (string) $wa['birthday_group_jid'], $groupMsg);
+                if ($gRes['success']) {
+                    $sentGroup = 1;
+                } else {
+                    $errors[] = "Grup ({$emp['name']}): {$gRes['error']}";
+                }
+                Database::insert('wa_messages', [
+                    'chat_type' => 'group',
+                    'chat_jid' => $wa['birthday_group_jid'],
+                    'sender_name' => 'Auto Birthday Bot',
+                    'incoming_text' => '[Auto Ucapan Ulang Tahun Grup: ' . $emp['name'] . ']',
+                    'reply_text' => $groupMsg,
+                    'model_used' => 'Birthday Automation',
+                    'status' => $sentGroup ? 'outbound_manual' : 'error',
+                    'reason' => $sentGroup ? 'Terkirim ke Grup' : ($gRes['error'] ?? 'Gagal'),
+                ]);
+            }
+
+            // 2. Send Private Japri to Employee WA
+            if (!empty($emp['phone_wa'])) {
+                $pRes = WhatsAppBotController::sendWagwStatic($wa, (string) $emp['phone_wa'], $privMsg);
+                if ($pRes['success']) {
+                    $sentPrivate = 1;
+                } else {
+                    $errors[] = "Japri ({$emp['name']}): {$pRes['error']}";
+                }
+                Database::insert('wa_messages', [
+                    'chat_type' => 'private',
+                    'sender_phone' => $emp['phone_wa'],
+                    'chat_jid' => $emp['phone_wa'],
+                    'sender_name' => $emp['name'],
+                    'incoming_text' => '[Auto Ucapan Ulang Tahun Japri]',
+                    'reply_text' => $privMsg,
+                    'model_used' => 'Birthday Automation',
+                    'status' => $sentPrivate ? 'outbound_manual' : 'error',
+                    'reason' => $sentPrivate ? 'Terkirim Japri' : ($pRes['error'] ?? 'Gagal'),
+                ]);
+            }
+
+            if ($sentGroup || $sentPrivate) {
+                Database::execute(
+                    'INSERT INTO employee_birthday_logs (employee_id, birthday_year, sent_group, sent_private, notes)
+                     VALUES (?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE sent_group = VALUES(sent_group), sent_private = VALUES(sent_private), sent_at = NOW()',
+                    [(int) $emp['id'], $year, $sentGroup, $sentPrivate, "Group:{$sentGroup}, Japri:{$sentPrivate}"]
+                );
+                AutomationService::trigger('employee.birthday', [
+                    'employee_id' => (int) $emp['id'],
+                    'name' => $emp['name'],
+                    'position' => $emp['position'],
+                    'age' => $age,
+                    'sent_group' => (bool) $sentGroup,
+                    'sent_private' => (bool) $sentPrivate,
+                ]);
+                $sentCount++;
+            }
+        }
+
+        $msg = "Ucapan ulang tahun terkirim untuk {$sentCount} pegawai hari ini.";
+        if (!empty($errors)) {
+            $msg .= ' Kendala: ' . implode('; ', $errors);
+        }
+        return ['sent_count' => $sentCount, 'message' => $msg];
+    }
+}

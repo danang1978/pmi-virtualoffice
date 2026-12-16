@@ -196,6 +196,7 @@
             <label class="form-label small fw-semibold">Sumber Data Jawaban *</label>
             <select name="source_type" class="form-select form-select-sm">
               <option value="static_text">Teks Jawaban Statis (FAQ / Nomor / Alamat)</option>
+              <option value="db_employees">Otomatis dari Tabel Data Pegawai &amp; Ulang Tahun (employees)</option>
               <option value="db_agendas">Otomatis dari Tabel Agenda Mendatang (agendas)</option>
               <option value="db_news">Otomatis dari Tabel Berita Terbit (news)</option>
               <option value="db_info_verified">Otomatis dari Tabel Info Posko/Logistik Terverifikasi (info_reports)</option>
