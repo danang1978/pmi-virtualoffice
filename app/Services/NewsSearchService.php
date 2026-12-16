@@ -1,0 +1,219 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Core\Database;
+
+final class NewsSearchService
+{
+    /**
+     * Search both internal PMI database (info_reports, news, media_monitoring)
+     * and live public news via Google News Indonesia RSS.
+     */
+    public static function search(string $query, int $limit = 6): array
+    {
+        $query = trim($query);
+        if ($query === '') {
+            return ['internal' => [], 'web_news' => []];
+        }
+
+        return [
+            'internal' => self::searchInternal($query, 4),
+            'web_news' => self::searchGoogleNewsRss($query, $limit),
+        ];
+    }
+
+    public static function isNewsOrIncidentQuery(string $text): bool
+    {
+        return (bool) preg_match(
+            '/\b(cari\s+info|cari\s+informasi|cari\s+berita|carikan\s+info|carikan\s+berita|berita\s+terkini|berita\s+hari\s+ini|berita\s+terbaru|info\s+kejadian|informasi\s+terkait|kebakaran|banjir|longsor|gempa|kecelakaan|bencana|angin\s+kencang|puting\s+beliung|erupsi|kronologi|insiden|update\s+berita|kabar\s+terbaru)\b/iu',
+            $text
+        );
+    }
+
+    public static function extractSearchQuery(string $text): string
+    {
+        $q = trim($text);
+        $q = preg_replace(
+            '/^(tolong\s+)?(cari(kan)?|cek|lihat|ringkas(kan)?|rangkum(kan)?|berikan|kasih)\s+(info(rmasi)?|berita|kabar|update)\s*(terkait|tentang|mengenai|soal|terbaru|hari\s+ini)?\s*/iu',
+            '',
+            $q
+        ) ?? $q;
+        $q = preg_replace('/^(info(rmasi)?|berita|kabar)\s+(terkait|tentang|mengenai|soal)\s+/iu', '', $q) ?? $q;
+        $q = trim($q, " \t\n\r\0\x0B?!.:;");
+        return $q !== '' ? $q : trim($text);
+    }
+
+    public static function formatContextForAI(string $query, array $results): string
+    {
+        $ctx = "\n\n=== HASIL PENCARIAN BERITA & DATA AKTUAL UNTUK: \"{$query}\" ===\n";
+        $hasData = false;
+
+        if (!empty($results['internal'])) {
+            $hasData = true;
+            $ctx .= "\n[SUMBER INTERNAL PMI JATENG]\n";
+            foreach ($results['internal'] as $i => $item) {
+                $ctx .= ($i + 1) . ". [{$item['source']}] {$item['title']} ({$item['date']})\n   {$item['summary']}\n";
+            }
+        }
+
+        if (!empty($results['web_news'])) {
+            $hasData = true;
+            $ctx .= "\n[BERITA MEDIA ONLINE TERKINI (GOOGLE NEWS INDONESIA)]\n";
+            foreach ($results['web_news'] as $i => $item) {
+                $ctx .= ($i + 1) . ". Judul: {$item['title']}\n"
+                    . "   Media: {$item['source']} | Tanggal: {$item['date']}\n"
+                    . ($item['snippet'] !== '' ? "   Ringkasan: {$item['snippet']}\n" : '')
+                    . "   Link: {$item['url']}\n";
+            }
+        }
+
+        if (!$hasData) {
+            $ctx .= "(TIDAK DITEMUKAN berita maupun laporan internal yang cocok untuk kata kunci ini.)\n";
+        }
+
+        $ctx .= "\nATURAN KERAS MERINGKAS BERITA:\n"
+            . "1. Buat ringkasan berita HANYA berdasarkan fakta yang tertulis di sumber di atas.\n"
+            . "2. DILARANG KERAS mengarang detail (korban, penyebab, jam, lokasi spesifik) yang tidak ada di sumber di atas.\n"
+            . "3. Jika tidak ditemukan berita di atas, katakan dengan jujur bahwa belum ditemukan berita terbaru terkait topik tersebut di media online maupun Posko PMI.\n"
+            . "4. Cantumkan nama media sumber & tanggal berita yang diringkas.\n"
+            . "5. Gunakan format poin WhatsApp yang rapi (*tebal* dan • poin). DILARANG pakai tabel Markdown (|---|) atau tag HTML (<br>).\n";
+
+        return $ctx;
+    }
+
+    private static function searchInternal(string $query, int $limit): array
+    {
+        $words = array_values(array_filter(
+            preg_split('/[\s,\.\-]+/u', mb_strtolower($query)) ?: [],
+            fn($w) => mb_strlen($w) >= 3 && !in_array($w, ['yang', 'dan', 'di', 'ke', 'dari', 'untuk', 'terkait', 'tentang', 'kab', 'kota', 'hari', 'ini'], true)
+        ));
+        if (empty($words)) {
+            return [];
+        }
+        $keywords = array_slice($words, 0, 4);
+        $items = [];
+
+        // 1. Verified Information Center reports
+        try {
+            $conds = [];
+            $params = [];
+            foreach ($keywords as $kw) {
+                $conds[] = '(title LIKE ? OR location LIKE ? OR summary LIKE ?)';
+                $like = "%{$kw}%";
+                array_push($params, $like, $like, $like);
+            }
+            $rows = Database::fetchAll(
+                "SELECT report_type, title, location, summary, incident_date
+                 FROM info_reports
+                 WHERE deleted_at IS NULL AND verification_status IN ('verified','published_ready')
+                   AND (" . implode(' OR ', $conds) . ")
+                 ORDER BY incident_date DESC LIMIT {$limit}",
+                $params
+            );
+            foreach ($rows as $r) {
+                $items[] = [
+                    'source' => 'Posko/Info PMI (' . strtoupper((string) $r['report_type']) . ')',
+                    'title' => (string) $r['title'] . ($r['location'] ? " ({$r['location']})" : ''),
+                    'date' => (string) ($r['incident_date'] ?? '-'),
+                    'summary' => mb_substr((string) ($r['summary'] ?? ''), 0, 260),
+                ];
+            }
+        } catch (\Throwable) {
+        }
+
+        // 2. Media Monitoring clippings
+        try {
+            $conds = [];
+            $params = [];
+            foreach ($keywords as $kw) {
+                $conds[] = '(title LIKE ? OR ai_summary LIKE ? OR keyword_matched LIKE ?)';
+                $like = "%{$kw}%";
+                array_push($params, $like, $like, $like);
+            }
+            $rows = Database::fetchAll(
+                "SELECT title, source_name, published_at, ai_summary
+                 FROM media_monitoring
+                 WHERE (" . implode(' OR ', $conds) . ")
+                 ORDER BY published_at DESC LIMIT {$limit}",
+                $params
+            );
+            foreach ($rows as $r) {
+                $items[] = [
+                    'source' => 'Monitoring: ' . ($r['source_name'] ?: 'Media'),
+                    'title' => (string) $r['title'],
+                    'date' => (string) ($r['published_at'] ?? '-'),
+                    'summary' => mb_substr((string) ($r['ai_summary'] ?? ''), 0, 260),
+                ];
+            }
+        } catch (\Throwable) {
+        }
+
+        return array_slice($items, 0, $limit);
+    }
+
+    private static function searchGoogleNewsRss(string $query, int $limit): array
+    {
+        $url = 'https://news.google.com/rss/search?q=' . urlencode($query) . '&hl=id&gl=ID&ceid=ID:id';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; PMIVirtualOfficeBot/1.0)',
+        ]);
+        $xmlStr = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if (!is_string($xmlStr) || $xmlStr === '' || $httpCode >= 400) {
+            return [];
+        }
+
+        $prev = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($xmlStr);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+
+        if ($xml === false || !isset($xml->channel->item)) {
+            return [];
+        }
+
+        $articles = [];
+        foreach ($xml->channel->item as $item) {
+            $rawTitle = html_entity_decode(trim((string) $item->title), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $source = trim((string) ($item->source ?? ''));
+            if ($source === '' && str_contains($rawTitle, ' - ')) {
+                $parts = explode(' - ', $rawTitle);
+                $source = trim((string) array_pop($parts));
+                $rawTitle = trim(implode(' - ', $parts));
+            }
+            $pubRaw = trim((string) $item->pubDate);
+            $ts = $pubRaw !== '' ? strtotime($pubRaw) : false;
+            $dateStr = $ts ? date('d M Y H:i', $ts) : $pubRaw;
+
+            $desc = html_entity_decode(strip_tags((string) $item->description), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $desc = trim((string) preg_replace('/\s+/u', ' ', $desc));
+            if (mb_strtolower($desc) === mb_strtolower($rawTitle)) {
+                $desc = '';
+            }
+
+            $articles[] = [
+                'title' => $rawTitle,
+                'source' => $source ?: 'Media Online',
+                'date' => $dateStr,
+                'snippet' => mb_substr($desc, 0, 240),
+                'url' => trim((string) $item->link),
+                'timestamp' => $ts ?: 0,
+            ];
+            if (count($articles) >= $limit * 2) {
+                break;
+            }
+        }
+
+        // Sort newest first so latest breaking news is prioritized
+        usort($articles, fn($a, $b) => $b['timestamp'] <=> $a['timestamp']);
+        return array_slice($articles, 0, $limit);
+    }
+}

@@ -11,6 +11,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\AIGatewayService;
+use App\Services\NewsSearchService;
 
 final class WhatsAppBotController
 {
@@ -464,13 +465,26 @@ final class WhatsAppBotController
             . "- Nama Anda adalah *Asisten Virtual {$orgName}* (bagian dari sistem *{$appName}*).\n"
             . "- Jika pengguna bertanya 'siapa kamu', 'kamu siapa', atau tentang identitas Anda, perkenalkan diri sebagai Asisten Virtual Resmi {$orgName} yang membantu informasi, data pegawai/pengurus, agenda, kehumasan, dan layanan {$orgName}.\n"
             . "- DILARANG KERAS menyebut diri Anda sebagai 'model bahasa besar', 'dikembangkan oleh Google', 'Gemini', 'OpenAI', 'ChatGPT', atau vendor AI pihak ketiga mana pun.\n"
-            . "- Jawab dengan ramah, ringkas, padat, dan tuntas dalam Bahasa Indonesia yang cocok untuk chat WhatsApp.\n\n"
+            . "- ATURAN AKURASI: DILARANG KERAS mengarang data kejadian, korban, penyebab, jam, atau lokasi jika tidak ada di sumber berita/database. Jika data tidak ditemukan, sampaikan dengan jujur.\n"
+            . "- FORMAT WHATSAPP: Jawab ringkas, rapi, tuntas dalam Bahasa Indonesia dengan poin (• atau 1.) dan *tebal*. DILARANG menggunakan tabel Markdown (|---|) atau tag HTML (<br>, <b>).\n\n"
             . "INSTRUKSI TAMBAHAN:\n";
 
         $sysPrompt = $identityGuard . $basePrompt;
 
-        // Optional Verified Information Center Context
+        $cleanQuestion = $this->stripInvisibleAndPrefixes($content, $settings);
+        if ($cleanQuestion === '') {
+            $cleanQuestion = $content;
+        }
+
+        // Optional Verified Information Center Context & Live News Search
         $extraContext = '';
+        $usedNewsSearch = false;
+        if (NewsSearchService::isNewsOrIncidentQuery($cleanQuestion)) {
+            $searchQuery = NewsSearchService::extractSearchQuery($cleanQuestion);
+            $newsResults = NewsSearchService::search($searchQuery, 6);
+            $extraContext .= NewsSearchService::formatContextForAI($searchQuery, $newsResults);
+            $usedNewsSearch = true;
+        }
         if (!empty($data['member_context'])) {
             $extraContext .= "\n" . (string) $data['member_context'];
         }
@@ -491,15 +505,10 @@ final class WhatsAppBotController
         $virtualAgent = [
             'id' => $agent['id'] ?? null,
             'model_id' => $agent['model_id'] ?? null,
-            'temperature' => 0.3,
-            'max_tokens' => max(512, (int) ($settings['max_tokens'] ?? 600)),
+            'temperature' => $usedNewsSearch ? 0.15 : 0.3,
+            'max_tokens' => max($usedNewsSearch ? 750 : 512, (int) ($settings['max_tokens'] ?? 600)),
             'system_prompt' => $sysPrompt,
         ];
-
-        $cleanQuestion = $this->stripInvisibleAndPrefixes($content, $settings);
-        if ($cleanQuestion === '') {
-            $cleanQuestion = $content;
-        }
 
         $aiRes = AIGatewayService::chat($cleanQuestion, $virtualAgent, [], [
             'action_type' => 'wa_chatbot_' . $chatType,
