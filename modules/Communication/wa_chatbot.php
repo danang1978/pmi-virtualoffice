@@ -145,9 +145,17 @@
               <input class="form-check-input" type="checkbox" name="use_rag" id="waRag" <?= !empty($settings['use_rag']) ? 'checked' : '' ?>>
               <label class="form-check-label small fw-semibold" for="waRag">Gunakan Knowledge Base (RAG) PMI sebagai sumber jawaban</label>
             </div>
-            <div class="form-check form-switch mb-0">
+            <div class="form-check form-switch mb-3">
               <input class="form-check-input" type="checkbox" name="use_verified_info" id="waInfo" <?= !empty($settings['use_verified_info']) ? 'checked' : '' ?>>
               <label class="form-check-label small fw-semibold" for="waInfo">Sertakan data Information Center (Posko/Logistik) terverifikasi terbaru</label>
+            </div>
+            <div class="border-top pt-2">
+              <label class="form-label small fw-semibold text-danger mb-1"><i class="fa-solid fa-shield-halved me-1"></i>Nomor WA Admin (Izin Perintah Hapus / Nonaktifkan Data)</label>
+              <input type="text" name="admin_wa_phones" class="form-control form-control-sm" value="<?= e($adminWaPhones ?? '') ?>" placeholder="cth: 62818296667, 6281234567890">
+              <div class="form-text" style="font-size:0.74rem;">
+                Pisahkan dengan koma. Hanya nomor ini (dan nomor HP akun Administrator/Kepala Bagian) yang boleh menjalankan perintah WA:
+                <code>hapus data &lt;nama&gt;</code>, <code>nonaktifkan data &lt;nama&gt;</code>, <code>aktifkan data &lt;nama&gt;</code>.
+              </div>
             </div>
           </div>
         </div>

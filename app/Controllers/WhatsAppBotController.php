@@ -34,6 +34,7 @@ final class WhatsAppBotController
         ];
 
         $baseUrl = rtrim((string) Env::get('APP_URL', url('/')), '/');
+        $adminWaPhones = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'wa_admin_phones' LIMIT 1") ?: '');
 
         View::render('Communication/wa_chatbot', [
             'pageTitle' => 'WhatsApp AI Chatbot — Pengaturan Grup & Personal',
@@ -43,6 +44,7 @@ final class WhatsAppBotController
                 ['label' => 'WhatsApp AI Chatbot', 'url' => url('/wa-chatbot')],
             ],
             'settings' => $settings,
+            'adminWaPhones' => $adminWaPhones,
             'hasToken' => $hasToken,
             'hasHmac' => $hasHmac,
             'rules' => $rules,
@@ -101,6 +103,22 @@ final class WhatsAppBotController
         } else {
             $data['id'] = 1;
             Database::insert('wa_bot_settings', $data);
+        }
+
+        // Save authorized Admin WA numbers (for destructive/admin WA commands like hapus data)
+        if (array_key_exists('admin_wa_phones', $b)) {
+            $adminPhonesVal = trim((string) $b['admin_wa_phones']);
+            $setRow = Database::fetch("SELECT id FROM settings WHERE setting_key = 'wa_admin_phones' LIMIT 1");
+            if ($setRow) {
+                Database::update('settings', ['setting_value' => $adminPhonesVal, 'updated_by' => Auth::id()], 'id = ?', [(int) $setRow['id']]);
+            } else {
+                Database::insert('settings', [
+                    'setting_group' => 'wa_chatbot',
+                    'setting_key' => 'wa_admin_phones',
+                    'setting_value' => $adminPhonesVal,
+                    'updated_by' => Auth::id(),
+                ]);
+            }
         }
 
         AuditLogger::log('wa_bot_settings_updated', 'wa_chatbot', 'wa_bot_settings', '1', 'Memperbarui pengaturan WhatsApp AI Chatbot (Grup & Personal)');
@@ -322,7 +340,7 @@ final class WhatsAppBotController
         $isGroup = !empty($data['is_group']);
         $chatType = $isGroup ? 'group' : 'private';
         $content = trim((string) ($data['content'] ?? $data['question'] ?? ''));
-        $senderPhone = trim((string) ($data['sender'] ?? ''));
+        $senderPhone = trim((string) ($data['sender'] ?? $data['participant'] ?? $data['author'] ?? ''));
         $senderName = trim((string) ($data['push_name'] ?? $senderPhone));
         $chatJid = trim((string) ($isGroup ? ($data['sender_jid'] ?? $data['group_jid'] ?? $data['recipient'] ?? '') : $senderPhone));
         $extMsgId = trim((string) ($data['raw_message_id'] ?? ''));
@@ -372,6 +390,12 @@ final class WhatsAppBotController
                 $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Nomor diblokir oleh aturan');
                 return ['success' => true, 'should_reply' => false, 'reason' => 'Nomor diblokir', 'choices' => []];
             }
+        }
+
+        // 2.5. LAYER 0 — Authorized Admin Data Commands (hapus data / nonaktifkan data / aktifkan data)
+        $adminResult = $this->handleAdminCommand($settings, $content, $senderPhone, $senderName, $chatType, $chatJid, $extMsgId, $data);
+        if ($adminResult !== null) {
+            return $adminResult;
         }
 
         // 3. LAYER 1 — Check Database Table Responses (wa_bot_responses) before AI
@@ -424,13 +448,26 @@ final class WhatsAppBotController
             $agent = Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']]);
         }
 
-        $sysPrompt = $isGroup
-            ? (string) ($settings['group_system_prompt'] ?: 'Anda adalah Asisten Virtual PMI Jawa Tengah di grup WhatsApp.')
-            : (string) ($settings['private_system_prompt'] ?: 'Anda adalah Asisten Virtual WhatsApp PMI Jawa Tengah.');
+        $appSettings = View::loadSettings();
+        $orgName = (string) ($appSettings['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
+        $appName = (string) ($appSettings['app_name'] ?? 'PMI Virtual AI Office');
+
+        $basePrompt = $isGroup
+            ? (string) ($settings['group_system_prompt'] ?: "Anda adalah Asisten Virtual Resmi {$orgName} di grup WhatsApp.")
+            : (string) ($settings['private_system_prompt'] ?: "Anda adalah Asisten Virtual Resmi {$orgName} di WhatsApp.");
 
         if ($rule && $rule['access_action'] === 'custom_prompt' && !empty($rule['custom_prompt'])) {
-            $sysPrompt = (string) $rule['custom_prompt'];
+            $basePrompt = (string) $rule['custom_prompt'];
         }
+
+        $identityGuard = "IDENTITAS WAJIB:\n"
+            . "- Nama Anda adalah *Asisten Virtual {$orgName}* (bagian dari sistem *{$appName}*).\n"
+            . "- Jika pengguna bertanya 'siapa kamu', 'kamu siapa', atau tentang identitas Anda, perkenalkan diri sebagai Asisten Virtual Resmi {$orgName} yang membantu informasi, data pegawai/pengurus, agenda, kehumasan, dan layanan {$orgName}.\n"
+            . "- DILARANG KERAS menyebut diri Anda sebagai 'model bahasa besar', 'dikembangkan oleh Google', 'Gemini', 'OpenAI', 'ChatGPT', atau vendor AI pihak ketiga mana pun.\n"
+            . "- Jawab dengan ramah, ringkas, padat, dan tuntas dalam Bahasa Indonesia yang cocok untuk chat WhatsApp.\n\n"
+            . "INSTRUKSI TAMBAHAN:\n";
+
+        $sysPrompt = $identityGuard . $basePrompt;
 
         // Optional Verified Information Center Context
         $extraContext = '';
@@ -455,12 +492,11 @@ final class WhatsAppBotController
             'id' => $agent['id'] ?? null,
             'model_id' => $agent['model_id'] ?? null,
             'temperature' => 0.3,
-            'max_tokens' => (int) ($settings['max_tokens'] ?? 350),
+            'max_tokens' => max(512, (int) ($settings['max_tokens'] ?? 600)),
             'system_prompt' => $sysPrompt,
         ];
 
-        $cleanQuestion = trim((string) preg_replace('/@\d+\b/', '', $content));
-        $cleanQuestion = trim((string) preg_replace('/^(pmi|halo pmi|tanya pmi)\b[\s,:;-]*/i', '', $cleanQuestion));
+        $cleanQuestion = $this->stripInvisibleAndPrefixes($content, $settings);
         if ($cleanQuestion === '') {
             $cleanQuestion = $content;
         }
@@ -502,6 +538,272 @@ final class WhatsAppBotController
                 ],
             ],
         ];
+    }
+
+    private function handleAdminCommand(
+        array $settings,
+        string $content,
+        string $senderPhone,
+        string $senderName,
+        string $chatType,
+        string $chatJid,
+        string $extMsgId,
+        array $data
+    ): ?array {
+        $clean = $this->stripInvisibleAndPrefixes($content, $settings);
+
+        // Match: hapus data <nama> | hapus pegawai <nama> | hapus pengurus <nama>
+        // Also: nonaktifkan data <nama> | aktifkan data <nama>
+        if (!preg_match('/^(hapus|delete|nonaktifkan|non-?aktif|matikan|aktifkan|aktif)\s+(?:data\s+)?(?:(pegawai|pengurus)\s+)?(.+)$/iu', $clean, $m)) {
+            return null;
+        }
+
+        $verb = mb_strtolower(trim($m[1]));
+        $typeFilter = mb_strtolower(trim((string) ($m[2] ?? '')));
+        $rawTarget = trim((string) $m[3]);
+        // Strip leading bullets, dots, numbers like ". ", "1. ", "- ", ": "
+        $target = trim((string) preg_replace('/^[\s\.\-\:\;\,\•\*\d\)]+/u', '', $rawTarget));
+
+        if (mb_strlen($target) < 2) {
+            $reply = "⚠️ Mohon sertakan nama pegawai/pengurus yang jelas.\nContoh: *hapus data Ariadi Wahyu Nugroho*";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command', 'replied', 'Nama target terlalu pendek');
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Command');
+        }
+
+        $action = match (true) {
+            in_array($verb, ['hapus', 'delete'], true) => 'delete',
+            in_array($verb, ['nonaktifkan', 'nonaktif', 'non-aktif', 'matikan'], true) => 'deactivate',
+            default => 'activate',
+        };
+
+        // Authorization check (Human-in-the-loop: ONLY authorized Admin WA numbers/IDs)
+        $senderCandidates = $this->extractSenderIdentifiers($senderPhone, $data);
+        if (!$this->isAuthorizedAdminSender($senderCandidates)) {
+            $detected = !empty($senderCandidates) ? implode(' / ', $senderCandidates) : '(tidak terdeteksi)';
+            $reply = "🔒 *Akses Ditolak.*\nPerintah *{$verb} data* hanya dapat dijalankan oleh Nomor WA Admin yang terdaftar.\n\n"
+                . "ID/Nomor pengirim Anda: `{$detected}`\n"
+                . "_Silakan daftarkan nomor/ID tersebut di menu WhatsApp AI Chatbot → Nomor WA Admin._";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command', 'blocked', "Pengirim tidak terdaftar di Admin WA ({$detected})");
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Command (Blocked)');
+        }
+
+        // Search employee/pengurus (soft-deleted records excluded)
+        $matches = $this->findEmployeesByName($target, $typeFilter);
+        if (empty($matches)) {
+            $reply = "❌ Data dengan nama *{$target}* tidak ditemukan di database aktif.";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command', 'replied', "Data tidak ditemukan: {$target}");
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Command');
+        }
+
+        if (count($matches) > 1) {
+            $lines = [];
+            foreach (array_slice($matches, 0, 10) as $i => $emp) {
+                $lines[] = ($i + 1) . '. *' . $emp['name'] . '* (' . ucfirst((string) $emp['person_type']) . ')';
+            }
+            $reply = "⚠️ Ditemukan *" . count($matches) . " data* yang mirip dengan *{$target}*:\n\n"
+                . implode("\n", $lines)
+                . "\n\nDemi keamanan, ketik nama lengkap yang persis agar tidak salah eksekusi.";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command', 'replied', 'Ambiguous match (' . count($matches) . ' data)');
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Command');
+        }
+
+        $emp = $matches[0];
+        $empId = (int) $emp['id'];
+        $typeLabel = ucfirst((string) ($emp['person_type'] ?? 'pegawai'));
+        $actorDesc = ($senderName ?: 'Admin WA') . ' (' . ($senderCandidates[0] ?? $senderPhone) . ')';
+
+        if ($action === 'delete') {
+            Database::update('employees', [
+                'deleted_at' => date('Y-m-d H:i:s'),
+                'is_active' => 0,
+            ], 'id = ?', [$empId]);
+            AuditLogger::log(
+                'wa_employee_deleted',
+                'employees',
+                'employee',
+                (string) $empId,
+                "Hapus data (soft-delete) {$emp['name']} ({$typeLabel}) via perintah WA oleh {$actorDesc}",
+                ['name' => $emp['name'], 'person_type' => $emp['person_type'], 'is_active' => $emp['is_active']],
+                ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0]
+            );
+            $reply = "✅ Data *{$emp['name']}* ({$typeLabel}) berhasil *dihapus* dari database.\n_(Tercatat di Audit Log sebagai soft-delete oleh {$senderName})_";
+            $reason = "Admin WA menghapus data #{$empId}: {$emp['name']}";
+        } elseif ($action === 'deactivate') {
+            Database::update('employees', ['is_active' => 0], 'id = ?', [$empId]);
+            AuditLogger::log(
+                'wa_employee_deactivated',
+                'employees',
+                'employee',
+                (string) $empId,
+                "Menonaktifkan {$emp['name']} ({$typeLabel}) via perintah WA oleh {$actorDesc}"
+            );
+            $reply = "✅ Status *{$emp['name']}* ({$typeLabel}) berhasil diubah menjadi *Nonaktif*.";
+            $reason = "Admin WA menonaktifkan data #{$empId}: {$emp['name']}";
+        } else {
+            Database::update('employees', ['is_active' => 1], 'id = ?', [$empId]);
+            AuditLogger::log(
+                'wa_employee_activated',
+                'employees',
+                'employee',
+                (string) $empId,
+                "Mengaktifkan kembali {$emp['name']} ({$typeLabel}) via perintah WA oleh {$actorDesc}"
+            );
+            $reply = "✅ Status *{$emp['name']}* ({$typeLabel}) berhasil diubah menjadi *Aktif*.";
+            $reason = "Admin WA mengaktifkan data #{$empId}: {$emp['name']}";
+        }
+
+        $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command (DB)', 'replied', $reason);
+        return $this->buildCommandResponse($chatType, $reply, 'Admin Command (DB)');
+    }
+
+    private function buildCommandResponse(string $chatType, string $replyText, string $modelLabel): array
+    {
+        return [
+            'success' => true,
+            'should_reply' => true,
+            'chat_type' => $chatType,
+            'reply_source' => 'admin_command',
+            'reply_text' => $replyText,
+            'model_used' => $modelLabel,
+            'choices' => [
+                ['message' => ['role' => 'assistant', 'content' => $replyText]],
+            ],
+        ];
+    }
+
+    private function stripInvisibleAndPrefixes(string $content, array $settings): string
+    {
+        // Remove invisible WhatsApp formatting chars (FSI/PDI/Word Joiner/ZWSP/BOM) & normalize NBSP
+        $clean = preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{FEFF}]/u', '', $content) ?? $content;
+        $clean = str_replace("\xC2\xA0", ' ', $clean);
+        $clean = trim($clean);
+
+        // Remove @<digits> mention (e.g. @245191965446360) and @PMI Jateng / @PMI
+        $clean = trim((string) preg_replace('/@\d+\b/u', '', $clean));
+        $clean = trim((string) preg_replace('/^@?(?:pmi\s+jateng|pmi\s+jawa\s+tengah|halo\s+pmi|tanya\s+pmi|pmi)\b[\s,:;-]*/iu', '', $clean));
+
+        // Also strip configured group trigger keywords if at start
+        $keywords = array_values(array_filter(array_map('trim', explode(',', (string) ($settings['group_trigger_keywords'] ?? '')))));
+        foreach ($keywords as $kw) {
+            if ($kw !== '') {
+                $clean = trim((string) preg_replace('/^@?' . preg_quote($kw, '/') . '\b[\s,:;-]*/iu', '', $clean));
+            }
+        }
+        return trim((string) preg_replace('/\s+/u', ' ', $clean));
+    }
+
+    private function extractSenderIdentifiers(string $senderPhone, array $data): array
+    {
+        $rawList = [
+            $senderPhone,
+            (string) ($data['sender'] ?? ''),
+            (string) ($data['sender_phone'] ?? ''),
+            (string) ($data['sender_pn'] ?? ''),
+            (string) ($data['participant'] ?? ''),
+            (string) ($data['author'] ?? ''),
+        ];
+        $ids = [];
+        foreach ($rawList as $raw) {
+            $raw = trim($raw);
+            if ($raw === '' || str_contains($raw, '@g.us')) {
+                continue;
+            }
+            $base = explode(':', explode('@', $raw)[0])[0];
+            $digits = preg_replace('/[^0-9]/', '', $base) ?? '';
+            if ($digits === '' || strlen($digits) < 6) {
+                continue;
+            }
+            $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+            $ids[$norm] = true;
+            $ids[$digits] = true;
+        }
+        return array_keys($ids);
+    }
+
+    private function isAuthorizedAdminSender(array $senderCandidates): bool
+    {
+        if (empty($senderCandidates)) {
+            return false;
+        }
+
+        $allowed = [];
+        // 1. Configured Admin WA phones in settings
+        $configured = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'wa_admin_phones' LIMIT 1") ?: '');
+        if ($configured !== '') {
+            $parts = preg_split('/[\s,;]+/', $configured) ?: [];
+            foreach ($parts as $p) {
+                $digits = preg_replace('/[^0-9]/', '', trim($p)) ?? '';
+                if ($digits !== '' && strlen($digits) >= 6) {
+                    $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+                    $allowed[$norm] = true;
+                    $allowed[$digits] = true;
+                }
+            }
+        }
+
+        // 2. Also allow phone numbers of active Administrator / Kepala Bagian users in DB
+        try {
+            $adminUsers = Database::fetchAll(
+                "SELECT DISTINCT u.phone FROM users u
+                 INNER JOIN user_roles ur ON ur.user_id = u.id
+                 INNER JOIN roles r ON r.id = ur.role_id
+                 WHERE u.is_active = 1 AND u.deleted_at IS NULL AND u.phone IS NOT NULL AND u.phone != ''
+                   AND r.slug IN ('administrator', 'kepala_bagian')"
+            );
+            foreach ($adminUsers as $au) {
+                $digits = preg_replace('/[^0-9]/', '', (string) $au['phone']) ?? '';
+                if ($digits !== '' && strlen($digits) >= 6) {
+                    $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+                    $allowed[$norm] = true;
+                    $allowed[$digits] = true;
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        foreach ($senderCandidates as $cand) {
+            if (isset($allowed[$cand])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function findEmployeesByName(string $target, string $typeFilter = ''): array
+    {
+        $typeSql = in_array($typeFilter, ['pegawai', 'pengurus'], true) ? " AND person_type = '{$typeFilter}'" : '';
+        $trimmedDot = rtrim($target, ". \t");
+
+        // 1. Exact match (ignoring trailing dot & case)
+        $exact = Database::fetchAll(
+            "SELECT * FROM employees
+             WHERE deleted_at IS NULL {$typeSql}
+               AND (LOWER(TRIM(name)) = LOWER(?) OR LOWER(TRIM(TRAILING '.' FROM TRIM(name))) = LOWER(?))",
+            [$target, $trimmedDot]
+        );
+        if (!empty($exact)) {
+            return $exact;
+        }
+
+        // 2. Partial LIKE match
+        $like = Database::fetchAll(
+            "SELECT * FROM employees
+             WHERE deleted_at IS NULL {$typeSql}
+               AND (name LIKE ? OR name LIKE ?)
+             ORDER BY name ASC LIMIT 15",
+            ['%' . $target . '%', '%' . $trimmedDot . '%']
+        );
+        if (!empty($like) || $typeSql === '') {
+            return $like;
+        }
+
+        // 3. Fallback without typeFilter if user wrote "hapus pegawai <nama pengurus>"
+        return Database::fetchAll(
+            "SELECT * FROM employees
+             WHERE deleted_at IS NULL AND (name LIKE ? OR name LIKE ?)
+             ORDER BY name ASC LIMIT 15",
+            ['%' . $target . '%', '%' . $trimmedDot . '%']
+        );
     }
 
     private function matchTableResponse(string $content, string $chatType): ?array
@@ -674,8 +976,12 @@ final class WhatsAppBotController
             return true;
         }
 
+        // Strip invisible WhatsApp formatting chars so @⁨PMI Jateng⁩ matches cleanly
+        $cleanContent = preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{FEFF}]/u', '', $content) ?? $content;
+        $cleanContent = trim(str_replace("\xC2\xA0", ' ', $cleanContent));
+
         $mentionId = trim((string) ($settings['bot_mention_id'] ?? ''));
-        $mentionsBot = $mentionId !== '' && (bool) preg_match('/@' . preg_quote($mentionId, '/') . '(?!\d)/i', $content);
+        $mentionsBot = $mentionId !== '' && (bool) preg_match('/@' . preg_quote($mentionId, '/') . '(?!\d)/i', $cleanContent);
 
         $quoted = explode(':', explode('@', (string) ($data['quoted_participant'] ?? ''))[0])[0];
         $replyToBot = !empty($settings['group_reply_to_bot']) && !empty($data['is_reply']) && $mentionId !== '' && $quoted === $mentionId;
@@ -683,7 +989,7 @@ final class WhatsAppBotController
         $keywords = array_values(array_filter(array_map('trim', explode(',', (string) ($settings['group_trigger_keywords'] ?? 'PMI')))));
         $matchesKeyword = false;
         foreach ($keywords as $kw) {
-            if ($kw !== '' && preg_match('/^@?' . preg_quote($kw, '/') . '\b/i', $content)) {
+            if ($kw !== '' && preg_match('/^@?' . preg_quote($kw, '/') . '\b/i', $cleanContent)) {
                 $matchesKeyword = true;
                 break;
             }
