@@ -609,7 +609,7 @@ final class WhatsAppBotController
 
                 // 3. List / Display active data
                 $emps = Database::fetchAll(
-                    "SELECT e.name, e.person_type, e.position, e.unit_name, e.bagian_name, e.seksi_name FROM employees e
+                    "SELECT e.* FROM employees e
                      WHERE e.deleted_at IS NULL AND e.is_active = 1 {$typeWhere}
                      ORDER BY e.person_type DESC, e.name ASC LIMIT 50"
                 );
