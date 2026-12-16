@@ -17,6 +17,7 @@ use App\Controllers\ReportsController;
 use App\Controllers\SettingsController;
 use App\Controllers\SocialMediaController;
 use App\Controllers\TasksController;
+use App\Controllers\UddController;
 use App\Controllers\VirtualOfficeController;
 use App\Controllers\WhatsAppBotController;
 
@@ -41,6 +42,7 @@ $router->post('/api/creative-studio/generate-concept', [CreativeStudioController
 $router->post('/api/media-library/{id}/analyze', [MediaLibraryController::class, 'analyzeImage'], ['auth', 'csrf', 'can:ai.use', 'rate:20']);
 $router->post('/api/media-monitoring/{id}/analyze', [MediaMonitoringController::class, 'analyzeAi'], ['auth', 'csrf', 'can:monitoring.manage', 'rate:30']);
 $router->post('/api/information-center/{id}/ai-sitrep', [InformationCenterController::class, 'formatSitrepAi'], ['auth', 'csrf', 'can:ai.use', 'rate:30']);
+$router->get('/api/udd-jateng', [UddController::class, 'apiIndex'], ['auth', 'can:info.view']);
 
 // Work Management APIs
 $router->post('/api/tasks/checklist/{chkId}/toggle', [TasksController::class, 'toggleChecklist'], ['auth', 'csrf', 'can:tasks.manage']);

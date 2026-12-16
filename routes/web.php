@@ -20,6 +20,7 @@ use App\Controllers\ReportsController;
 use App\Controllers\SettingsController;
 use App\Controllers\SocialMediaController;
 use App\Controllers\TasksController;
+use App\Controllers\UddController;
 use App\Controllers\UsersController;
 use App\Controllers\VirtualOfficeController;
 use App\Controllers\WhatsAppBotController;
@@ -85,10 +86,12 @@ $router->post('/media-monitoring/fetch', [MediaMonitoringController::class, 'fet
 $router->post('/media-monitoring/manual', [MediaMonitoringController::class, 'storeManual'], ['auth', 'csrf', 'can:monitoring.manage']);
 $router->get('/media-monitoring/export', [MediaMonitoringController::class, 'exportCsv'], ['auth', 'can:monitoring.view']);
 
-// Information Center
+// Information Center & UDD PMI Jateng
 $router->get('/information-center', [InformationCenterController::class, 'index'], ['auth', 'can:info.view']);
 $router->post('/information-center', [InformationCenterController::class, 'store'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/information-center/{id}/verify', [InformationCenterController::class, 'verify'], ['auth', 'csrf', 'can:info.verify']);
+$router->get('/udd-jateng', [UddController::class, 'index'], ['auth', 'can:info.view']);
+$router->post('/udd-jateng/sync', [UddController::class, 'sync'], ['auth', 'csrf', 'can:info.view']);
 
 // WhatsApp AI Chatbot (Group & Personal Rules)
 $router->get('/wa-chatbot', [WhatsAppBotController::class, 'index'], ['auth', 'can:ai.configure']);

@@ -12,6 +12,7 @@ use App\Core\Response;
 use App\Core\View;
 use App\Services\AIGatewayService;
 use App\Services\NewsSearchService;
+use App\Services\UddSyncService;
 use App\Services\WeatherService;
 
 final class WhatsAppBotController
@@ -475,6 +476,27 @@ final class WhatsAppBotController
         $cleanQuestion = $this->stripInvisibleAndPrefixes($content, $settings);
         if ($cleanQuestion === '') {
             $cleanQuestion = $content;
+        }
+
+        // 3.4. UDD PMI SE-JATENG (Stok Darah, Jadwal Mobile Unit, Alamat UDD — sync dari udd.pmi-jateng.or.id)
+        if (UddSyncService::isUddQuery($cleanQuestion)) {
+            $uddReply = UddSyncService::answerWhatsAppQuery($cleanQuestion);
+            if ($uddReply !== null) {
+                $this->logMessage(
+                    $extMsgId,
+                    $chatType,
+                    $senderPhone,
+                    $senderName,
+                    $chatJid,
+                    $content,
+                    $uddReply,
+                    false,
+                    'Tabel UDD Jateng (Sync)',
+                    'replied',
+                    'Data UDD PMI Se-Jawa Tengah'
+                );
+                return $this->buildCommandResponse($chatType, $uddReply, 'Tabel UDD Jateng (Sync)');
+            }
         }
 
         // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)
