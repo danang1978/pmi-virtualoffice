@@ -133,6 +133,11 @@ $roleNames = implode(', ', array_column($userRoles ?? [], 'name'));
         <i class="fa-solid fa-tower-broadcast"></i><span>Information Center</span>
       </a>
       <?php endif; ?>
+      <?php if (can('ai.configure')): ?>
+      <a href="<?= e(url('/wa-chatbot')) ?>" class="sidebar-link <?= $activeMenu === 'wa-chatbot' ? 'active' : '' ?>">
+        <i class="fa-brands fa-whatsapp"></i><span>WhatsApp AI Chatbot</span>
+      </a>
+      <?php endif; ?>
 
       <div class="nav-section-title">Work Management</div>
       <?php if (can('tasks.view')): ?>

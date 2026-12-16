@@ -1,0 +1,509 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\AuditLogger;
+use App\Core\Auth;
+use App\Core\Database;
+use App\Core\Env;
+use App\Core\Request;
+use App\Core\Response;
+use App\Core\View;
+use App\Services\AIGatewayService;
+
+final class WhatsAppBotController
+{
+    public function index(Request $request): void
+    {
+        $settings = $this->getSettings();
+        $hasToken = !empty($settings['wagw_token_encrypted']);
+        $hasHmac = !empty($settings['wagw_hmac_secret_encrypted']);
+        unset($settings['wagw_token_encrypted'], $settings['wagw_hmac_secret_encrypted']);
+
+        $rules = Database::fetchAll('SELECT * FROM wa_bot_rules ORDER BY chat_type ASC, id DESC');
+        $messages = Database::fetchAll('SELECT * FROM wa_messages ORDER BY id DESC LIMIT 60');
+        $agents = Database::fetchAll('SELECT id, name, role_title FROM ai_agents WHERE is_active = 1 ORDER BY id ASC');
+
+        $stats = [
+            'total' => (int) Database::fetchColumn('SELECT COUNT(*) FROM wa_messages'),
+            'replied' => (int) Database::fetchColumn("SELECT COUNT(*) FROM wa_messages WHERE status = 'replied'"),
+            'group_count' => (int) Database::fetchColumn("SELECT COUNT(*) FROM wa_messages WHERE chat_type = 'group'"),
+            'private_count' => (int) Database::fetchColumn("SELECT COUNT(*) FROM wa_messages WHERE chat_type = 'private'"),
+        ];
+
+        $baseUrl = rtrim((string) Env::get('APP_URL', url('/')), '/');
+
+        View::render('Communication/wa_chatbot', [
+            'pageTitle' => 'WhatsApp AI Chatbot — Pengaturan Grup & Personal',
+            'activeMenu' => 'wa-chatbot',
+            'breadcrumbs' => [
+                ['label' => 'Communication', 'url' => url('/wa-chatbot')],
+                ['label' => 'WhatsApp AI Chatbot', 'url' => url('/wa-chatbot')],
+            ],
+            'settings' => $settings,
+            'hasToken' => $hasToken,
+            'hasHmac' => $hasHmac,
+            'rules' => $rules,
+            'messages' => $messages,
+            'agents' => $agents,
+            'stats' => $stats,
+            'n8nReplyEndpoint' => $baseUrl . '/api/wa-bot/reply',
+            'directWebhookEndpoint' => $baseUrl . '/api/webhooks/wagw',
+        ]);
+    }
+
+    public function saveSettings(Request $request): void
+    {
+        $b = $request->body;
+        $data = [
+            'is_enabled' => isset($b['is_enabled']) ? 1 : 0,
+            'wagw_base_url' => rtrim(trim((string) ($b['wagw_base_url'] ?? 'https://wagw.pmi-jateng.or.id')), '/'),
+            'wagw_device_key' => trim((string) ($b['wagw_device_key'] ?? '')),
+            'bot_mention_id' => trim((string) ($b['bot_mention_id'] ?? '')),
+
+            'allow_private_chat' => isset($b['allow_private_chat']) ? 1 : 0,
+            'private_mode' => in_array($b['private_mode'] ?? 'all', ['all', 'whitelist_only', 'blacklist'], true) ? $b['private_mode'] : 'all',
+            'private_system_prompt' => trim((string) ($b['private_system_prompt'] ?? '')),
+
+            'allow_group_chat' => isset($b['allow_group_chat']) ? 1 : 0,
+            'group_mode' => in_array($b['group_mode'] ?? 'all_groups', ['all_groups', 'whitelist_only', 'blacklist'], true) ? $b['group_mode'] : 'all_groups',
+            'group_trigger_mode' => in_array($b['group_trigger_mode'] ?? 'keyword_or_mention', ['keyword_or_mention', 'keyword_only', 'mention_only', 'always'], true) ? $b['group_trigger_mode'] : 'keyword_or_mention',
+            'group_trigger_keywords' => trim((string) ($b['group_trigger_keywords'] ?? 'PMI')),
+            'group_reply_to_bot' => isset($b['group_reply_to_bot']) ? 1 : 0,
+            'group_system_prompt' => trim((string) ($b['group_system_prompt'] ?? '')),
+
+            'ai_agent_id' => (int) ($b['ai_agent_id'] ?? 0) ?: null,
+            'use_rag' => isset($b['use_rag']) ? 1 : 0,
+            'use_verified_info' => isset($b['use_verified_info']) ? 1 : 0,
+            'max_tokens' => max(100, min(2048, (int) ($b['max_tokens'] ?? 350))),
+            'updated_by' => Auth::id(),
+        ];
+
+        $token = trim((string) ($b['wagw_token'] ?? ''));
+        if ($token !== '' && $token !== '********') {
+            $data['wagw_token_encrypted'] = encrypt_secret($token);
+        }
+
+        $hmac = trim((string) ($b['wagw_hmac_secret'] ?? ''));
+        if ($hmac !== '' && $hmac !== '********') {
+            $data['wagw_hmac_secret_encrypted'] = encrypt_secret($hmac);
+        }
+
+        $exists = Database::fetch('SELECT id FROM wa_bot_settings WHERE id = 1');
+        if ($exists) {
+            Database::update('wa_bot_settings', $data, 'id = ?', [1]);
+        } else {
+            $data['id'] = 1;
+            Database::insert('wa_bot_settings', $data);
+        }
+
+        AuditLogger::log('wa_bot_settings_updated', 'wa_chatbot', 'wa_bot_settings', '1', 'Memperbarui pengaturan WhatsApp AI Chatbot (Grup & Personal)');
+        flash('success', 'Pengaturan WhatsApp AI Chatbot berhasil disimpan.');
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function storeRule(Request $request): void
+    {
+        $chatType = ($request->input('chat_type') === 'private') ? 'private' : 'group';
+        $jid = trim((string) $request->input('jid_or_phone', ''));
+        $label = trim((string) $request->input('label', ''));
+        $action = (string) $request->input('access_action', 'allow');
+        if ($jid === '' || $label === '') {
+            flash('error', 'JID/Nomor dan Label wajib diisi.');
+            Response::redirect('/wa-chatbot');
+        }
+
+        $exists = Database::fetch('SELECT id FROM wa_bot_rules WHERE chat_type = ? AND jid_or_phone = ?', [$chatType, $jid]);
+        $payload = [
+            'chat_type' => $chatType,
+            'jid_or_phone' => $jid,
+            'label' => $label,
+            'access_action' => in_array($action, ['allow', 'block', 'custom_prompt'], true) ? $action : 'allow',
+            'custom_prompt' => trim((string) $request->input('custom_prompt', '')) ?: null,
+            'is_active' => 1,
+            'created_by' => Auth::id(),
+        ];
+
+        if ($exists) {
+            Database::update('wa_bot_rules', $payload, 'id = ?', [(int) $exists['id']]);
+        } else {
+            Database::insert('wa_bot_rules', $payload);
+        }
+
+        AuditLogger::log('wa_bot_rule_saved', 'wa_chatbot', 'wa_bot_rule', $jid, "Menyimpan aturan WA ({$chatType}): {$label} -> {$action}");
+        flash('success', "Aturan {$chatType} untuk \"{$label}\" berhasil disimpan.");
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function deleteRule(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        Database::execute('DELETE FROM wa_bot_rules WHERE id = ?', [$id]);
+        AuditLogger::log('wa_bot_rule_deleted', 'wa_chatbot', 'wa_bot_rule', (string) $id, "Menghapus aturan WA #{$id}");
+        flash('success', 'Aturan grup/kontak dihapus.');
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function sendManualMessage(Request $request): void
+    {
+        $target = trim((string) $request->input('target', ''));
+        $message = trim((string) $request->input('message', ''));
+        if ($target === '' || $message === '') {
+            flash('error', 'Target (nomor/JID) dan pesan wajib diisi.');
+            Response::redirect('/wa-chatbot');
+        }
+
+        $settings = $this->getSettings();
+        $res = $this->sendViaWagw($settings, $target, $message);
+
+        Database::insert('wa_messages', [
+            'chat_type' => str_contains($target, '@g.us') ? 'group' : 'private',
+            'chat_jid' => $target,
+            'sender_name' => Auth::user()['name'] ?? 'Admin',
+            'incoming_text' => '[Kirim Manual dari Dashboard]',
+            'reply_text' => $message,
+            'status' => $res['success'] ? 'outbound_manual' : 'error',
+            'reason' => $res['success'] ? 'Terkirim via WAGW' : $res['error'],
+        ]);
+
+        flash($res['success'] ? 'success' : 'error', $res['success'] ? 'Pesan WhatsApp berhasil dikirim!' : 'Gagal mengirim WA: ' . $res['error']);
+        Response::redirect('/wa-chatbot');
+    }
+
+    /**
+     * API Endpoint for n8n Hybrid Workflow (POST /api/wa-bot/reply)
+     * Header: X-PMI-Webhook-Secret: <N8N_WEBHOOK_SECRET>
+     */
+    public function apiReplyFromN8n(Request $request): void
+    {
+        $secret = (string) Env::get('N8N_WEBHOOK_SECRET', '');
+        $provided = (string) ($_SERVER['HTTP_X_PMI_WEBHOOK_SECRET'] ?? $request->input('secret', ''));
+        if ($secret === '' || !hash_equals($secret, $provided)) {
+            Response::json(['success' => false, 'message' => 'Invalid X-PMI-Webhook-Secret.'], 401);
+        }
+
+        $result = $this->processIncomingMessage($request->body);
+        Response::json($result, 200);
+    }
+
+    /**
+     * Direct Webhook Endpoint from WAGW (POST /api/webhooks/wagw)
+     * Validates HMAC SHA-256 (X-WAGW-Signature) using encrypted secret in DB
+     */
+    public function webhookDirectWagw(Request $request): void
+    {
+        $settings = $this->getSettings();
+        $hmacSecret = !empty($settings['wagw_hmac_secret_encrypted'])
+            ? decrypt_secret((string) $settings['wagw_hmac_secret_encrypted'])
+            : '';
+
+        $rawBody = (string) file_get_contents('php://input');
+        $sigHeader = (string) ($_SERVER['HTTP_X_WAGW_SIGNATURE'] ?? '');
+
+        if ($hmacSecret !== '') {
+            if (!str_starts_with($sigHeader, 'sha256=')) {
+                Response::json(['success' => false, 'message' => 'Missing signature'], 401);
+            }
+            $expected = hash_hmac('sha256', $rawBody, $hmacSecret);
+            $received = substr($sigHeader, 7);
+            if (!hash_equals($expected, $received)) {
+                Response::json(['success' => false, 'message' => 'Invalid signature'], 401);
+            }
+        }
+
+        $payload = json_decode($rawBody, true);
+        if (!is_array($payload) || ($payload['event'] ?? '') !== 'message.received') {
+            Response::json(['success' => true, 'message' => 'Ignored non-message event'], 200);
+        }
+
+        $data = $payload['data'] ?? [];
+        $result = $this->processIncomingMessage($data);
+
+        if (!empty($result['should_reply']) && !empty($result['reply_text'])) {
+            $recipient = !empty($data['is_group']) ? (string) ($data['sender_jid'] ?? '') : (string) ($data['sender'] ?? '');
+            if ($recipient !== '') {
+                $this->sendViaWagw($settings, $recipient, (string) $result['reply_text']);
+            }
+        }
+
+        Response::json(['success' => true, 'processed' => $result['should_reply'] ?? false]);
+    }
+
+    private function processIncomingMessage(array $data): array
+    {
+        $settings = $this->getSettings();
+        $isGroup = !empty($data['is_group']);
+        $chatType = $isGroup ? 'group' : 'private';
+        $content = trim((string) ($data['content'] ?? $data['question'] ?? ''));
+        $senderPhone = trim((string) ($data['sender'] ?? ''));
+        $senderName = trim((string) ($data['push_name'] ?? $senderPhone));
+        $chatJid = trim((string) ($isGroup ? ($data['sender_jid'] ?? $data['group_jid'] ?? $data['recipient'] ?? '') : $senderPhone));
+        $extMsgId = trim((string) ($data['raw_message_id'] ?? ''));
+
+        if ($content === '') {
+            return ['success' => true, 'should_reply' => false, 'reason' => 'Pesan kosong', 'choices' => []];
+        }
+
+        // 1. Master ON/OFF
+        if (empty($settings['is_enabled'])) {
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'ignored', 'Chatbot sedang dinonaktifkan');
+            return ['success' => true, 'should_reply' => false, 'reason' => 'Chatbot dinonaktifkan di pengaturan', 'choices' => []];
+        }
+
+        // 2. Check Personal / Group Toggle & Specific Rules
+        $rule = $this->findMatchingRule($chatType, $chatJid, $senderPhone);
+
+        if ($isGroup) {
+            if (empty($settings['allow_group_chat'])) {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Mode chat grup dinonaktifkan');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Chat grup dinonaktifkan', 'choices' => []];
+            }
+            if ($settings['group_mode'] === 'whitelist_only' && (!$rule || $rule['access_action'] === 'block')) {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Grup tidak terdaftar di whitelist');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Grup tidak ada di whitelist', 'choices' => []];
+            }
+            if ($rule && $rule['access_action'] === 'block') {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Grup diblokir oleh aturan');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Grup diblokir', 'choices' => []];
+            }
+
+            // Group trigger check (keyword / mention / reply to bot)
+            if (!$this->matchesGroupTrigger($settings, $content, $data)) {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'ignored', 'Tidak memenuhi pemicu grup (keyword/mention)');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Tidak memenuhi keyword/mention grup', 'choices' => []];
+            }
+        } else {
+            if (empty($settings['allow_private_chat'])) {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Mode chat pribadi dinonaktifkan');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Chat pribadi dinonaktifkan', 'choices' => []];
+            }
+            if ($settings['private_mode'] === 'whitelist_only' && (!$rule || $rule['access_action'] === 'block')) {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Nomor tidak terdaftar di whitelist');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Nomor tidak ada di whitelist', 'choices' => []];
+            }
+            if ($rule && $rule['access_action'] === 'block') {
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'blocked', 'Nomor diblokir oleh aturan');
+                return ['success' => true, 'should_reply' => false, 'reason' => 'Nomor diblokir', 'choices' => []];
+            }
+        }
+
+        // 3. Build System Prompt (Custom Rule > Group/Private Prompt > Selected AI Agent)
+        $agent = null;
+        if (!empty($settings['ai_agent_id'])) {
+            $agent = Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']]);
+        }
+
+        $sysPrompt = $isGroup
+            ? (string) ($settings['group_system_prompt'] ?: 'Anda adalah Asisten Virtual PMI Jawa Tengah di grup WhatsApp.')
+            : (string) ($settings['private_system_prompt'] ?: 'Anda adalah Asisten Virtual WhatsApp PMI Jawa Tengah.');
+
+        if ($rule && $rule['access_action'] === 'custom_prompt' && !empty($rule['custom_prompt'])) {
+            $sysPrompt = (string) $rule['custom_prompt'];
+        }
+
+        // Optional Verified Information Center Context
+        $extraContext = '';
+        if (!empty($data['member_context'])) {
+            $extraContext .= "\n" . (string) $data['member_context'];
+        }
+        if (!empty($settings['use_verified_info'])) {
+            $verifiedInfos = Database::fetchAll(
+                "SELECT report_type, title, location, summary, incident_date FROM info_reports
+                 WHERE deleted_at IS NULL AND verification_status IN ('verified','published_ready')
+                 ORDER BY incident_date DESC LIMIT 5"
+            );
+            if (!empty($verifiedInfos)) {
+                $extraContext .= "\n\n=== INFORMASI OPERASIONAL PMI JATENG TERVERIFIKASI TERBARU ===\n";
+                foreach ($verifiedInfos as $vi) {
+                    $extraContext .= "- [{$vi['report_type']}] {$vi['title']} ({$vi['location']}, {$vi['incident_date']}): {$vi['summary']}\n";
+                }
+            }
+        }
+
+        $virtualAgent = [
+            'id' => $agent['id'] ?? null,
+            'model_id' => $agent['model_id'] ?? null,
+            'temperature' => 0.3,
+            'max_tokens' => (int) ($settings['max_tokens'] ?? 350),
+            'system_prompt' => $sysPrompt,
+        ];
+
+        $aiRes = AIGatewayService::chat($content, $virtualAgent, [], [
+            'action_type' => 'wa_chatbot_' . $chatType,
+            'use_rag' => !empty($settings['use_rag']),
+            'document_context' => $extraContext,
+        ]);
+
+        $replyText = (string) ($aiRes['content'] ?? 'Maaf, layanan AI sedang mengalami gangguan.');
+        $this->logMessage(
+            $extMsgId,
+            $chatType,
+            $senderPhone,
+            $senderName,
+            $chatJid,
+            $content,
+            $replyText,
+            !empty($aiRes['rag_sources']),
+            $aiRes['model_used'] ?? null,
+            $aiRes['success'] ? 'replied' : 'error',
+            $aiRes['success'] ? 'OK' : 'AI Gateway error'
+        );
+
+        return [
+            'success' => $aiRes['success'],
+            'should_reply' => true,
+            'chat_type' => $chatType,
+            'reply_text' => $replyText,
+            'model_used' => $aiRes['model_used'] ?? '',
+            // OpenAI-compatible format so n8n HTTP Request - WAGW node works seamlessly!
+            'choices' => [
+                [
+                    'message' => [
+                        'role' => 'assistant',
+                        'content' => $replyText,
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    private function matchesGroupTrigger(array $settings, string $content, array $data): bool
+    {
+        $mode = (string) ($settings['group_trigger_mode'] ?? 'keyword_or_mention');
+        if ($mode === 'always') {
+            return true;
+        }
+
+        $mentionId = trim((string) ($settings['bot_mention_id'] ?? ''));
+        $mentionsBot = $mentionId !== '' && (bool) preg_match('/@' . preg_quote($mentionId, '/') . '(?!\d)/i', $content);
+
+        $quoted = explode(':', explode('@', (string) ($data['quoted_participant'] ?? ''))[0])[0];
+        $replyToBot = !empty($settings['group_reply_to_bot']) && !empty($data['is_reply']) && $mentionId !== '' && $quoted === $mentionId;
+
+        $keywords = array_values(array_filter(array_map('trim', explode(',', (string) ($settings['group_trigger_keywords'] ?? 'PMI')))));
+        $matchesKeyword = false;
+        foreach ($keywords as $kw) {
+            if ($kw !== '' && preg_match('/^' . preg_quote($kw, '/') . '\b/i', $content)) {
+                $matchesKeyword = true;
+                break;
+            }
+        }
+
+        return match ($mode) {
+            'keyword_only' => $matchesKeyword || $replyToBot,
+            'mention_only' => $mentionsBot || $replyToBot,
+            default => $matchesKeyword || $mentionsBot || $replyToBot,
+        };
+    }
+
+    private function findMatchingRule(string $chatType, string $chatJid, string $senderPhone): ?array
+    {
+        $candidates = array_values(array_unique(array_filter([$chatJid, $senderPhone])));
+        if (empty($candidates)) {
+            return null;
+        }
+        foreach ($candidates as $c) {
+            $row = Database::fetch(
+                'SELECT * FROM wa_bot_rules WHERE chat_type = ? AND jid_or_phone = ? AND is_active = 1 LIMIT 1',
+                [$chatType, $c]
+            );
+            if ($row) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
+    private function sendViaWagw(array $settings, string $target, string $message): array
+    {
+        $baseUrl = rtrim((string) ($settings['wagw_base_url'] ?? ''), '/');
+        $device = trim((string) ($settings['wagw_device_key'] ?? ''));
+        $token = !empty($settings['wagw_token_encrypted']) ? decrypt_secret((string) $settings['wagw_token_encrypted']) : '';
+
+        if ($baseUrl === '' || $device === '' || $token === '') {
+            return ['success' => false, 'error' => 'WAGW Base URL, Device Key, atau Bearer Token belum dikonfigurasi.'];
+        }
+
+        $ch = curl_init($baseUrl . '/api/v1/messages/send');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $token,
+                'Content-Type: application/json',
+            ],
+            CURLOPT_POSTFIELDS => json_encode([
+                'device' => $device,
+                'target' => $target,
+                'message' => $message,
+                'type' => 'text',
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+        $resp = curl_exec($ch);
+        $err = curl_error($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($err !== '' || $code >= 400) {
+            return ['success' => false, 'error' => $err ?: "HTTP {$code}: " . substr((string) $resp, 0, 200)];
+        }
+        return ['success' => true, 'error' => null];
+    }
+
+    private function logMessage(
+        string $extId,
+        string $chatType,
+        string $senderPhone,
+        string $senderName,
+        string $chatJid,
+        string $incoming,
+        ?string $reply,
+        bool $ragUsed,
+        ?string $modelUsed,
+        string $status,
+        ?string $reason
+    ): void {
+        Database::insert('wa_messages', [
+            'external_message_id' => $extId ?: null,
+            'chat_type' => $chatType,
+            'sender_phone' => $senderPhone ?: null,
+            'sender_name' => $senderName ?: null,
+            'chat_jid' => $chatJid ?: null,
+            'incoming_text' => $incoming,
+            'reply_text' => $reply,
+            'rag_used' => $ragUsed ? 1 : 0,
+            'model_used' => $modelUsed,
+            'status' => $status,
+            'reason' => $reason,
+        ]);
+    }
+
+    private function getSettings(): array
+    {
+        $row = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1');
+        if ($row) {
+            return $row;
+        }
+        return [
+            'is_enabled' => 1,
+            'wagw_base_url' => 'https://wagw.pmi-jateng.or.id',
+            'wagw_device_key' => '',
+            'bot_mention_id' => '',
+            'allow_private_chat' => 1,
+            'private_mode' => 'all',
+            'private_system_prompt' => '',
+            'allow_group_chat' => 1,
+            'group_mode' => 'all_groups',
+            'group_trigger_mode' => 'keyword_or_mention',
+            'group_trigger_keywords' => 'PMI',
+            'group_reply_to_bot' => 1,
+            'group_system_prompt' => '',
+            'ai_agent_id' => null,
+            'use_rag' => 1,
+            'use_verified_info' => 1,
+            'max_tokens' => 350,
+        ];
+    }
+}

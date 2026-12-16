@@ -21,6 +21,7 @@ use App\Controllers\SocialMediaController;
 use App\Controllers\TasksController;
 use App\Controllers\UsersController;
 use App\Controllers\VirtualOfficeController;
+use App\Controllers\WhatsAppBotController;
 
 /** @var \App\Core\Router $router */
 
@@ -87,6 +88,13 @@ $router->get('/media-monitoring/export', [MediaMonitoringController::class, 'exp
 $router->get('/information-center', [InformationCenterController::class, 'index'], ['auth', 'can:info.view']);
 $router->post('/information-center', [InformationCenterController::class, 'store'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/information-center/{id}/verify', [InformationCenterController::class, 'verify'], ['auth', 'csrf', 'can:info.verify']);
+
+// WhatsApp AI Chatbot (Group & Personal Rules)
+$router->get('/wa-chatbot', [WhatsAppBotController::class, 'index'], ['auth', 'can:ai.configure']);
+$router->post('/wa-chatbot/settings', [WhatsAppBotController::class, 'saveSettings'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/rules', [WhatsAppBotController::class, 'storeRule'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/rules/{id}/delete', [WhatsAppBotController::class, 'deleteRule'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/send', [WhatsAppBotController::class, 'sendManualMessage'], ['auth', 'csrf', 'can:ai.configure']);
 
 // Task Management
 $router->get('/tasks', [TasksController::class, 'index'], ['auth', 'can:tasks.view']);

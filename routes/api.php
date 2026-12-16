@@ -18,6 +18,7 @@ use App\Controllers\SettingsController;
 use App\Controllers\SocialMediaController;
 use App\Controllers\TasksController;
 use App\Controllers\VirtualOfficeController;
+use App\Controllers\WhatsAppBotController;
 
 /** @var \App\Core\Router $router */
 
@@ -55,3 +56,7 @@ $router->get('/api/system/audit/datatable', [AuditController::class, 'datatable'
 
 // Inbound Webhook from n8n (Authenticated by X-PMI-Webhook-Secret header)
 $router->post('/api/webhooks/n8n', [AutomationController::class, 'receiveN8n'], ['rate:60']);
+
+// WhatsApp AI Chatbot APIs (Hybrid n8n + Direct WAGW HMAC Webhook)
+$router->post('/api/wa-bot/reply', [WhatsAppBotController::class, 'apiReplyFromN8n'], ['rate:120']);
+$router->post('/api/webhooks/wagw', [WhatsAppBotController::class, 'webhookDirectWagw'], ['rate:120']);

@@ -55,7 +55,11 @@ if ($schemaSql === false) {
     exit(1);
 }
 $pdo->exec($schemaSql);
-echo "[OK] Schema migration 001_initial_schema.sql applied (52 tables).\n";
+$waSql = file_get_contents(BASE_PATH . '/database/migrations/002_wa_chatbot.sql');
+if ($waSql !== false) {
+    $pdo->exec($waSql);
+}
+echo "[OK] Schema migrations 001 & 002 applied (55 tables).\n";
 
 // Run Initial Seed
 $seedSql = file_get_contents(BASE_PATH . '/database/seeds/001_initial_seed.sql');
