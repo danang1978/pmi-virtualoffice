@@ -65,12 +65,15 @@ final class VirtualOfficeController
 
     private function buildOfficeState(): array
     {
-        // 1. Load 7 AI Staff Agents + latest usage activity
+        // 1. Load 7 AI Staff Agents + latest usage & recent jobs
         $agents = Database::fetchAll(
             'SELECT a.id, a.slug, a.name, a.role_title, a.avatar_icon, a.accent_color, a.status,
                     (SELECT l.action_type FROM ai_usage_logs l WHERE l.agent_id = a.id ORDER BY l.id DESC LIMIT 1) AS last_action,
+                    (SELECT l.status FROM ai_usage_logs l WHERE l.agent_id = a.id ORDER BY l.id DESC LIMIT 1) AS last_run_status,
                     (SELECT l.created_at FROM ai_usage_logs l WHERE l.agent_id = a.id ORDER BY l.id DESC LIMIT 1) AS last_active_at,
-                    (SELECT COUNT(*) FROM ai_usage_logs l WHERE l.agent_id = a.id) AS total_runs
+                    (SELECT COUNT(*) FROM ai_usage_logs l WHERE l.agent_id = a.id) AS total_runs,
+                    (SELECT COUNT(*) FROM ai_usage_logs l WHERE l.agent_id = a.id AND DATE(l.created_at) = CURDATE()) AS runs_today,
+                    (SELECT COUNT(*) FROM ai_usage_logs l WHERE l.agent_id = a.id AND l.status != "error") AS runs_success
              FROM ai_agents a
              WHERE a.is_active = 1
              ORDER BY a.id ASC'
@@ -87,12 +90,12 @@ final class VirtualOfficeController
         ];
 
         $actionLabels = [
-            'chat' => 'Sedang berdiskusi di Chat Workspace',
-            'orchestrator' => 'Berkolaborasi di AI Orchestrator',
+            'chat' => 'Berdiskusi di Chat Workspace',
+            'orchestrator' => 'Kolaborasi di AI Orchestrator',
             'newsroom_draft' => 'Menyusun draft berita Newsroom',
             'social_caption' => 'Menulis caption media sosial',
             'creative_concept' => 'Membuat konsep desain visual',
-            'media_sentiment' => 'Menganalisis sentimen pemberitaan',
+            'media_sentiment' => 'Menganalisis sentimen media',
             'info_sitrep' => 'Mengolah Laporan Situasi (Sitrep)',
             'admin_draft' => 'Menyusun draft surat dinas',
             'meeting_assistant' => 'Meringkas notulen rapat',
@@ -103,8 +106,31 @@ final class VirtualOfficeController
         foreach ($agents as $ag) {
             $recentActive = !empty($ag['last_active_at']) && (time() - strtotime((string) $ag['last_active_at'])) < 900;
             $activityText = $recentActive && !empty($ag['last_action'])
-                ? ($actionLabels[$ag['last_action']] ?? 'Sedang memproses tugas AI')
+                ? ($actionLabels[$ag['last_action']] ?? 'Memproses tugas AI')
                 : ($defaultAiActivities[$ag['slug']] ?? 'Siaga bertugas');
+
+            // Recent conversations for this agent
+            $recentConvs = Database::fetchAll(
+                'SELECT id, title, updated_at FROM ai_conversations WHERE agent_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 3',
+                [(int) $ag['id']]
+            );
+            $workItems = [];
+            foreach ($recentConvs as $rc) {
+                $workItems[] = [
+                    'title' => mb_substr((string) $rc['title'], 0, 52),
+                    'status' => 'selesai',
+                    'progress' => 100,
+                    'url' => url('/ai/chat?conversation_id=' . $rc['id']),
+                ];
+            }
+
+            $totalRuns = (int) $ag['total_runs'];
+            $runsToday = (int) $ag['runs_today'];
+            $runsSuccess = (int) $ag['runs_success'];
+            $progress = $totalRuns > 0 ? (int) round(($runsSuccess / $totalRuns) * 100) : 0;
+            $progressLabel = $totalRuns > 0
+                ? "{$runsToday} tugas hari ini • {$runsSuccess}/{$totalRuns} sukses"
+                : 'Standby • Siap ditugaskan';
 
             $aiEntities[] = [
                 'id' => 'ai-' . $ag['id'],
@@ -116,14 +142,18 @@ final class VirtualOfficeController
                 'icon' => $ag['avatar_icon'],
                 'status' => $recentActive ? 'working' : ($ag['status'] ?: 'online'),
                 'bubble' => $activityText,
-                'total_runs' => (int) $ag['total_runs'],
+                'progress' => $progress,
+                'progress_label' => $progressLabel,
+                'work_items' => $workItems,
+                'total_runs' => $totalRuns,
+                'runs_today' => $runsToday,
                 'last_active' => $ag['last_active_at'] ? format_date_id($ag['last_active_at'], true) : 'Standby',
                 'chat_url' => url('/ai/chat?agent=' . $ag['slug']),
                 'profile_url' => url('/ai/agent/' . $ag['slug']),
             ];
         }
 
-        // 2. Load Real Human Staff + latest audit activity / custom VO status
+        // 2. Load Real Human Staff + real task progress & audit activity
         $users = Database::fetchAll(
             'SELECT u.id, u.name, u.job_title, u.last_login_at,
                     GROUP_CONCAT(r.slug) AS role_slugs,
@@ -147,16 +177,72 @@ final class VirtualOfficeController
 
         $staffEntities = [];
         foreach ($users as $u) {
+            $uid = (int) $u['id'];
             $isHead = str_contains((string) $u['role_slugs'], 'kepala_bagian') || str_contains((string) $u['role_slugs'], 'administrator');
-            $custom = $customStatuses['vo_status_user_' . $u['id']] ?? null;
-            $isOnline = ((int) $u['id'] === Auth::id()) || (!empty($u['last_audit_at']) && (time() - strtotime((string) $u['last_audit_at'])) < 1800);
+            $custom = $customStatuses['vo_status_user_' . $uid] ?? null;
+            $isOnline = ($uid === Auth::id()) || (!empty($u['last_audit_at']) && (time() - strtotime((string) $u['last_audit_at'])) < 1800);
+
+            // Real tasks for this user
+            $userTasks = Database::fetchAll(
+                "SELECT id, title, status, progress, priority FROM tasks
+                 WHERE deleted_at IS NULL
+                   AND (assigned_lead_id = ? OR id IN (SELECT task_id FROM task_assignments WHERE user_id = ?))
+                 ORDER BY FIELD(status,'in_progress','review','todo','backlog','completed','cancelled'), updated_at DESC
+                 LIMIT 10",
+                [$uid, $uid]
+            );
+
+            $activeCount = 0;
+            $doneCount = 0;
+            $progressSum = 0;
+            $workItems = [];
+            $topActiveTitle = '';
+
+            foreach ($userTasks as $tk) {
+                $st = (string) $tk['status'];
+                $prog = (int) $tk['progress'];
+                if ($st === 'completed') {
+                    $doneCount++;
+                    $prog = 100;
+                } elseif ($st !== 'cancelled') {
+                    $activeCount++;
+                    if ($topActiveTitle === '') {
+                        $topActiveTitle = (string) $tk['title'];
+                    }
+                    if ($prog === 0) {
+                        $prog = match ($st) {
+                            'review' => 85,
+                            'in_progress' => 50,
+                            'todo' => 15,
+                            default => 5,
+                        };
+                    }
+                }
+                if ($st !== 'cancelled') {
+                    $progressSum += $prog;
+                }
+                if (count($workItems) < 3 && $st !== 'cancelled') {
+                    $workItems[] = [
+                        'title' => mb_substr((string) $tk['title'], 0, 52),
+                        'status' => str_replace('_', ' ', $st),
+                        'progress' => $prog,
+                        'url' => url('/tasks/' . $tk['id']),
+                    ];
+                }
+            }
+
+            $totalValidTasks = $activeCount + $doneCount;
+            $avgProgress = $totalValidTasks > 0 ? (int) round($progressSum / $totalValidTasks) : 0;
+            $progressLabel = $totalValidTasks > 0
+                ? "{$doneCount}/{$totalValidTasks} tugas selesai ({$activeCount} aktif)"
+                : 'Belum ada tugas aktif';
 
             $bubble = $custom['text']
-                ?? ($isHead ? 'Memantau operasional & arahan' : ($u['last_audit'] ? mb_substr((string) $u['last_audit'], 0, 48) : 'Aktif di workspace'));
+                ?? ($topActiveTitle !== '' ? mb_substr($topActiveTitle, 0, 44) : ($isHead ? 'Memantau operasional & arahan' : ($u['last_audit'] ? mb_substr((string) $u['last_audit'], 0, 44) : 'Aktif di workspace')));
 
             $staffEntities[] = [
-                'id' => 'user-' . $u['id'],
-                'user_id' => (int) $u['id'],
+                'id' => 'user-' . $uid,
+                'user_id' => $uid,
                 'type' => 'human',
                 'is_head' => $isHead,
                 'name' => $u['name'],
@@ -164,6 +250,9 @@ final class VirtualOfficeController
                 'status' => $isOnline ? 'online' : 'away',
                 'room' => $custom['room'] ?? ($isHead ? 'executive' : 'desk'),
                 'bubble' => $bubble,
+                'progress' => $avgProgress,
+                'progress_label' => $progressLabel,
+                'work_items' => $workItems,
                 'last_active' => $u['last_audit_at'] ? format_date_id($u['last_audit_at'], true) : format_date_id($u['last_login_at'], true),
             ];
         }

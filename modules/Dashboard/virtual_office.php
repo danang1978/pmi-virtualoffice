@@ -68,6 +68,30 @@
 .vo-dot.online { background: #10B981; box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
 .vo-dot.working { background: #2563EB; box-shadow: 0 0 0 3px rgba(37,99,235,0.25); }
 .vo-dot.away { background: #94A3B8; }
+.vo-prog-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.vo-prog-track {
+  flex: 1;
+  min-width: 72px;
+  height: 5px;
+  background: #E2E8F0;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.vo-prog-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.35s ease;
+}
+.vo-prog-pct {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #475569;
+}
 .vo-hud {
   position: absolute;
   top: 14px;
@@ -152,8 +176,19 @@
         </div>
       </div>
       <div class="p-2 rounded bg-body-tertiary border small mb-2" id="inspBubble">
-        Klik meja atau balon status pada lantai kantor untuk melihat aktivitas, membuka chat AI, atau memanggil ke ruang rapat/arahan.
+        Klik meja atau balon status pada lantai kantor untuk melihat aktivitas, progres pekerjaan, membuka chat AI, atau memanggil ke ruang rapat/arahan.
       </div>
+      <div class="mb-2" id="inspProgressWrap">
+        <div class="d-flex justify-content-between align-items-center small mb-1">
+          <span class="fw-semibold text-muted" style="font-size:0.74rem;">Progres Pekerjaan</span>
+          <span class="badge bg-primary" id="inspProgressPct">0%</span>
+        </div>
+        <div class="progress" style="height:7px;">
+          <div class="progress-bar bg-primary" id="inspProgressBar" style="width:0%"></div>
+        </div>
+        <div class="text-muted mt-1" style="font-size:0.72rem;" id="inspProgressLabel">-</div>
+      </div>
+      <div class="mb-2" id="inspWorkItems"></div>
       <div class="small text-muted mb-3" id="inspMeta">Status: Live Isometric Mode</div>
       <div class="d-grid gap-2" id="inspActions"></div>
     </div>
@@ -532,13 +567,28 @@
     });
   }
 
+  function progressColor(pct, type) {
+    if (pct >= 100) return '#10B981';
+    if (pct >= 60) return type === 'ai' ? '#2563EB' : '#0EA5E9';
+    if (pct >= 25) return '#F59E0B';
+    return '#94A3B8';
+  }
+
   function rebuildBubbles() {
     bubblesLayer.innerHTML = '';
     entities.forEach(ent => {
+      const pct = Math.max(0, Math.min(100, Number(ent.progress || 0)));
+      const barColor = progressColor(pct, ent.type);
       const div = document.createElement('div');
       div.className = 'vo-bubble' + (ent.id === selectedId ? ' selected' : '');
       div.dataset.id = ent.id;
-      div.innerHTML = `<div><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></div><div class="text-muted" style="font-size:0.7rem;">${escapeHtml(ent.bubble)}</div>`;
+      div.innerHTML = `
+        <div><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></div>
+        <div class="text-muted" style="font-size:0.7rem;">${escapeHtml(ent.bubble)}</div>
+        <div class="vo-prog-wrap">
+          <div class="vo-prog-track"><div class="vo-prog-fill" style="width:${pct}%;background:${barColor};"></div></div>
+          <span class="vo-prog-pct">${pct}%</span>
+        </div>`;
       div.onclick = () => selectEntity(ent.id);
       bubblesLayer.appendChild(div);
     });
@@ -609,6 +659,34 @@
     document.getElementById('inspName').textContent = ent.name;
     document.getElementById('inspRole').textContent = ent.role;
     document.getElementById('inspBubble').textContent = ent.bubble;
+
+    const pct = Math.max(0, Math.min(100, Number(ent.progress || 0)));
+    const pColor = progressColor(pct, ent.type);
+    const pctBadge = document.getElementById('inspProgressPct');
+    const pBar = document.getElementById('inspProgressBar');
+    pctBadge.textContent = pct + '%';
+    pctBadge.style.backgroundColor = pColor;
+    pBar.style.width = pct + '%';
+    pBar.style.backgroundColor = pColor;
+    document.getElementById('inspProgressLabel').textContent = ent.progress_label || '';
+
+    const itemsBox = document.getElementById('inspWorkItems');
+    if (ent.work_items && ent.work_items.length) {
+      itemsBox.innerHTML = '<div class="fw-semibold text-muted mb-1" style="font-size:0.72rem;">Pekerjaan Terkait:</div>' +
+        ent.work_items.map(wi => `
+          <a href="${wi.url}" class="d-block text-decoration-none p-2 mb-1 rounded border bg-body-tertiary">
+            <div class="d-flex justify-content-between align-items-center" style="font-size:0.74rem;">
+              <span class="text-truncate fw-semibold text-body me-1">${escapeHtml(wi.title)}</span>
+              <span class="badge bg-light text-dark border">${wi.progress}%</span>
+            </div>
+            <div class="progress mt-1" style="height:4px;">
+              <div class="progress-bar" style="width:${wi.progress}%;background:${progressColor(wi.progress, ent.type)};"></div>
+            </div>
+          </a>`).join('');
+    } else {
+      itemsBox.innerHTML = '';
+    }
+
     document.getElementById('inspMeta').textContent = ent.type === 'ai'
       ? `Total Eksekusi: ${ent.total_runs} • Terakhir aktif: ${ent.last_active}`
       : `Aktivitas terakhir: ${ent.last_active}`;
@@ -647,7 +725,8 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'list-group-item list-group-item-action px-1 py-2 bg-transparent d-flex justify-content-between align-items-center small';
-      btn.innerHTML = `<span class="text-truncate"><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></span><span class="badge bg-light text-dark border">${ent.type === 'ai' ? 'AI' : 'Staf'}</span>`;
+      const pct = Math.max(0, Math.min(100, Number(ent.progress || 0)));
+      btn.innerHTML = `<span class="text-truncate me-1"><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></span><span class="badge bg-light text-dark border">${pct}%</span>`;
       btn.onclick = () => selectEntity(ent.id);
       list.appendChild(btn);
     });
@@ -680,9 +759,23 @@
     const j = entities.find(e => e.slug === 'ai-journalist');
     const s = entities.find(e => e.slug === 'ai-social-media');
     const c = entities.find(e => e.slug === 'ai-creative-designer');
-    if (j) sendEntityTo(j.id, 'meeting', 'Menyusun draft berita 5W+1H');
-    if (s) setTimeout(() => sendEntityTo(s.id, 'meeting', 'Menyiapkan caption & Reels'), 500);
-    if (c) setTimeout(() => sendEntityTo(c.id, 'executive', 'Mengantar konsep poster ke Kabag'), 1000);
+    const animateProgress = (ent, target) => {
+      if (!ent) return;
+      ent.progress = 20;
+      ent.status = 'working';
+      rebuildBubbles();
+      let step = 20;
+      const timer = setInterval(() => {
+        step += 20;
+        ent.progress = Math.min(target, step);
+        rebuildBubbles();
+        if (selectedId === ent.id) selectEntity(ent.id);
+        if (step >= target) clearInterval(timer);
+      }, 900);
+    };
+    if (j) { sendEntityTo(j.id, 'meeting', 'Menyusun draft berita 5W+1H'); animateProgress(j, 100); }
+    if (s) setTimeout(() => { sendEntityTo(s.id, 'meeting', 'Menyiapkan caption & Reels'); animateProgress(s, 100); }, 500);
+    if (c) setTimeout(() => { sendEntityTo(c.id, 'executive', 'Mengantar konsep poster ke Kabag'); animateProgress(c, 100); }, 1000);
     PMI.toast('info', 'Simulasi AI Orchestrator: AI Journalist, AI Social Media & AI Creative Designer sedang berkolaborasi!');
   });
 
