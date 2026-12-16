@@ -55,6 +55,15 @@ $isTaken = !empty($record['assigned_officer_name']);
         <div><strong>Penjemputan:</strong> <?= e($record['pickup_location']) ?></div>
         <div><strong>Tujuan:</strong> <strong><?= e($record['destination_location']) ?></strong></div>
         <div><strong>Jadwal:</strong> <?= e(format_date_id($record['delivery_date'])) ?> <?= $record['delivery_time'] ? 'pukul ' . e($record['delivery_time']) : '' ?></div>
+        <div><strong>Wilayah / Biaya:</strong>
+          <?php if (($record['service_area'] ?? 'dalam_kota') === 'luar_kota'): ?>
+            <span class="badge bg-danger-subtle text-danger">Luar Kota (Berbayar)</span> —
+            Estimasi <strong>Rp <?= number_format((int) ($record['total_cost'] ?? 0), 0, ',', '.') ?></strong>
+            (Dasar Rp 50.000 + <?= e((string) ($record['distance_km'] ?? 0)) ?> km<?= (int) ($record['toll_fee'] ?? 0) > 0 ? ' + Tol Rp ' . number_format((int) $record['toll_fee'], 0, ',', '.') : '' ?><?= (int) ($record['ferry_other_fee'] ?? 0) > 0 ? ' + Kapal/Lain Rp ' . number_format((int) $record['ferry_other_fee'], 0, ',', '.') : '' ?>)
+          <?php else: ?>
+            <span class="badge bg-success">Dalam Kota — GRATIS</span>
+          <?php endif; ?>
+        </div>
         <?php if (!empty($record['notes'])): ?>
           <div><strong>Catatan:</strong> <?= e($record['notes']) ?></div>
         <?php endif; ?>

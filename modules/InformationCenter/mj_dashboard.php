@@ -147,6 +147,13 @@
               <div class="text-muted" style="font-size:0.74rem;">
                 <i class="fa-solid fa-location-dot text-danger"></i> <?= e($r['pickup_location']) ?> &rarr; <strong><?= e($r['destination_location']) ?></strong>
               </div>
+              <div class="mt-1">
+                <?php if (($r['service_area'] ?? 'dalam_kota') === 'luar_kota'): ?>
+                  <span class="badge bg-danger-subtle text-danger" style="font-size:0.7rem;">Luar Kota: Rp <?= number_format((int) ($r['total_cost'] ?? 0), 0, ',', '.') ?></span>
+                <?php else: ?>
+                  <span class="badge bg-success-subtle text-success" style="font-size:0.7rem;">Dalam Kota: GRATIS</span>
+                <?php endif; ?>
+              </div>
             </td>
             <td class="small text-nowrap">
               <?= e(format_date_id($r['delivery_date'])) ?>

@@ -13,10 +13,13 @@ use App\Core\View;
 
 final class MjController
 {
+    public const BASE_FEE_LUAR_KOTA = 50000;
+    public const RATE_PER_KM = 7500;
+
     public static function ensureTableExists(): void
     {
         try {
-            Database::fetchColumn('SELECT applicant_ktp_path, claim_token FROM mj_requests LIMIT 1');
+            Database::fetchColumn('SELECT applicant_ktp_path, claim_token, service_area, total_cost FROM mj_requests LIMIT 1');
             return;
         } catch (\Throwable) {
             $pdo = Database::connect();
@@ -27,6 +30,13 @@ final class MjController
             $extraCols = [
                 'claim_token' => 'VARCHAR(64) NULL UNIQUE AFTER request_code',
                 'applicant_ktp_path' => 'VARCHAR(255) NULL AFTER applicant_relation',
+                'service_area' => "ENUM('dalam_kota','luar_kota') NOT NULL DEFAULT 'dalam_kota' AFTER delivery_time",
+                'distance_km' => 'DECIMAL(8,1) NOT NULL DEFAULT 0.0 AFTER service_area',
+                'base_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER distance_km',
+                'distance_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER base_fee',
+                'toll_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER distance_fee',
+                'ferry_other_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER toll_fee',
+                'total_cost' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER ferry_other_fee',
                 'piket_notified_count' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER wa_send_error',
                 'assigned_officer_name' => 'VARCHAR(150) NULL AFTER piket_notified_count',
                 'assigned_officer_phone' => 'VARCHAR(40) NULL AFTER assigned_officer_name',
@@ -163,6 +173,12 @@ final class MjController
             'destination_location' => trim((string) ($b['destination_location'] ?? '')),
             'delivery_date' => trim((string) ($b['delivery_date'] ?? '')),
             'delivery_time' => trim((string) ($b['delivery_time'] ?? '')),
+            'service_area' => (($b['service_area'] ?? 'dalam_kota') === 'luar_kota') ? 'luar_kota' : 'dalam_kota',
+            'distance_km' => max(0.0, (float) str_replace(',', '.', (string) ($b['distance_km'] ?? '0'))),
+            'use_toll' => !empty($b['use_toll']) ? 1 : 0,
+            'toll_fee' => max(0, (int) preg_replace('/[^0-9]/', '', (string) ($b['toll_fee'] ?? '0'))),
+            'use_ferry' => !empty($b['use_ferry']) ? 1 : 0,
+            'ferry_other_fee' => max(0, (int) preg_replace('/[^0-9]/', '', (string) ($b['ferry_other_fee'] ?? '0'))),
             'notes' => trim((string) ($b['notes'] ?? '')),
         ];
 
@@ -273,6 +289,23 @@ final class MjController
         $claimToken = bin2hex(random_bytes(16));
         $groupJid = self::getTargetGroupJid();
 
+        // Server-side tariff calculation (Dalam Kota = Gratis; Luar Kota = 50.000 + km*7.500 + tol + kapal/lainnya)
+        $serviceArea = $old['service_area'];
+        $distanceKm = 0.0;
+        $baseFee = 0;
+        $distanceFee = 0;
+        $tollFee = 0;
+        $ferryOtherFee = 0;
+        $totalCost = 0;
+        if ($serviceArea === 'luar_kota') {
+            $distanceKm = round((float) $old['distance_km'], 1);
+            $baseFee = self::BASE_FEE_LUAR_KOTA;
+            $distanceFee = (int) round($distanceKm * self::RATE_PER_KM);
+            $tollFee = !empty($old['use_toll']) ? (int) $old['toll_fee'] : 0;
+            $ferryOtherFee = !empty($old['use_ferry']) ? (int) $old['ferry_other_fee'] : 0;
+            $totalCost = $baseFee + $distanceFee + $tollFee + $ferryOtherFee;
+        }
+
         $id = Database::insert('mj_requests', [
             'request_code' => $code,
             'claim_token' => $claimToken,
@@ -287,6 +320,13 @@ final class MjController
             'destination_location' => $old['destination_location'],
             'delivery_date' => $old['delivery_date'],
             'delivery_time' => $old['delivery_time'] ?: null,
+            'service_area' => $serviceArea,
+            'distance_km' => $distanceKm,
+            'base_fee' => $baseFee,
+            'distance_fee' => $distanceFee,
+            'toll_fee' => $tollFee,
+            'ferry_other_fee' => $ferryOtherFee,
+            'total_cost' => $totalCost,
             'notes' => $old['notes'] ?: null,
             'status' => 'pending',
             'wa_group_jid' => $groupJid ?: null,
@@ -605,6 +645,19 @@ final class MjController
             . "Tujuan : {$r['destination_location']}\n"
             . "Tanggal Pengantaran : {$tgl}\n"
             . "Jam Pengantaran : {$jam}";
+
+        if (($r['service_area'] ?? 'dalam_kota') === 'luar_kota') {
+            $rp = fn(int $n): string => 'Rp ' . number_format($n, 0, ',', '.');
+            $km = rtrim(rtrim(number_format((float) ($r['distance_km'] ?? 0), 1, ',', '.'), '0'), ',');
+            $msg .= "\n\n*Rincian Biaya (Luar Kota - Berbayar) :*\n"
+                . "Tarif Dasar : " . $rp((int) ($r['base_fee'] ?? self::BASE_FEE_LUAR_KOTA)) . "\n"
+                . "Jarak Tempuh : {$km} km × Rp 7.500 = " . $rp((int) ($r['distance_fee'] ?? 0)) . "\n"
+                . "Biaya Tol : " . ((int) ($r['toll_fee'] ?? 0) > 0 ? $rp((int) $r['toll_fee']) : 'Tidak / Rp 0') . "\n"
+                . "Biaya Kapal / Lainnya : " . ((int) ($r['ferry_other_fee'] ?? 0) > 0 ? $rp((int) $r['ferry_other_fee']) : 'Tidak / Rp 0') . "\n"
+                . "*Estimasi Total Biaya : " . $rp((int) ($r['total_cost'] ?? 0)) . "*";
+        } else {
+            $msg .= "\n\n*Jenis Layanan :* Dalam Kota (*GRATIS / Rp 0*)";
+        }
 
         if (!empty($r['notes'])) {
             $msg .= "\nCatatan : {$r['notes']}";

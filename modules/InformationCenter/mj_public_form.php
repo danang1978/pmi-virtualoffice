@@ -126,6 +126,85 @@ $logoPath = $appSettings['official_logo_path'] ?? '';
               <label class="form-label small fw-semibold">Jam Pengantaran <span class="text-muted fw-normal">(opsional)</span></label>
               <input type="time" name="delivery_time" class="form-control" value="<?= e($old['delivery_time'] ?? '') ?>">
             </div>
+          </div>
+
+          <div class="section-badge"><i class="fa-solid fa-calculator me-1"></i>3. Wilayah Layanan &amp; Estimasi Biaya</div>
+          <?php $curArea = ($old['service_area'] ?? 'dalam_kota') === 'luar_kota' ? 'luar_kota' : 'dalam_kota'; ?>
+          <div class="row g-3 mb-4">
+            <div class="col-12">
+              <div class="row g-2">
+                <div class="col-6">
+                  <label class="border rounded p-3 d-block h-100 bg-light" style="cursor:pointer;">
+                    <input class="form-check-input me-2" type="radio" name="service_area" value="dalam_kota" id="areaDalamKota" <?= $curArea === 'dalam_kota' ? 'checked' : '' ?>>
+                    <strong class="text-success">Dalam Kota</strong>
+                    <div class="small text-muted mt-1">Layanan bersifat <strong>GRATIS (Rp 0)</strong></div>
+                  </label>
+                </div>
+                <div class="col-6">
+                  <label class="border rounded p-3 d-block h-100 bg-light" style="cursor:pointer;">
+                    <input class="form-check-input me-2" type="radio" name="service_area" value="luar_kota" id="areaLuarKota" <?= $curArea === 'luar_kota' ? 'checked' : '' ?>>
+                    <strong class="text-danger">Luar Kota</strong>
+                    <div class="small text-muted mt-1">Berbayar: Rp 50.000 + Rp 7.500/km + tol/kapal</div>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-12 <?= $curArea === 'luar_kota' ? 'd-none' : '' ?>" id="boxDalamKota">
+              <div class="alert alert-success py-2 px-3 small mb-0">
+                <i class="fa-solid fa-circle-check me-1"></i><strong>Layanan Dalam Kota: GRATIS (Rp 0)</strong> — tidak dikenakan biaya pengantaran.
+              </div>
+            </div>
+
+            <div class="col-12 <?= $curArea === 'luar_kota' ? '' : 'd-none' ?>" id="boxLuarKota">
+              <div class="border rounded p-3 bg-light">
+                <div class="row g-2 mb-2">
+                  <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1">Tarif Dasar Luar Kota</label>
+                    <input type="text" class="form-control form-control-sm" value="Rp 50.000" readonly>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1">Estimasi Jarak Tempuh (km) *</label>
+                    <div class="input-group input-group-sm">
+                      <input type="number" step="0.5" min="0" name="distance_km" id="mjDistanceKm" class="form-control" value="<?= e((string) ($old['distance_km'] ?? '0')) ?>" placeholder="cth: 60">
+                      <span class="input-group-text">km × Rp 7.500</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="row g-2 mb-2">
+                  <div class="col-md-6">
+                    <label class="form-check small fw-semibold mb-1">
+                      <input class="form-check-input" type="checkbox" name="use_toll" value="1" id="mjUseToll" <?= !empty($old['use_toll']) ? 'checked' : '' ?>>
+                      Melewati Jalan Tol?
+                    </label>
+                    <div class="input-group input-group-sm <?= !empty($old['use_toll']) ? '' : 'd-none' ?>" id="mjTollWrap">
+                      <span class="input-group-text">Rp</span>
+                      <input type="number" min="0" step="1000" name="toll_fee" id="mjTollFee" class="form-control" value="<?= e((string) ($old['toll_fee'] ?? '0')) ?>" placeholder="Estimasi biaya tol">
+                    </div>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-check small fw-semibold mb-1">
+                      <input class="form-check-input" type="checkbox" name="use_ferry" value="1" id="mjUseFerry" <?= !empty($old['use_ferry']) ? 'checked' : '' ?>>
+                      Naik Kapal Penyeberangan / Biaya Lainnya?
+                    </label>
+                    <div class="input-group input-group-sm <?= !empty($old['use_ferry']) ? '' : 'd-none' ?>" id="mjFerryWrap">
+                      <span class="input-group-text">Rp</span>
+                      <input type="number" min="0" step="1000" name="ferry_other_fee" id="mjFerryFee" class="form-control" value="<?= e((string) ($old['ferry_other_fee'] ?? '0')) ?>" placeholder="Biaya kapal / lainnya">
+                    </div>
+                  </div>
+                </div>
+
+                <div class="border-top pt-2 mt-2 d-flex justify-content-between align-items-center">
+                  <span class="small fw-semibold">Estimasi Total Biaya:</span>
+                  <span class="fs-5 fw-bold text-danger" id="mjTotalDisplay">Rp 50.000</span>
+                </div>
+                <div class="text-muted mt-1" style="font-size:0.72rem;">
+                  * Rincian: Tarif Dasar Rp 50.000 + (<span id="mjKmCalc">0 km × Rp 7.500 = Rp 0</span>) + Tol + Kapal/Lainnya. Biaya aktual tol &amp; penyeberangan mengikuti bukti di lapangan.
+                </div>
+              </div>
+            </div>
+
             <div class="col-12">
               <label class="form-label small fw-semibold">Catatan Tambahan <span class="text-muted fw-normal">(opsional)</span></label>
               <input type="text" name="notes" class="form-control" value="<?= e($old['notes'] ?? '') ?>" placeholder="cth: butuh peti jenazah / patokan rumah / info tambahan">
@@ -140,5 +219,51 @@ $logoPath = $appSettings['official_logo_path'] ?? '';
     </div>
   </div>
 </div>
+<script>
+(function () {
+  const fmtRp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  const rDalam = document.getElementById('areaDalamKota');
+  const rLuar = document.getElementById('areaLuarKota');
+  const boxDalam = document.getElementById('boxDalamKota');
+  const boxLuar = document.getElementById('boxLuarKota');
+  const kmEl = document.getElementById('mjDistanceKm');
+  const useToll = document.getElementById('mjUseToll');
+  const tollWrap = document.getElementById('mjTollWrap');
+  const tollEl = document.getElementById('mjTollFee');
+  const useFerry = document.getElementById('mjUseFerry');
+  const ferryWrap = document.getElementById('mjFerryWrap');
+  const ferryEl = document.getElementById('mjFerryFee');
+  const totalDisp = document.getElementById('mjTotalDisplay');
+  const kmCalc = document.getElementById('mjKmCalc');
+
+  if (!rDalam || !rLuar) return;
+
+  function recalc() {
+    const isLuar = rLuar.checked;
+    boxDalam.classList.toggle('d-none', isLuar);
+    boxLuar.classList.toggle('d-none', !isLuar);
+    tollWrap.classList.toggle('d-none', !useToll.checked);
+    ferryWrap.classList.toggle('d-none', !useFerry.checked);
+    if (!isLuar) return;
+
+    const km = Math.max(0, parseFloat(kmEl.value || '0') || 0);
+    const distFee = Math.round(km * 7500);
+    const toll = useToll.checked ? Math.max(0, parseInt(tollEl.value || '0', 10) || 0) : 0;
+    const ferry = useFerry.checked ? Math.max(0, parseInt(ferryEl.value || '0', 10) || 0) : 0;
+    const total = 50000 + distFee + toll + ferry;
+
+    kmCalc.textContent = km + ' km × Rp 7.500 = ' + fmtRp(distFee);
+    totalDisp.textContent = fmtRp(total);
+  }
+
+  [rDalam, rLuar, kmEl, useToll, tollEl, useFerry, ferryEl].forEach(el => {
+    if (el) {
+      el.addEventListener('change', recalc);
+      el.addEventListener('input', recalc);
+    }
+  });
+  recalc();
+})();
+</script>
 </body>
 </html>

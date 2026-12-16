@@ -484,8 +484,11 @@ final class WhatsAppBotController
             $mjReply = "🚑 *Layanan Mobil Jenazah — {$orgName}* 🚑\n\n"
                 . "Untuk mengajukan permintaan Mobil Jenazah, silakan mengisi formulir online berikut:\n"
                 . "👉 {$formUrl}\n\n"
+                . "*Ketentuan Tarif Layanan MJ:*\n"
+                . "• *Dalam Kota:* GRATIS (Rp 0)\n"
+                . "• *Luar Kota:* Tarif dasar Rp 50.000 + Rp 7.500/km + biaya tol & penyeberangan kapal (jika ada)\n\n"
                 . "*Data yang perlu disiapkan:*\n"
-                . "• Data Pemohon (Nama, Alamat, Telepon, Hubungan)\n"
+                . "• Data Pemohon + Foto KTP Pemohon\n"
                 . "• Data Jenazah (Nama, Alamat, Lokasi Penjemputan, Tujuan, Tanggal & Jam Pengantaran)\n\n"
                 . "_Setelah formulir dikirim, data akan otomatis diteruskan ke Grup Layanan Mobil Jenazah PMI Jawa Tengah untuk segera ditindaklanjuti._ 🙏";
             $this->logMessage(

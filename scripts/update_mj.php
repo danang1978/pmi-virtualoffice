@@ -19,6 +19,13 @@ if ($sql !== false) {
 $extraCols = [
     'claim_token' => 'VARCHAR(64) NULL UNIQUE AFTER request_code',
     'applicant_ktp_path' => 'VARCHAR(255) NULL AFTER applicant_relation',
+    'service_area' => "ENUM('dalam_kota','luar_kota') NOT NULL DEFAULT 'dalam_kota' AFTER delivery_time",
+    'distance_km' => 'DECIMAL(8,1) NOT NULL DEFAULT 0.0 AFTER service_area',
+    'base_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER distance_km',
+    'distance_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER base_fee',
+    'toll_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER distance_fee',
+    'ferry_other_fee' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER toll_fee',
+    'total_cost' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER ferry_other_fee',
     'piket_notified_count' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER wa_send_error',
     'assigned_officer_name' => 'VARCHAR(150) NULL AFTER piket_notified_count',
     'assigned_officer_phone' => 'VARCHAR(40) NULL AFTER assigned_officer_name',
