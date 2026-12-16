@@ -63,6 +63,12 @@
                 </div>
               </div>
               <div class="small text-muted"><?= e(format_date_id($a['start_datetime'], true)) ?> &bull; <?= e($a['location'] ?: '-') ?><?= !empty($a['pic_name']) ? ' &bull; PIC: ' . e($a['pic_name']) : '' ?></div>
+              <?php if (!empty($a['pengurus_hadir'])): ?>
+                <div class="small mt-1"><span class="badge bg-danger-subtle text-danger me-1">Pengurus</span><?= e($a['pengurus_hadir']) ?></div>
+              <?php endif; ?>
+              <?php if (!empty($a['staf_mendampingi'])): ?>
+                <div class="small mt-1"><span class="badge bg-primary-subtle text-primary me-1">Pegawai / Staf</span><?= e($a['staf_mendampingi']) ?></div>
+              <?php endif; ?>
             </div>
           <?php endforeach; ?>
         </div>

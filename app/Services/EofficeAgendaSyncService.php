@@ -18,12 +18,14 @@ final class EofficeAgendaSyncService
     public static function ensureColumns(): void
     {
         try {
-            Database::fetchColumn('SELECT external_source, external_id FROM agendas LIMIT 1');
+            Database::fetchColumn('SELECT external_source, external_id, pengurus_hadir, staf_mendampingi FROM agendas LIMIT 1');
         } catch (\Throwable) {
             $pdo = Database::connect();
             $cols = [
                 'external_source' => 'VARCHAR(40) NULL AFTER status',
                 'external_id' => 'VARCHAR(64) NULL AFTER external_source',
+                'pengurus_hadir' => 'TEXT NULL AFTER location',
+                'staf_mendampingi' => 'TEXT NULL AFTER pengurus_hadir',
             ];
             foreach ($cols as $col => $def) {
                 $exists = Database::fetch(
@@ -125,10 +127,13 @@ final class EofficeAgendaSyncService
 
             $location = trim((string) ($r['location'] ?? $r['lokasi'] ?? $r['tempat'] ?? $r['place'] ?? ''));
             $bidang = trim((string) ($r['bidang'] ?? $r['category'] ?? $r['type'] ?? 'E-Office'));
+            $pengurusHadir = trim((string) ($r['pengurus_hadir'] ?? ''));
+            $stafMendampingi = trim((string) ($r['staf_mendampingi'] ?? ''));
+            $dasarAcara = trim((string) ($r['dasar_acara'] ?? ''));
+
             $descParts = array_filter([
                 trim((string) ($r['description'] ?? $r['deskripsi'] ?? $r['keterangan'] ?? $r['notes'] ?? '')),
-                !empty($r['participants'] ?? $r['peserta'] ?? '') ? 'Peserta: ' . trim((string) ($r['participants'] ?? $r['peserta'])) : '',
-                !empty($r['disposisi'] ?? '') ? 'Disposisi: ' . trim((string) $r['disposisi']) : '',
+                $dasarAcara !== '' ? 'Dasar Acara: ' . $dasarAcara : '',
             ]);
             $description = implode("\n", $descParts);
 
@@ -147,6 +152,8 @@ final class EofficeAgendaSyncService
                 'start_datetime' => $startDt,
                 'end_datetime' => $endDt,
                 'location' => mb_substr($location, 0, 250) ?: null,
+                'pengurus_hadir' => $pengurusHadir !== '' ? $pengurusHadir : null,
+                'staf_mendampingi' => $stafMendampingi !== '' ? $stafMendampingi : null,
                 'status' => $status,
                 'external_source' => 'eoffice',
                 'external_id' => $extId,
