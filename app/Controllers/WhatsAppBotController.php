@@ -12,6 +12,7 @@ use App\Core\Response;
 use App\Core\View;
 use App\Services\AIGatewayService;
 use App\Services\NewsSearchService;
+use App\Services\WeatherService;
 
 final class WhatsAppBotController
 {
@@ -474,6 +475,27 @@ final class WhatsAppBotController
         $cleanQuestion = $this->stripInvisibleAndPrefixes($content, $settings);
         if ($cleanQuestion === '') {
             $cleanQuestion = $content;
+        }
+
+        // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)
+        $locLat = isset($data['latitude']) ? (float) $data['latitude'] : (isset($data['location']['latitude']) ? (float) $data['location']['latitude'] : null);
+        $locLon = isset($data['longitude']) ? (float) $data['longitude'] : (isset($data['location']['longitude']) ? (float) $data['location']['longitude'] : null);
+        if (WeatherService::isWeatherQuery($cleanQuestion) || ($locLat !== null && $locLon !== null && $locLat != 0.0 && $locLon != 0.0)) {
+            $weatherReply = WeatherService::getWeatherReport($cleanQuestion, $locLat, $locLon);
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $weatherReply,
+                false,
+                'Open-Meteo Weather API',
+                'replied',
+                'Informasi cuaca real-time'
+            );
+            return $this->buildCommandResponse($chatType, $weatherReply, 'Open-Meteo Weather API');
         }
 
         // Optional Verified Information Center Context & Live News Search
