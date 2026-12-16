@@ -18,8 +18,9 @@
 
 <ul class="nav nav-tabs mb-3" role="tablist">
   <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabWaConfig" type="button"><i class="fa-solid fa-sliders me-1"></i>Pengaturan Grup &amp; Personal</button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaRules" type="button"><i class="fa-solid fa-filter me-1"></i>Aturan Whitelist / Blacklist (<?= count($rules) ?>)</button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaLogs" type="button"><i class="fa-solid fa-comments me-1"></i>Log Percakapan WA (<?= count($messages) ?>)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaResponses" type="button"><i class="fa-solid fa-table-list me-1"></i>Tabel Jawaban &amp; Data DB (<?= count($responses ?? []) ?>)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaRules" type="button"><i class="fa-solid fa-filter me-1"></i>Whitelist / Blacklist (<?= count($rules) ?>)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaLogs" type="button"><i class="fa-solid fa-comments me-1"></i>Log Percakapan (<?= count($messages) ?>)</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaConnect" type="button"><i class="fa-solid fa-plug me-1"></i>Koneksi n8n &amp; WAGW</button></li>
 </ul>
 
@@ -28,10 +29,20 @@
   <div class="tab-pane fade show active" id="tabWaConfig">
     <form method="POST" action="<?= e(url('/wa-chatbot/settings')) ?>" class="card-enterprise p-4">
       <?= csrf_field() ?>
-      <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom">
-        <div class="form-check form-switch fs-6 mb-0">
-          <input class="form-check-input" type="checkbox" name="is_enabled" id="waEnabled" <?= !empty($settings['is_enabled']) ? 'checked' : '' ?>>
-          <label class="form-check-label fw-bold" for="waEnabled">Aktifkan WhatsApp AI Chatbot (Master Switch)</label>
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-3 border-bottom gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-3">
+          <div class="form-check form-switch fs-6 mb-0">
+            <input class="form-check-input" type="checkbox" name="is_enabled" id="waEnabled" <?= !empty($settings['is_enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label fw-bold" for="waEnabled">Aktifkan Chatbot</label>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <label class="small fw-semibold text-muted mb-0">Mode Jawaban:</label>
+            <select name="reply_engine_mode" class="form-select form-select-sm" style="width:255px;">
+              <option value="table_then_ai" <?= ($settings['reply_engine_mode'] ?? 'table_then_ai') === 'table_then_ai' ? 'selected' : '' ?>>Tabel Database dulu → Fallback AI (Disarankan)</option>
+              <option value="table_only" <?= ($settings['reply_engine_mode'] ?? '') === 'table_only' ? 'selected' : '' ?>>Hanya dari Tabel Database (0 Token AI)</option>
+              <option value="ai_only" <?= ($settings['reply_engine_mode'] ?? '') === 'ai_only' ? 'selected' : '' ?>>Langsung Dijawab AI + RAG</option>
+            </select>
+          </div>
         </div>
         <button type="submit" class="btn btn-pmi"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan</button>
       </div>
@@ -162,7 +173,76 @@
     </form>
   </div>
 
-  <!-- TAB 2: WHITELIST / BLACKLIST / CUSTOM PROMPT RULES -->
+  <!-- TAB 2: DATABASE TABLE RESPONSES (LAYER 1) -->
+  <div class="tab-pane fade" id="tabWaResponses">
+    <div class="row g-3">
+      <div class="col-lg-5">
+        <form method="POST" action="<?= e(url('/wa-chatbot/responses')) ?>" class="card-enterprise p-4">
+          <?= csrf_field() ?>
+          <h6 class="fw-bold mb-2"><i class="fa-solid fa-database text-primary me-2"></i>Tambah Jawaban dari Tabel Database</h6>
+          <p class="small text-muted mb-3">Jika pesan cocok dengan kata kunci di sini, bot langsung menjawab instan dari database (0 token AI, 100% akurat). Jika tidak cocok, otomatis dilanjutkan ke AI.</p>
+          <div class="mb-2"><label class="form-label small fw-semibold">Judul Aturan *</label><input type="text" name="title" class="form-control form-control-sm" placeholder="cth: Nomor Darurat Ambulans / Agenda Terbaru" required></div>
+          <div class="mb-2"><label class="form-label small fw-semibold">Kata Kunci Pemicu (pisahkan koma) *</label><input type="text" name="keywords" class="form-control form-control-sm" placeholder="cth: ambulans, nomor darurat, call center" required></div>
+          <div class="row g-2 mb-2">
+            <div class="col-md-4"><label class="form-label small fw-semibold">Berlaku Di</label>
+              <select name="chat_scope" class="form-select form-select-sm"><option value="both">Grup &amp; Personal</option><option value="group">Hanya Grup</option><option value="private">Hanya Personal</option></select>
+            </div>
+            <div class="col-md-5"><label class="form-label small fw-semibold">Pencocokan</label>
+              <select name="match_type" class="form-select form-select-sm"><option value="contains">Mengandung Kata</option><option value="exact">Sama Persis</option><option value="starts_with">Diawali Kata</option></select>
+            </div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Prioritas</label><input type="number" name="priority" class="form-control form-control-sm" value="10" min="1"></div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold">Sumber Data Jawaban *</label>
+            <select name="source_type" class="form-select form-select-sm">
+              <option value="static_text">Teks Jawaban Statis (FAQ / Nomor / Alamat)</option>
+              <option value="db_agendas">Otomatis dari Tabel Agenda Mendatang (agendas)</option>
+              <option value="db_news">Otomatis dari Tabel Berita Terbit (news)</option>
+              <option value="db_info_verified">Otomatis dari Tabel Info Posko/Logistik Terverifikasi (info_reports)</option>
+              <option value="db_tasks">Otomatis dari Tabel Tugas Aktif (tasks)</option>
+            </select>
+          </div>
+          <div class="mb-3"><label class="form-label small fw-semibold">Isi Teks Jawaban / Judul Pembuka</label><textarea name="response_text" rows="4" class="form-control form-control-sm" placeholder="Wajib diisi untuk Teks Statis; opsional sebagai kalimat pembuka untuk sumber tabel dinamis..."></textarea></div>
+          <button type="submit" class="btn btn-pmi btn-sm w-100">Simpan ke Tabel Jawaban Bot</button>
+        </form>
+      </div>
+      <div class="col-lg-7">
+        <div class="card-enterprise p-3">
+          <h6 class="fw-bold mb-3">Daftar Jawaban Berbasis Tabel (<?= count($responses ?? []) ?>)</h6>
+          <?php if (empty($responses)): ?>
+            <div class="empty-state py-4"><i class="fa-solid fa-table-list"></i><div class="small">Belum ada aturan jawaban tabel. Tambahkan FAQ tetap atau hubungkan langsung ke tabel Agenda/Berita/Info Terverifikasi.</div></div>
+          <?php else: ?>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Judul &amp; Kata Kunci</th><th>Sumber</th><th>Ruang</th><th>Hits</th><th class="text-end">Hapus</th></tr></thead>
+                <tbody>
+                  <?php foreach ($responses as $resp): ?>
+                  <tr>
+                    <td>
+                      <div class="fw-semibold small"><?= e($resp['title']) ?></div>
+                      <div class="text-muted" style="font-size:0.74rem;"><code><?= e($resp['keywords']) ?></code> (<?= e($resp['match_type']) ?>)</div>
+                    </td>
+                    <td><span class="badge bg-primary-subtle text-primary"><?= e($resp['source_type']) ?></span></td>
+                    <td class="small text-uppercase"><?= e($resp['chat_scope']) ?></td>
+                    <td class="small fw-semibold"><?= (int) $resp['hit_count'] ?>x</td>
+                    <td class="text-end">
+                      <form method="POST" action="<?= e(url('/wa-chatbot/responses/' . $resp['id'] . '/delete')) ?>" data-confirm-delete="Hapus aturan jawaban tabel ini?">
+                        <?= csrf_field() ?>
+                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2"><i class="fa-solid fa-trash"></i></button>
+                      </form>
+                    </td>
+                  </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: WHITELIST / BLACKLIST / CUSTOM PROMPT RULES -->
   <div class="tab-pane fade" id="tabWaRules">
     <div class="row g-3">
       <div class="col-lg-5">

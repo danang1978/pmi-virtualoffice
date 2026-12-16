@@ -55,11 +55,20 @@ if ($schemaSql === false) {
     exit(1);
 }
 $pdo->exec($schemaSql);
-$waSql = file_get_contents(BASE_PATH . '/database/migrations/002_wa_chatbot.sql');
-if ($waSql !== false) {
-    $pdo->exec($waSql);
+foreach (['002_wa_chatbot.sql', '003_wa_bot_responses.sql'] as $extraMig) {
+    $extraSql = file_get_contents(BASE_PATH . '/database/migrations/' . $extraMig);
+    if ($extraSql !== false) {
+        $pdo->exec($extraSql);
+    }
 }
-echo "[OK] Schema migrations 001 & 002 applied (55 tables).\n";
+$colExists = Database::fetch(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wa_bot_settings' AND COLUMN_NAME = 'reply_engine_mode'"
+);
+if (!$colExists) {
+    $pdo->exec("ALTER TABLE wa_bot_settings ADD COLUMN reply_engine_mode ENUM('table_then_ai','table_only','ai_only') NOT NULL DEFAULT 'table_then_ai' AFTER is_enabled");
+}
+echo "[OK] Schema migrations 001, 002 & 003 applied (56 tables).\n";
 
 // Run Initial Seed
 $seedSql = file_get_contents(BASE_PATH . '/database/seeds/001_initial_seed.sql');

@@ -22,6 +22,7 @@ final class WhatsAppBotController
         unset($settings['wagw_token_encrypted'], $settings['wagw_hmac_secret_encrypted']);
 
         $rules = Database::fetchAll('SELECT * FROM wa_bot_rules ORDER BY chat_type ASC, id DESC');
+        $responses = Database::fetchAll('SELECT * FROM wa_bot_responses ORDER BY priority ASC, id DESC');
         $messages = Database::fetchAll('SELECT * FROM wa_messages ORDER BY id DESC LIMIT 60');
         $agents = Database::fetchAll('SELECT id, name, role_title FROM ai_agents WHERE is_active = 1 ORDER BY id ASC');
 
@@ -45,6 +46,7 @@ final class WhatsAppBotController
             'hasToken' => $hasToken,
             'hasHmac' => $hasHmac,
             'rules' => $rules,
+            'responses' => $responses,
             'messages' => $messages,
             'agents' => $agents,
             'stats' => $stats,
@@ -58,6 +60,7 @@ final class WhatsAppBotController
         $b = $request->body;
         $data = [
             'is_enabled' => isset($b['is_enabled']) ? 1 : 0,
+            'reply_engine_mode' => in_array($b['reply_engine_mode'] ?? 'table_then_ai', ['table_then_ai', 'table_only', 'ai_only'], true) ? $b['reply_engine_mode'] : 'table_then_ai',
             'wagw_base_url' => rtrim(trim((string) ($b['wagw_base_url'] ?? 'https://wagw.pmi-jateng.or.id')), '/'),
             'wagw_device_key' => trim((string) ($b['wagw_device_key'] ?? '')),
             'bot_mention_id' => trim((string) ($b['bot_mention_id'] ?? '')),
@@ -142,6 +145,48 @@ final class WhatsAppBotController
         Database::execute('DELETE FROM wa_bot_rules WHERE id = ?', [$id]);
         AuditLogger::log('wa_bot_rule_deleted', 'wa_chatbot', 'wa_bot_rule', (string) $id, "Menghapus aturan WA #{$id}");
         flash('success', 'Aturan grup/kontak dihapus.');
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function storeResponse(Request $request): void
+    {
+        $title = trim((string) $request->input('title', ''));
+        $keywords = trim((string) $request->input('keywords', ''));
+        $sourceType = (string) $request->input('source_type', 'static_text');
+        $responseText = trim((string) $request->input('response_text', ''));
+
+        if ($title === '' || $keywords === '') {
+            flash('error', 'Judul dan kata kunci pemicu wajib diisi.');
+            Response::redirect('/wa-chatbot');
+        }
+        if ($sourceType === 'static_text' && $responseText === '') {
+            flash('error', 'Teks jawaban wajib diisi untuk sumber jawaban Teks Statis.');
+            Response::redirect('/wa-chatbot');
+        }
+
+        $id = Database::insert('wa_bot_responses', [
+            'title' => $title,
+            'chat_scope' => in_array($request->input('chat_scope'), ['both', 'group', 'private'], true) ? $request->input('chat_scope') : 'both',
+            'match_type' => in_array($request->input('match_type'), ['contains', 'exact', 'starts_with'], true) ? $request->input('match_type') : 'contains',
+            'keywords' => $keywords,
+            'source_type' => in_array($sourceType, ['static_text', 'db_agendas', 'db_news', 'db_info_verified', 'db_tasks'], true) ? $sourceType : 'static_text',
+            'response_text' => $responseText ?: null,
+            'priority' => max(1, (int) $request->input('priority', 10)),
+            'is_active' => 1,
+            'created_by' => Auth::id(),
+        ]);
+
+        AuditLogger::log('wa_bot_response_created', 'wa_chatbot', 'wa_bot_response', (string) $id, "Menambahkan jawaban tabel WA: {$title}");
+        flash('success', "Aturan jawaban tabel \"{$title}\" berhasil disimpan.");
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function deleteResponse(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        Database::execute('DELETE FROM wa_bot_responses WHERE id = ?', [$id]);
+        AuditLogger::log('wa_bot_response_deleted', 'wa_chatbot', 'wa_bot_response', (string) $id, "Menghapus jawaban tabel WA #{$id}");
+        flash('success', 'Aturan jawaban tabel dihapus.');
         Response::redirect('/wa-chatbot');
     }
 
@@ -288,7 +333,51 @@ final class WhatsAppBotController
             }
         }
 
-        // 3. Build System Prompt (Custom Rule > Group/Private Prompt > Selected AI Agent)
+        // 3. LAYER 1 — Check Database Table Responses (wa_bot_responses) before AI
+        $engineMode = (string) ($settings['reply_engine_mode'] ?? 'table_then_ai');
+        if ($engineMode !== 'ai_only') {
+            $tableHit = $this->matchTableResponse($content, $chatType);
+            if ($tableHit !== null) {
+                $this->logMessage(
+                    $extMsgId,
+                    $chatType,
+                    $senderPhone,
+                    $senderName,
+                    $chatJid,
+                    $content,
+                    $tableHit['reply_text'],
+                    false,
+                    'Tabel DB: ' . $tableHit['source_label'],
+                    'replied',
+                    'Cocok aturan tabel: ' . $tableHit['title']
+                );
+                return [
+                    'success' => true,
+                    'should_reply' => true,
+                    'chat_type' => $chatType,
+                    'reply_source' => 'database_table',
+                    'reply_text' => $tableHit['reply_text'],
+                    'model_used' => 'Tabel DB: ' . $tableHit['source_label'],
+                    'choices' => [
+                        ['message' => ['role' => 'assistant', 'content' => $tableHit['reply_text']]],
+                    ],
+                ];
+            }
+
+            if ($engineMode === 'table_only') {
+                $fallbackMsg = 'Maaf, informasi tersebut belum tersedia di tabel layanan otomatis kami. Silakan ketik kata kunci lain atau hubungi petugas.';
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $fallbackMsg, false, 'Tabel DB (No Match)', 'ignored', 'Mode Hanya Tabel — tidak ada kata kunci yang cocok');
+                return [
+                    'success' => true,
+                    'should_reply' => false,
+                    'reply_source' => 'none',
+                    'reason' => 'Mode Hanya Tabel — tidak cocok dengan aturan tabel',
+                    'choices' => [],
+                ];
+            }
+        }
+
+        // 4. LAYER 2 — AI Gateway + RAG Fallback (Custom Rule > Group/Private Prompt > Selected AI Agent)
         $agent = null;
         if (!empty($settings['ai_agent_id'])) {
             $agent = Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']]);
@@ -366,6 +455,103 @@ final class WhatsAppBotController
                 ],
             ],
         ];
+    }
+
+    private function matchTableResponse(string $content, string $chatType): ?array
+    {
+        $rows = Database::fetchAll(
+            "SELECT * FROM wa_bot_responses WHERE is_active = 1 AND (chat_scope = 'both' OR chat_scope = ?) ORDER BY priority ASC, id ASC",
+            [$chatType]
+        );
+        if (empty($rows)) {
+            return null;
+        }
+
+        // Strip common group prefix keywords (e.g. "PMI ") for cleaner matching
+        $normalized = strtolower(trim($content));
+        $normalizedNoPrefix = trim((string) preg_replace('/^(pmi|halo pmi|tanya pmi)\b[\s,:;-]*/i', '', $normalized));
+
+        foreach ($rows as $r) {
+            $keywords = array_values(array_filter(array_map('trim', explode(',', strtolower((string) $r['keywords'])))));
+            $matched = false;
+            foreach ($keywords as $kw) {
+                if ($kw === '') {
+                    continue;
+                }
+                foreach ([$normalized, $normalizedNoPrefix] as $text) {
+                    if ($text === '') {
+                        continue;
+                    }
+                    $hit = match ($r['match_type']) {
+                        'exact' => $text === $kw,
+                        'starts_with' => str_starts_with($text, $kw),
+                        default => str_contains($text, $kw),
+                    };
+                    if ($hit) {
+                        $matched = true;
+                        break 2;
+                    }
+                }
+            }
+
+            if ($matched) {
+                Database::execute('UPDATE wa_bot_responses SET hit_count = hit_count + 1 WHERE id = ?', [(int) $r['id']]);
+                $reply = $this->renderTableSource($r);
+                $labels = [
+                    'static_text' => 'Teks Tabel',
+                    'db_agendas' => 'Tabel Agenda',
+                    'db_news' => 'Tabel Berita',
+                    'db_info_verified' => 'Tabel Info Terverifikasi',
+                    'db_tasks' => 'Tabel Tugas',
+                ];
+                return [
+                    'title' => $r['title'],
+                    'source_label' => $labels[$r['source_type']] ?? $r['source_type'],
+                    'reply_text' => $reply,
+                ];
+            }
+        }
+        return null;
+    }
+
+    private function renderTableSource(array $rule): string
+    {
+        $header = !empty($rule['response_text']) ? trim((string) $rule['response_text']) . "\n\n" : '';
+        return match ($rule['source_type']) {
+            'db_agendas' => (function () use ($header): string {
+                $items = Database::fetchAll("SELECT title, start_datetime, location FROM agendas WHERE start_datetime >= NOW() AND status != 'cancelled' ORDER BY start_datetime ASC LIMIT 5");
+                if (empty($items)) {
+                    return $header . 'Saat ini belum ada agenda kegiatan mendatang yang terjadwal.';
+                }
+                $lines = array_map(fn($a, $i) => ($i + 1) . ". *{$a['title']}*\n   📅 " . format_date_id($a['start_datetime'], true) . ($a['location'] ? " | 📍 {$a['location']}" : ''), $items, array_keys($items));
+                return ($header ?: "*Agenda Kegiatan Mendatang:*\n\n") . implode("\n", $lines);
+            })(),
+            'db_news' => (function () use ($header): string {
+                $items = Database::fetchAll("SELECT title, event_date, event_location FROM news WHERE deleted_at IS NULL AND status = 'published' ORDER BY published_at DESC, id DESC LIMIT 5");
+                if (empty($items)) {
+                    return $header . 'Belum ada berita terbit terbaru saat ini.';
+                }
+                $lines = array_map(fn($n, $i) => ($i + 1) . ". *{$n['title']}* (" . format_date_id($n['event_date']) . ")", $items, array_keys($items));
+                return ($header ?: "*Berita Terbaru:*\n\n") . implode("\n", $lines);
+            })(),
+            'db_info_verified' => (function () use ($header): string {
+                $items = Database::fetchAll("SELECT report_type, title, location, summary, incident_date FROM info_reports WHERE deleted_at IS NULL AND verification_status IN ('verified','published_ready') ORDER BY incident_date DESC LIMIT 5");
+                if (empty($items)) {
+                    return $header . 'Belum ada informasi operasional terverifikasi terbaru.';
+                }
+                $lines = array_map(fn($r, $i) => ($i + 1) . ". [" . strtoupper((string) $r['report_type']) . "] *{$r['title']}*\n   " . mb_substr((string) $r['summary'], 0, 140), $items, array_keys($items));
+                return ($header ?: "*Informasi Operasional Terverifikasi:*\n\n") . implode("\n", $lines);
+            })(),
+            'db_tasks' => (function () use ($header): string {
+                $items = Database::fetchAll("SELECT title, status, progress, due_date FROM tasks WHERE deleted_at IS NULL AND status IN ('todo','in_progress','review') ORDER BY due_date ASC LIMIT 5");
+                if (empty($items)) {
+                    return $header . 'Saat ini tidak ada tugas aktif yang tertunda.';
+                }
+                $lines = array_map(fn($t, $i) => ($i + 1) . ". {$t['title']} ({$t['status']} - {$t['progress']}%)", $items, array_keys($items));
+                return ($header ?: "*Ringkasan Tugas Aktif:*\n\n") . implode("\n", $lines);
+            })(),
+            default => (string) ($rule['response_text'] ?? ''),
+        };
     }
 
     private function matchesGroupTrigger(array $settings, string $content, array $data): bool

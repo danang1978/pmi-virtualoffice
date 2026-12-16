@@ -94,6 +94,8 @@ $router->get('/wa-chatbot', [WhatsAppBotController::class, 'index'], ['auth', 'c
 $router->post('/wa-chatbot/settings', [WhatsAppBotController::class, 'saveSettings'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/rules', [WhatsAppBotController::class, 'storeRule'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/rules/{id}/delete', [WhatsAppBotController::class, 'deleteRule'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/responses', [WhatsAppBotController::class, 'storeResponse'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/responses/{id}/delete', [WhatsAppBotController::class, 'deleteResponse'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/send', [WhatsAppBotController::class, 'sendManualMessage'], ['auth', 'csrf', 'can:ai.configure']);
 
 // Task Management
