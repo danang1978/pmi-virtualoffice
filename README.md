@@ -56,8 +56,8 @@ Aplikasi web Virtual Office berbasis Artificial Intelligence menggunakan **PHP N
      sudo apt update && sudo apt install -y poppler-utils tesseract-ocr tesseract-ocr-ind
      ```
 2. **Konfigurasi Website di aaPanel**:
-   - Arahkan **Running Directory / Document Root** ke `/www/wwwroot/pmi-humas-ai-office/public`.
-   - Aktifkan **SSL HTTPS** (Let's Encrypt) dan set `SESSION_SECURE=true`, `APP_ENV=production`, `APP_DEBUG=false` di `.env`.
+   - Arahkan **Running Directory / Document Root** ke `/www/wwwroot/virtualoffice.pmi-jateng.or.id/public`.
+   - Aktifkan **SSL HTTPS** (Let's Encrypt) dan set `SESSION_SECURE=true`, `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://virtualoffice.pmi-jateng.or.id` di `.env`.
    - **Nginx URL Rewrite**:
      ```nginx
      location / {
@@ -74,9 +74,9 @@ Aplikasi web Virtual Office berbasis Artificial Intelligence menggunakan **PHP N
    ```
 4. **Cron Jobs (aaPanel → Cron)**:
    - Pengingat deadline tugas (setiap jam):
-     `php /www/wwwroot/pmi-humas-ai-office/cron/deadline_reminder.php`
+     `php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/deadline_reminder.php`
    - Penarikan RSS Media Monitoring (setiap 2 jam):
-     `php /www/wwwroot/pmi-humas-ai-office/cron/media_monitor_fetch.php`
+     `php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/media_monitor_fetch.php`
 5. **Konfigurasi AI & Integrasi**:
    - Masuk sebagai Administrator → **Sistem → AI Configuration** untuk mengisi API Key Gemini / OpenAI / OpenAI-Compatible / Local Ollama (tersimpan terenkripsi AES-256, tidak pernah dikirim ke browser).
    - Masuk ke **Sistem → Settings & Backup** untuk mengunggah **Logo Resmi PMI Provinsi Jawa Tengah** dan mengisi Bot Token Telegram.

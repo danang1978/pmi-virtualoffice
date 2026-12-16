@@ -43,6 +43,7 @@ if [ ! -f "${APP_DIR}/.env" ]; then
   APP_KEY="$(openssl rand -hex 32)"
   AI_KEY="$(openssl rand -hex 16)"
   WEBHOOK_SECRET="$(openssl rand -hex 20)"
+  sed -i "s|^APP_URL=.*|APP_URL=https://virtualoffice.pmi-jateng.or.id|" "${APP_DIR}/.env"
   sed -i "s|^APP_ENV=.*|APP_ENV=production|" "${APP_DIR}/.env"
   sed -i "s|^APP_DEBUG=.*|APP_DEBUG=false|" "${APP_DIR}/.env"
   sed -i "s|^SESSION_SECURE=.*|SESSION_SECURE=true|" "${APP_DIR}/.env"

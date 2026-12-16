@@ -11,7 +11,7 @@
 
 ### Akses Aplikasi
 - **Lokal (MAMP)**: `http://localhost:8888/virtualoffice/public/` (atau `http://localhost:8888/virtualoffice/`)
-- **Produksi (Server PMI)**: `https://humas-office.pmijateng.or.id` *(sesuai domain yang dikonfigurasi di aaPanel)*
+- **Produksi (Server PMI)**: `https://virtualoffice.pmi-jateng.or.id`
 
 ### Akun Administrator Awal
 - **Email / Username**: `admin@pmijateng.or.id` atau `admin`
@@ -91,6 +91,6 @@
 ## 5. Deployment Produksi (Ubuntu 24.04 + aaPanel)
 1. Arahkan **Document Root** ke `/public`, aktifkan **SSL HTTPS**, dan atur `.env` (`APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE=true`).
 2. Pasang Cron Jobs:
-   - `php /www/wwwroot/pmi-humas-ai-office/cron/deadline_reminder.php` (tiap jam)
-   - `php /www/wwwroot/pmi-humas-ai-office/cron/media_monitor_fetch.php` (tiap 2 jam)
+   - `php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/deadline_reminder.php` (tiap jam)
+   - `php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/media_monitor_fetch.php` (tiap 2 jam)
 3. *(Opsional)* Pasang `poppler-utils` dan `tesseract-ocr-ind` untuk ekstraksi PDF & OCR optimal.
