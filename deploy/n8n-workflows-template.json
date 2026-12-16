@@ -1,5 +1,5 @@
 {
-  "name": "PMI HUMAS AI OFFICE - Notifikasi Event ke Telegram",
+  "name": "PMI HUMAS AI OFFICE - Event Router & Notifikasi Telegram",
   "nodes": [
     {
       "parameters": {
@@ -9,30 +9,51 @@
         "options": {}
       },
       "id": "webhook-pmi-events",
-      "name": "PMI Office Webhook",
+      "name": "Webhook dari PMI Virtual Office",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [240, 300]
     },
     {
       "parameters": {
+        "jsCode": "const payload = $input.first().json.body || $input.first().json;\nconst event = payload.event || 'unknown';\nconst data = payload.data || {};\nconst labels = {\n  'letter.incoming': '📩 Surat Masuk Baru',\n  'task.created': '✅ Tugas Baru Ditugaskan',\n  'task.deadline_soon': '⏰ Pengingat Deadline Tugas (<24 Jam)',\n  'news.approved': '📰 Berita Disetujui Kepala Bagian',\n  'media.uploaded': '📸 Dokumentasi Media Diunggah',\n  'media_monitoring.new_items': '📡 Berita Media Monitoring Baru'\n};\nconst title = labels[event] || ('🔔 Event: ' + event);\nconst lines = Object.entries(data).map(([k, v]) => `• ${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\\n');\nreturn [{ json: { event, title, message: `${title}\\n\\n${lines}\\n\\n🔗 https://virtualoffice.pmi-jateng.or.id` } }];"
+      },
+      "id": "format-pmi-msg",
+      "name": "Format Pesan Humas PMI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
         "chatId": "={{ $env.TELEGRAM_DEFAULT_CHAT_ID }}",
-        "text": "=[PMI HUMAS AI OFFICE]\nEvent: {{ $json.body.event }}\nWaktu: {{ $json.body.timestamp }}\nDetail: {{ JSON.stringify($json.body.data) }}",
+        "text": "={{ $json.message }}",
         "additionalFields": {}
       },
       "id": "telegram-send",
-      "name": "Kirim ke Telegram Humas",
+      "name": "Kirim Notifikasi Telegram",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [520, 300]
+      "position": [760, 300]
     }
   ],
   "connections": {
-    "PMI Office Webhook": {
+    "Webhook dari PMI Virtual Office": {
       "main": [
         [
           {
-            "node": "Kirim ke Telegram Humas",
+            "node": "Format Pesan Humas PMI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Pesan Humas PMI": {
+      "main": [
+        [
+          {
+            "node": "Kirim Notifikasi Telegram",
             "type": "main",
             "index": 0
           }

@@ -93,7 +93,7 @@
             <option value="media_monitoring.new_items">media_monitoring.new_items (Berita Monitoring Baru)</option>
           </select>
         </div>
-        <div class="mb-2"><label class="form-label small fw-semibold">n8n Webhook URL *</label><input type="url" name="webhook_url" class="form-control" placeholder="https://n8n.pmijateng.or.id/webhook/..." required></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">n8n Webhook URL *</label><input type="url" name="webhook_url" class="form-control" placeholder="https://agent.pmi-jateng.or.id/webhook/pmi-humas-events" required></div>
         <div class="mb-2"><label class="form-label small fw-semibold">Bearer API Token (Opsional, Terenkripsi)</label><input type="password" name="api_token" class="form-control"></div>
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan Workflow</button></div>
