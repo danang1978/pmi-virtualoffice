@@ -74,18 +74,23 @@ final class UddSyncService
                 continue;
             }
             [$uddName, $address, $mapsUrl] = self::splitUddAndLinkCell($tds[1]);
-            if ($uddName === '') {
+            $uddName = self::cleanUddName($uddName);
+            $key = self::normalizeKey($uddName);
+            // Skip blank placeholder rows like "UDD" with empty address/phone
+            if ($uddName === '' || $key === 'udd' || strlen($key) <= 4) {
                 continue;
             }
-            $key = self::normalizeKey($uddName);
+            if ($mapsUrl !== null && preg_match('/\?q=,?$/', $mapsUrl)) {
+                $mapsUrl = null;
+            }
             $unitsMap[$key] = [
                 'name' => $uddName,
                 'normalized_key' => $key,
                 'kab_kota' => self::extractKabKota($uddName),
-                'address' => $address,
+                'address' => $address ?: null,
                 'maps_url' => $mapsUrl,
-                'phone' => self::cleanText($tds[2]),
-                'email' => self::cleanText($tds[3]),
+                'phone' => self::cleanText($tds[2]) ?: null,
+                'email' => self::cleanText($tds[3]) ?: null,
                 'stock_a' => 0,
                 'stock_b' => 0,
                 'stock_ab' => 0,
@@ -101,11 +106,11 @@ final class UddSyncService
             if (count($tds) < 7) {
                 continue;
             }
-            $uddName = self::cleanText($tds[1]);
-            if ($uddName === '') {
+            $uddName = self::cleanUddName(self::cleanText($tds[1]));
+            $key = self::normalizeKey($uddName);
+            if ($uddName === '' || $key === 'udd' || strlen($key) <= 4) {
                 continue;
             }
-            $key = self::normalizeKey($uddName);
             if (!isset($unitsMap[$key])) {
                 $unitsMap[$key] = [
                     'name' => $uddName,
@@ -125,8 +130,9 @@ final class UddSyncService
             $stocksSynced++;
         }
 
-        // Upsert udd_units
+        // Upsert udd_units & clean up any stale/duplicate placeholder rows
         $unitsSynced = 0;
+        $validKeys = array_keys($unitsMap);
         foreach ($unitsMap as $u) {
             $existing = Database::fetch('SELECT id FROM udd_units WHERE normalized_key = ? LIMIT 1', [$u['normalized_key']]);
             $payload = [
@@ -150,6 +156,10 @@ final class UddSyncService
                 Database::insert('udd_units', $payload);
             }
             $unitsSynced++;
+        }
+        if (!empty($validKeys)) {
+            $placeholders = implode(',', array_fill(0, count($validKeys), '?'));
+            Database::execute("DELETE FROM udd_units WHERE normalized_key NOT IN ({$placeholders})", $validKeys);
         }
 
         // 3. Parse Jadwal Mobile Unit (#jadwal)
@@ -306,21 +316,25 @@ final class UddSyncService
             return "🩸 Data stok darah untuk wilayah *{$cityFilter}* tidak ditemukan.\nKetik *PMI stok darah* untuk melihat ringkasan stok se-Jawa Tengah.";
         }
 
+        $lastSyncAt = Database::fetchColumn('SELECT MAX(synced_at) FROM udd_units');
+        $syncLabel = $lastSyncAt ? date('d M Y, H:i', strtotime((string) $lastSyncAt)) . ' WIB' : date('d M Y, H:i') . ' WIB';
+
         if ($cityFilter !== '' || count($rows) <= 6) {
             $lines = [];
             foreach ($rows as $i => $r) {
                 $tot = (int) $r['stock_a'] + (int) $r['stock_b'] + (int) $r['stock_ab'] + (int) $r['stock_o'];
                 $lines[] = ($i + 1) . ". *{$r['name']}*\n"
                     . "   🅰️ A: *{$r['stock_a']}* | 🅱️ B: *{$r['stock_b']}* | 🆎 AB: *{$r['stock_ab']}* | 🅾️ O: *{$r['stock_o']}* (Total: *{$tot}*)\n"
-                    . "   🕒 Update: " . ($r['stock_updated_at'] ?: '-')
+                    . "   🕒 Update Portal UDD: " . ($r['stock_updated_at'] ?: '-')
                     . ($r['phone'] ? "\n   📞 {$r['phone']}" : '');
             }
-            return "🩸 *Stok Darah UDD PMI* (" . count($rows) . " UDD)\n\n"
+            return "🩸 *Stok Darah UDD PMI* (" . count($rows) . " UDD)\n"
+                . "📅 Tanggal: " . date('d M Y') . " | Sync: {$syncLabel}\n\n"
                 . implode("\n\n", $lines)
                 . "\n\n_Sumber: " . self::PORTAL_URL . "_";
         }
 
-        // Summary of all 36 UDD in Jateng
+        // Summary of all 36 UDD in Jateng (35 Kab/Kota + 1 Provinsi)
         $sumA = 0; $sumB = 0; $sumAB = 0; $sumO = 0;
         foreach ($rows as $r) {
             $sumA += (int) $r['stock_a'];
@@ -331,15 +345,17 @@ final class UddSyncService
         $sumAll = $sumA + $sumB + $sumAB + $sumO;
         $topLines = [];
         foreach (array_slice($rows, 0, 12) as $i => $r) {
-            $topLines[] = ($i + 1) . ". *{$r['kab_kota']}*: A:{$r['stock_a']} | B:{$r['stock_b']} | AB:{$r['stock_ab']} | O:{$r['stock_o']}";
+            $upd = $r['stock_updated_at'] ? " _(Upd: {$r['stock_updated_at']})_" : '';
+            $topLines[] = ($i + 1) . ". *{$r['kab_kota']}*: A:{$r['stock_a']} | B:{$r['stock_b']} | AB:{$r['stock_ab']} | O:{$r['stock_o']}{$upd}";
         }
 
-        return "🩸 *Ringkasan Stok Darah UDD PMI Se-Jawa Tengah (" . count($rows) . " UDD)*\n\n"
+        return "🩸 *Ringkasan Stok Darah UDD PMI Se-Jawa Tengah (" . count($rows) . " UDD)*\n"
+            . "📅 Tanggal: " . date('d M Y') . " | Sync: {$syncLabel}\n\n"
             . "*Total Se-Jateng:* *{$sumAll} kantong*\n"
             . "• Gol. A: *{$sumA}* | Gol. B: *{$sumB}* | Gol. AB: *{$sumAB}* | Gol. O: *{$sumO}*\n\n"
             . "*12 UDD dengan Stok Terbanyak:*\n"
             . implode("\n", $topLines)
-            . "\n\n_Untuk cek kota tertentu, ketik: *PMI stok darah Semarang* / *PMI stok darah Banyumas* / *PMI stok darah Kudus*._";
+            . "\n\n_Untuk cek detail kota tertentu, ketik: *PMI stok darah Semarang* / *PMI stok darah Banyumas* / *PMI stok darah Kudus*._";
     }
 
     /**
@@ -387,9 +403,17 @@ final class UddSyncService
         return trim((string) preg_replace('/\s+/u', ' ', $txt));
     }
 
+    private static function cleanUddName(string $name): string
+    {
+        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+        // Fix portal typo: "UDD UDD PMI Kota Magelang" -> "UDD PMI Kota Magelang"
+        $name = preg_replace('/^(UDD\s+){2,}/i', 'UDD ', $name) ?? $name;
+        return trim($name);
+    }
+
     private static function normalizeKey(string $name): string
     {
-        $k = mb_strtolower(trim($name));
+        $k = mb_strtolower(self::cleanUddName($name));
         $k = preg_replace('/[^a-z0-9]+/u', '_', $k) ?? $k;
         return trim($k, '_');
     }
