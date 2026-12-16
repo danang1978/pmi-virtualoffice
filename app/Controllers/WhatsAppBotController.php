@@ -869,19 +869,28 @@ final class WhatsAppBotController
         $header = !empty($rule['response_text']) ? trim((string) $rule['response_text']) . "\n\n" : '';
         return match ($rule['source_type']) {
             'db_employees' => (function () use ($header, $queryText): string {
+                $askDewan = (bool) preg_match('/dewan\s*kehormatan/i', $queryText);
                 $askPengurus = (bool) preg_match('/pengurus/i', $queryText);
                 $askPegawai = (bool) preg_match('/pegawai|karyawan|staf/i', $queryText);
 
+                $formatTypeLabel = fn(string $t): string => match ($t) {
+                    'pengurus' => 'Pengurus',
+                    'dewan_kehormatan' => 'Dewan Kehormatan',
+                    default => 'Staf/Pegawai',
+                };
+
                 // 1. Birthday query (includes Aktif & Nonaktif; excludes Keluar/deleted_at IS NOT NULL)
                 if (preg_match('/ulang tahun|ultah|birthday/i', $queryText)) {
-                    $typeSql = $askPengurus && !$askPegawai ? " AND e.person_type = 'pengurus'" : ($askPegawai && !$askPengurus ? " AND e.person_type = 'pegawai'" : '');
+                    $typeSql = $askDewan ? " AND e.person_type = 'dewan_kehormatan'"
+                        : ($askPengurus && !$askPegawai ? " AND e.person_type = 'pengurus'"
+                        : ($askPegawai && !$askPengurus ? " AND e.person_type = 'pegawai'" : ''));
                     $today = Database::fetchAll(
                         "SELECT e.name, e.person_type, e.position FROM employees e
                          WHERE e.deleted_at IS NULL AND e.birth_date IS NOT NULL {$typeSql}
                            AND MONTH(e.birth_date) = MONTH(CURDATE()) AND DAY(e.birth_date) = DAY(CURDATE()) ORDER BY e.name ASC"
                     );
                     if (!empty($today)) {
-                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ($r['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf/Pegawai') . ")", $today, array_keys($today));
+                        $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . $formatTypeLabel((string) $r['person_type']) . ")", $today, array_keys($today));
                         return ($header ?: "🎂 *Ulang Tahun Hari Ini:*\n\n") . implode("\n", $lines);
                     }
                     $month = Database::fetchAll(
@@ -890,15 +899,22 @@ final class WhatsAppBotController
                          ORDER BY DAY(e.birth_date) ASC LIMIT 15"
                     );
                     if (empty($month)) {
-                        return $header . 'Tidak ada staf/pengurus yang berulang tahun hari ini maupun bulan ini.';
+                        return $header . 'Tidak ada staf/pengurus/dewan kehormatan yang berulang tahun hari ini maupun bulan ini.';
                     }
-                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . ($r['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf/Pegawai') . ") — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
+                    $lines = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* (" . $formatTypeLabel((string) $r['person_type']) . ") — " . date('d M', strtotime((string) $r['birth_date'])), $month, array_keys($month));
                     return "Hari ini tidak ada yang berulang tahun.\n\n🎂 *Ulang Tahun Bulan Ini:*\n" . implode("\n", $lines);
                 }
 
-                $targetType = $askPengurus && !$askPegawai ? 'pengurus' : ($askPegawai && !$askPengurus ? 'pegawai' : 'all');
+                $targetType = $askDewan ? 'dewan_kehormatan'
+                    : ($askPengurus && !$askPegawai ? 'pengurus'
+                    : ($askPegawai && !$askPengurus ? 'pegawai' : 'all'));
                 $typeWhere = $targetType === 'all' ? '' : " AND e.person_type = '{$targetType}'";
-                $labelCap = $targetType === 'pengurus' ? 'Pengurus' : ($targetType === 'pegawai' ? 'Pegawai' : 'Pegawai & Pengurus');
+                $labelCap = match ($targetType) {
+                    'dewan_kehormatan' => 'Dewan Kehormatan',
+                    'pengurus' => 'Pengurus',
+                    'pegawai' => 'Staf / Pegawai',
+                    default => 'Staf, Pengurus & Dewan Kehormatan',
+                };
 
                 $total = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees e WHERE e.deleted_at IS NULL AND e.is_active = 1 {$typeWhere}");
                 if ($total === 0) {
@@ -910,7 +926,8 @@ final class WhatsAppBotController
                     if ($targetType === 'all') {
                         $jmlPeg = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'");
                         $jmlPng = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pengurus'");
-                        return "👥 *Jumlah Data Aktif:* *{$total} orang*\n• Pegawai Aktif: *{$jmlPeg} orang*\n• Pengurus Aktif: *{$jmlPng} orang*";
+                        $jmlDk = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'dewan_kehormatan'");
+                        return "👥 *Jumlah Data Aktif:* *{$total} orang*\n• Staf / Pegawai Aktif: *{$jmlPeg} orang*\n• Pengurus Aktif: *{$jmlPng} orang*\n• Dewan Kehormatan Aktif: *{$jmlDk} orang*";
                     }
                     return "👥 *Jumlah {$labelCap} Aktif:* *{$total} orang*.";
                 }
@@ -922,9 +939,9 @@ final class WhatsAppBotController
                      ORDER BY e.person_type DESC, e.name ASC LIMIT 50"
                 );
                 $lines = array_map(
-                    function ($e, $i) use ($targetType): string {
+                    function ($e, $i) use ($targetType, $formatTypeLabel): string {
                         $ubs = array_filter([$e['unit_name'] ?? '', $e['bagian_name'] ?? '', $e['seksi_name'] ?? '']);
-                        $meta = !empty($ubs) ? ' — ' . implode(' / ', $ubs) : ($targetType === 'all' ? ' (' . ucfirst((string) $e['person_type']) . ')' : '');
+                        $meta = !empty($ubs) ? ' — ' . implode(' / ', $ubs) : ($targetType === 'all' ? ' (' . $formatTypeLabel((string) $e['person_type']) . ')' : '');
                         return ($i + 1) . ". *{$e['name']}*{$meta}";
                     },
                     $emps,

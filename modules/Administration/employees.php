@@ -13,9 +13,10 @@
 
 <!-- Summary KPIs -->
 <div class="row g-3 mb-4">
-  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Staf / Pegawai Aktif</div><div class="kpi-value text-primary"><?= (int) ($counts['pegawai_active'] ?? 0) ?></div></div></div>
-  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Pengurus Aktif</div><div class="kpi-value text-danger"><?= (int) ($counts['pengurus_active'] ?? 0) ?></div></div></div>
-  <div class="col-4"><div class="card-enterprise p-3"><div class="kpi-label">Nonaktif (Tetap Dapat Ultah)</div><div class="kpi-value text-secondary"><?= (int) ($counts['inactive'] ?? 0) ?></div></div></div>
+  <div class="col-6 col-md-3"><div class="card-enterprise p-3"><div class="kpi-label">Staf / Pegawai Aktif</div><div class="kpi-value text-primary"><?= (int) ($counts['pegawai_active'] ?? 0) ?></div></div></div>
+  <div class="col-6 col-md-3"><div class="card-enterprise p-3"><div class="kpi-label">Pengurus Aktif</div><div class="kpi-value text-danger"><?= (int) ($counts['pengurus_active'] ?? 0) ?></div></div></div>
+  <div class="col-6 col-md-3"><div class="card-enterprise p-3"><div class="kpi-label">Dewan Kehormatan Aktif</div><div class="kpi-value text-warning"><?= (int) ($counts['dewan_kehormatan_active'] ?? 0) ?></div></div></div>
+  <div class="col-6 col-md-3"><div class="card-enterprise p-3"><div class="kpi-label">Nonaktif (Tetap Dapat Ultah)</div><div class="kpi-value text-secondary"><?= (int) ($counts['inactive'] ?? 0) ?></div></div></div>
 </div>
 
 <!-- Birthday Highlights & Config -->
@@ -40,7 +41,7 @@
             <li class="list-group-item px-0 py-1 bg-transparent small d-flex justify-content-between">
               <span>
                 <strong><?= e($tb['name']) ?></strong>
-                <span class="badge bg-light text-dark border text-uppercase"><?= $tb['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf' ?></span>
+                <span class="badge bg-light text-dark border text-uppercase"><?= $tb['person_type'] === 'pengurus' ? 'Pengurus' : ($tb['person_type'] === 'dewan_kehormatan' ? 'Dewan Kehormatan' : 'Staf') ?></span>
                 <?php if (empty($tb['is_active'])): ?><span class="badge bg-secondary">Nonaktif</span><?php endif; ?>
               </span>
               <span class="badge bg-<?= $tb['greeted_at'] ? 'success' : 'warning text-dark' ?>"><?= $tb['greeted_at'] ? 'Sudah Dikirim' : 'Belum Dikirim' ?></span>
@@ -109,9 +110,10 @@
   <form method="GET" action="<?= e(url('/employees')) ?>" class="row g-2 mb-3">
     <div class="col-md-3">
       <select name="type" class="form-select form-select-sm" onchange="this.form.submit()">
-        <option value="">Semua Kategori (Staf &amp; Pengurus)</option>
+        <option value="">Semua Kategori</option>
         <option value="pegawai" <?= $typeFilter === 'pegawai' ? 'selected' : '' ?>>Hanya Staf / Pegawai</option>
         <option value="pengurus" <?= $typeFilter === 'pengurus' ? 'selected' : '' ?>>Hanya Pengurus</option>
+        <option value="dewan_kehormatan" <?= $typeFilter === 'dewan_kehormatan' ? 'selected' : '' ?>>Hanya Dewan Kehormatan</option>
       </select>
     </div>
     <div class="col-md-2">
@@ -139,14 +141,24 @@
               <div class="text-muted" style="font-size:0.72rem;"><?= e($emp['position'] ?: '-') ?></div>
             </td>
             <td>
-              <span class="badge bg-<?= $emp['person_type'] === 'pengurus' ? 'danger' : 'primary' ?>-subtle text-<?= $emp['person_type'] === 'pengurus' ? 'danger' : 'primary' ?>">
-                <?= $emp['person_type'] === 'pengurus' ? 'Pengurus' : 'Staf / Pegawai' ?>
-              </span>
+              <?php
+                $badgeCls = match ($emp['person_type']) {
+                    'pengurus' => 'bg-danger-subtle text-danger',
+                    'dewan_kehormatan' => 'bg-warning-subtle text-dark',
+                    default => 'bg-primary-subtle text-primary',
+                };
+                $badgeLbl = match ($emp['person_type']) {
+                    'pengurus' => 'Pengurus',
+                    'dewan_kehormatan' => 'Dewan Kehormatan',
+                    default => 'Staf / Pegawai',
+                };
+              ?>
+              <span class="badge <?= $badgeCls ?>"><?= $badgeLbl ?></span>
             </td>
             <td class="small">
               <?php
-                if ($emp['person_type'] === 'pengurus') {
-                    echo '<span class="fw-semibold">' . e($emp['position'] ?: 'Pengurus') . '</span>';
+                if ($emp['person_type'] === 'pengurus' || $emp['person_type'] === 'dewan_kehormatan') {
+                    echo '<span class="fw-semibold">' . e($emp['position'] ?: $badgeLbl) . '</span>';
                 } else {
                     $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
                     echo !empty($ubs) ? e(implode(' / ', $ubs)) : '<span class="text-muted">-</span>';
@@ -212,6 +224,7 @@
             <select name="person_type" id="editPersonType" class="form-select form-select-sm emp-type-select" required>
               <option value="pegawai">Staf / Pegawai</option>
               <option value="pengurus">Pengurus</option>
+              <option value="dewan_kehormatan">Dewan Kehormatan</option>
             </select>
           </div>
           <div class="col-md-7">
@@ -271,6 +284,7 @@
             <select name="person_type" class="form-select form-select-sm emp-type-select" required>
               <option value="pegawai">Staf / Pegawai</option>
               <option value="pengurus">Pengurus</option>
+              <option value="dewan_kehormatan">Dewan Kehormatan</option>
             </select>
           </div>
           <div class="col-md-7"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" required></div>
@@ -336,12 +350,17 @@
 function togglePegawaiFields(selectEl) {
   const form = selectEl.closest('form');
   const row = form?.querySelector('.emp-pegawai-only');
-  if (row) row.classList.toggle('d-none', selectEl.value === 'pengurus');
+  const isNonPegawai = selectEl.value === 'pengurus' || selectEl.value === 'dewan_kehormatan';
+  if (row) row.classList.toggle('d-none', isNonPegawai);
   const posInput = form?.querySelector('input[name="position"]');
   if (posInput) {
-    posInput.placeholder = selectEl.value === 'pengurus'
-      ? 'Ketua / Wakil Ketua / Sekretaris / Bendahara'
-      : 'Staf / Pelaksana / Kepala Bagian';
+    if (selectEl.value === 'pengurus') {
+      posInput.placeholder = 'Ketua / Wakil Ketua / Sekretaris / Bendahara';
+    } else if (selectEl.value === 'dewan_kehormatan') {
+      posInput.placeholder = 'Ketua / Anggota Dewan Kehormatan';
+    } else {
+      posInput.placeholder = 'Staf / Pelaksana / Kepala Bagian';
+    }
   }
 }
 
@@ -355,7 +374,7 @@ document.querySelectorAll('.btn-edit-emp').forEach(btn => {
     document.getElementById('editEmpForm').action = d.action || '';
     document.getElementById('editEmpModalTitle').textContent = 'Edit: ' + (d.name || '');
     const typeSel = document.getElementById('editPersonType');
-    typeSel.value = d.personType === 'pengurus' ? 'pengurus' : 'pegawai';
+    typeSel.value = ['pegawai', 'pengurus', 'dewan_kehormatan'].includes(d.personType) ? d.personType : 'pegawai';
     togglePegawaiFields(typeSel);
 
     document.getElementById('editName').value = d.name || '';

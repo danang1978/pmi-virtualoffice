@@ -23,7 +23,7 @@ $pdo->exec("ALTER TABLE wa_bot_responses MODIFY COLUMN source_type ENUM('static_
 
 // Add person_type, unit_name, bagian_name, seksi_name & wa_group_jid to employees if missing
 $empCols = [
-    'person_type' => "ENUM('pegawai','pengurus') NOT NULL DEFAULT 'pegawai' AFTER department_id",
+    'person_type' => "ENUM('pegawai','pengurus','dewan_kehormatan') NOT NULL DEFAULT 'pegawai' AFTER department_id",
     'unit_name' => "VARCHAR(150) NULL AFTER person_type",
     'bagian_name' => "VARCHAR(150) NULL AFTER unit_name",
     'seksi_name' => "VARCHAR(150) NULL AFTER bagian_name",
@@ -38,6 +38,7 @@ foreach ($empCols as $col => $def) {
         $pdo->exec("ALTER TABLE employees ADD COLUMN `{$col}` {$def}");
     }
 }
+$pdo->exec("ALTER TABLE employees MODIFY COLUMN person_type ENUM('pegawai','pengurus','dewan_kehormatan') NOT NULL DEFAULT 'pegawai'");
 
 // Add birthday config columns to wa_bot_settings if missing
 $cols = [
@@ -64,17 +65,17 @@ Database::execute(
      WHERE id = 1"
 );
 
-// Ensure chatbot rule covers both Pegawai & Pengurus
+// Ensure chatbot rule covers Pegawai, Pengurus & Dewan Kehormatan
 $empRule = Database::fetch("SELECT id FROM wa_bot_responses WHERE source_type = 'db_employees' LIMIT 1");
-$defaultKeywords = 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, jumlah pengurus, total pengurus, berapa pengurus, data pengurus, daftar pengurus, tampilkan pengurus, ulang tahun, ultah';
+$defaultKeywords = 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, jumlah pengurus, total pengurus, berapa pengurus, data pengurus, daftar pengurus, tampilkan pengurus, jumlah dewan kehormatan, data dewan kehormatan, daftar dewan kehormatan, dewan kehormatan, ulang tahun, ultah';
 if ($empRule) {
     Database::update('wa_bot_responses', [
-        'title' => 'Data & Jumlah Pegawai / Pengurus (Otomatis dari DB)',
+        'title' => 'Data & Jumlah Staf / Pengurus / Dewan Kehormatan (Otomatis dari DB)',
         'keywords' => $defaultKeywords,
     ], 'id = ?', [(int) $empRule['id']]);
 } else {
     Database::insert('wa_bot_responses', [
-        'title' => 'Data & Jumlah Pegawai / Pengurus (Otomatis dari DB)',
+        'title' => 'Data & Jumlah Staf / Pengurus / Dewan Kehormatan (Otomatis dari DB)',
         'chat_scope' => 'both',
         'match_type' => 'contains',
         'keywords' => $defaultKeywords,
