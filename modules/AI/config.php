@@ -20,7 +20,15 @@
           <td><?= $p['has_key'] ? '<span class="badge bg-success-subtle text-success">Tersimpan</span>' : '<span class="badge bg-warning-subtle text-warning">Belum diisi / via .env</span>' ?></td>
           <td>#<?= (int) $p['priority'] ?></td>
           <td class="small"><?= e($p['last_test_status'] ?: 'Belum diuji') ?></td>
-          <td class="text-end">
+          <td class="text-end text-nowrap">
+            <button type="button" class="btn btn-outline-danger btn-sm btn-edit-provider me-1"
+              data-id="<?= (int) $p['id'] ?>"
+              data-name="<?= e($p['name']) ?>"
+              data-driver="<?= e($p['driver']) ?>"
+              data-endpoint="<?= e($p['api_endpoint']) ?>"
+              data-priority="<?= (int) $p['priority'] ?>"
+              data-active="<?= (int) $p['is_active'] ?>"
+              data-default="<?= (int) $p['is_default'] ?>">Isi API Key</button>
             <button type="button" class="btn btn-outline-primary btn-sm btn-test-provider" data-id="<?= (int) $p['id'] ?>">Uji Koneksi</button>
           </td>
         </tr>
@@ -29,33 +37,39 @@
     </table>
   </div>
 
-  <form method="POST" action="<?= e(url('/system/ai-config/provider')) ?>" class="border rounded p-3 bg-body-tertiary">
+  <form method="POST" action="<?= e(url('/system/ai-config/provider')) ?>" id="providerForm" class="border rounded p-3 bg-body-tertiary">
     <?= csrf_field() ?>
-    <div class="fw-semibold small mb-2">Tambah / Perbarui AI Provider</div>
+    <div class="fw-semibold small mb-2">Tambah / Perbarui AI Provider &amp; API Key</div>
     <div class="row g-2">
       <div class="col-md-3">
-        <select name="id" class="form-select form-select-sm">
+        <select name="id" id="provId" class="form-select form-select-sm">
           <option value="0">+ Provider Baru</option>
           <?php foreach ($providers as $p): ?>
-            <option value="<?= (int) $p['id'] ?>">Edit: <?= e($p['name']) ?></option>
+            <option value="<?= (int) $p['id'] ?>"
+              data-name="<?= e($p['name']) ?>"
+              data-driver="<?= e($p['driver']) ?>"
+              data-endpoint="<?= e($p['api_endpoint']) ?>"
+              data-priority="<?= (int) $p['priority'] ?>"
+              data-active="<?= (int) $p['is_active'] ?>"
+              data-default="<?= (int) $p['is_default'] ?>">Edit: <?= e($p['name']) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
-      <div class="col-md-3"><input type="text" name="name" class="form-control form-control-sm" placeholder="Nama Provider" required></div>
+      <div class="col-md-3"><input type="text" name="name" id="provName" class="form-control form-control-sm" placeholder="Nama Provider" required></div>
       <div class="col-md-2">
-        <select name="driver" class="form-select form-select-sm">
+        <select name="driver" id="provDriver" class="form-select form-select-sm">
           <option value="gemini">Gemini API</option>
           <option value="openai">OpenAI API</option>
           <option value="openai_compatible">OpenAI-Compatible</option>
           <option value="local">Local AI (Ollama)</option>
         </select>
       </div>
-      <div class="col-md-4"><input type="url" name="api_endpoint" class="form-control form-control-sm" placeholder="https://generativelanguage.googleapis.com/v1beta" required></div>
-      <div class="col-md-4"><input type="password" name="api_key" class="form-control form-control-sm" placeholder="API Key (kosongkan jika tidak mengubah)"></div>
-      <div class="col-md-2"><input type="number" name="priority" class="form-control form-control-sm" value="1" placeholder="Prioritas"></div>
+      <div class="col-md-4"><input type="url" name="api_endpoint" id="provEndpoint" class="form-control form-control-sm" placeholder="https://generativelanguage.googleapis.com/v1beta" required></div>
+      <div class="col-md-4"><input type="password" name="api_key" id="provApiKey" class="form-control form-control-sm" placeholder="Tempel API Key di sini (kosongkan jika tidak diubah)"></div>
+      <div class="col-md-2"><input type="number" name="priority" id="provPriority" class="form-control form-control-sm" value="1" placeholder="Prioritas"></div>
       <div class="col-md-3 d-flex align-items-center gap-3">
-        <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="is_active" checked> Aktif</label>
-        <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="is_default"> Default</label>
+        <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="is_active" id="provActive" checked> Aktif</label>
+        <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="is_default" id="provDefault"> Default</label>
       </div>
       <div class="col-md-3 text-end"><button type="submit" class="btn btn-ai btn-sm w-100">Simpan Provider</button></div>
     </div>
@@ -155,6 +169,43 @@
 </div>
 
 <script>
+function fillProviderForm(d) {
+  document.getElementById('provId').value = d.id || '0';
+  document.getElementById('provName').value = d.name || '';
+  document.getElementById('provDriver').value = d.driver || 'gemini';
+  document.getElementById('provEndpoint').value = d.endpoint || '';
+  document.getElementById('provPriority').value = d.priority || '1';
+  document.getElementById('provActive').checked = String(d.active) !== '0';
+  document.getElementById('provDefault').checked = String(d.default) === '1';
+  const keyInput = document.getElementById('provApiKey');
+  keyInput.value = '';
+  document.getElementById('providerForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  keyInput.focus();
+}
+
+document.querySelectorAll('.btn-edit-provider').forEach(btn => {
+  btn.addEventListener('click', function () {
+    fillProviderForm(this.dataset);
+  });
+});
+
+document.getElementById('provId')?.addEventListener('change', function () {
+  const opt = this.options[this.selectedIndex];
+  if (this.value === '0') {
+    fillProviderForm({ id: '0', name: '', driver: 'gemini', endpoint: '', priority: '1', active: '1', default: '0' });
+  } else {
+    fillProviderForm({
+      id: this.value,
+      name: opt.dataset.name,
+      driver: opt.dataset.driver,
+      endpoint: opt.dataset.endpoint,
+      priority: opt.dataset.priority,
+      active: opt.dataset.active,
+      default: opt.dataset.default
+    });
+  }
+});
+
 document.querySelectorAll('.btn-test-provider').forEach(btn => {
   btn.addEventListener('click', async function () {
     this.disabled = true;
