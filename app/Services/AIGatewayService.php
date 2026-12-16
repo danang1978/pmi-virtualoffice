@@ -76,7 +76,7 @@ final class AIGatewayService
 
                 Database::insert('ai_usage_logs', [
                     'user_id' => Auth::id(),
-                    'agent_id' => $agent ? (int) $agent['id'] : null,
+                    'agent_id' => !empty($agent['id']) ? (int) $agent['id'] : null,
                     'provider_id' => (int) $cand['provider_id'],
                     'model_name' => $cand['model_id'],
                     'action_type' => $actionType,
@@ -103,7 +103,7 @@ final class AIGatewayService
                 $lastError = $e->getMessage();
                 Database::insert('ai_usage_logs', [
                     'user_id' => Auth::id(),
-                    'agent_id' => $agent ? (int) $agent['id'] : null,
+                    'agent_id' => !empty($agent['id']) ? (int) $agent['id'] : null,
                     'provider_id' => (int) $cand['provider_id'],
                     'model_name' => $cand['model_id'],
                     'action_type' => $actionType,

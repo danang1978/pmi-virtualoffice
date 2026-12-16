@@ -459,7 +459,13 @@ final class WhatsAppBotController
             'system_prompt' => $sysPrompt,
         ];
 
-        $aiRes = AIGatewayService::chat($content, $virtualAgent, [], [
+        $cleanQuestion = trim((string) preg_replace('/@\d+\b/', '', $content));
+        $cleanQuestion = trim((string) preg_replace('/^(pmi|halo pmi|tanya pmi)\b[\s,:;-]*/i', '', $cleanQuestion));
+        if ($cleanQuestion === '') {
+            $cleanQuestion = $content;
+        }
+
+        $aiRes = AIGatewayService::chat($cleanQuestion, $virtualAgent, [], [
             'action_type' => 'wa_chatbot_' . $chatType,
             'use_rag' => !empty($settings['use_rag']),
             'document_context' => $extraContext,
