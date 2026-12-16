@@ -27,22 +27,72 @@ final class NewsSearchService
     public static function isNewsOrIncidentQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(cari\s+info|cari\s+informasi|cari\s+berita|carikan\s+info|carikan\s+berita|berita\s+terkini|berita\s+hari\s+ini|berita\s+terbaru|info\s+kejadian|informasi\s+terkait|kebakaran|banjir|longsor|gempa|kecelakaan|bencana|angin\s+kencang|puting\s+beliung|erupsi|kronologi|insiden|update\s+berita|kabar\s+terbaru)\b/iu',
+            '/\b(cari\s+info|cari\s+informasi|cari\s+berita|carikan\s+info|carikan\s+berita|kumpulkan\s+link|kumpulkan\s+berita|link\s+berita|tautan\s+berita|daftar\s+link|daftar\s+berita|kliping|pemberitaan|berita\s+terkini|berita\s+hari\s+ini|berita\s+terbaru|berita\s+terkait|berita\s+tentang|berita\s+mengenai|artikel\s+terkait|info\s+kejadian|informasi\s+terkait|kebakaran|banjir|longsor|gempa|kecelakaan|bencana|angin\s+kencang|puting\s+beliung|erupsi|kronologi|insiden|update\s+berita|kabar\s+terbaru)\b/iu',
             $text
         );
+    }
+
+    public static function isLinkCollectionQuery(string $text): bool
+    {
+        return (bool) preg_match('/\b(link\s+berita|tautan\s+berita|kumpulkan\s+link|kumpulkan\s+berita|daftar\s+link|daftar\s+berita|kliping|carikan\s+link|cari\s+link)\b/iu', $text);
     }
 
     public static function extractSearchQuery(string $text): string
     {
         $q = trim($text);
+        // Strip leading command phrases
         $q = preg_replace(
-            '/^(tolong\s+)?(cari(kan)?|cek|lihat|ringkas(kan)?|rangkum(kan)?|berikan|kasih)\s+(info(rmasi)?|berita|kabar|update)\s*(terkait|tentang|mengenai|soal|terbaru|hari\s+ini)?\s*/iu',
+            '/^(tolong\s+)?(kumpulkan|cari(kan)?|cek|lihat|ringkas(kan)?|rangkum(kan)?|berikan|kasih|buatkan)\s+(daftar\s+)?(link|tautan|kliping|info(rmasi)?|berita|kabar|artikel|update)(\s+(berita|artikel|info(rmasi)?))?\s*(terkait|tentang|mengenai|soal|terbaru|hari\s+ini)?\s*/iu',
             '',
             $q
         ) ?? $q;
-        $q = preg_replace('/^(info(rmasi)?|berita|kabar)\s+(terkait|tentang|mengenai|soal)\s+/iu', '', $q) ?? $q;
-        $q = trim($q, " \t\n\r\0\x0B?!.:;");
+        $q = preg_replace('/^(link|tautan|kliping|info(rmasi)?|berita|kabar)\s+(terkait|tentang|mengenai|soal)\s+/iu', '', $q) ?? $q;
+        // Strip verbose Indonesian filler phrases that hurt news search recall
+        $q = preg_replace('/\b(yang\s+diselenggarakan(\s+oleh)?|yang\s+digelar(\s+oleh)?|yang\s+diadakan(\s+oleh)?|peringatan)\b/iu', ' ', $q) ?? $q;
+        $q = trim((string) preg_replace('/\s+/u', ' ', $q), " \t\n\r\0\x0B?!.:;");
+
+        // Deduplicate repeated words (e.g. "Hari Relawan PMI PMI Jawa Tengah" -> "Hari Relawan PMI Jawa Tengah")
+        $words = preg_split('/\s+/u', $q) ?: [];
+        $seen = [];
+        $cleanWords = [];
+        foreach ($words as $w) {
+            $low = mb_strtolower($w);
+            if ($low === 'pmi' && isset($seen['pmi'])) {
+                continue;
+            }
+            $seen[$low] = true;
+            $cleanWords[] = $w;
+        }
+        $q = trim(implode(' ', $cleanWords));
+
         return $q !== '' ? $q : trim($text);
+    }
+
+    public static function formatLinksForWhatsApp(string $query, array $results): string
+    {
+        $lines = [];
+        $num = 1;
+
+        if (!empty($results['web_news'])) {
+            foreach ($results['web_news'] as $item) {
+                $lines[] = "{$num}. *{$item['title']}*\n   📰 {$item['source']} ({$item['date']})\n   🔗 {$item['url']}";
+                $num++;
+            }
+        }
+
+        if (!empty($results['internal'])) {
+            foreach ($results['internal'] as $item) {
+                $lines[] = "{$num}. *{$item['title']}*\n   🏢 {$item['source']} ({$item['date']})";
+                $num++;
+            }
+        }
+
+        if (empty($lines)) {
+            return "Maaf, belum ditemukan link berita online maupun laporan internal untuk kata kunci *\"{$query}\"*.\nCoba gunakan kata kunci yang lebih singkat.";
+        }
+
+        $total = count($lines);
+        return "📰 *Kumpulan Link Berita: {$query}* ({$total} hasil terbaru)\n\n" . implode("\n\n", $lines);
     }
 
     public static function formatContextForAI(string $query, array $results): string
@@ -188,6 +238,8 @@ final class NewsSearchService
                 $parts = explode(' - ', $rawTitle);
                 $source = trim((string) array_pop($parts));
                 $rawTitle = trim(implode(' - ', $parts));
+            } elseif ($source !== '' && str_ends_with(mb_strtolower($rawTitle), ' - ' . mb_strtolower($source))) {
+                $rawTitle = trim(mb_substr($rawTitle, 0, mb_strlen($rawTitle) - mb_strlen($source) - 3));
             }
             $pubRaw = trim((string) $item->pubDate);
             $ts = $pubRaw !== '' ? strtotime($pubRaw) : false;

@@ -481,7 +481,28 @@ final class WhatsAppBotController
         $usedNewsSearch = false;
         if (NewsSearchService::isNewsOrIncidentQuery($cleanQuestion)) {
             $searchQuery = NewsSearchService::extractSearchQuery($cleanQuestion);
-            $newsResults = NewsSearchService::search($searchQuery, 6);
+            $isLinkList = NewsSearchService::isLinkCollectionQuery($cleanQuestion);
+            $newsResults = NewsSearchService::search($searchQuery, $isLinkList ? 10 : 6);
+
+            // If user specifically asks to collect news links/kliping, return clean clickable links directly (100% factual, 0 AI tokens)
+            if ($isLinkList) {
+                $linkReply = NewsSearchService::formatLinksForWhatsApp($searchQuery, $newsResults);
+                $this->logMessage(
+                    $extMsgId,
+                    $chatType,
+                    $senderPhone,
+                    $senderName,
+                    $chatJid,
+                    $content,
+                    $linkReply,
+                    false,
+                    'Google News RSS + DB',
+                    'replied',
+                    'Kumpulan link berita: ' . $searchQuery
+                );
+                return $this->buildCommandResponse($chatType, $linkReply, 'Google News RSS + DB');
+            }
+
             $extraContext .= NewsSearchService::formatContextForAI($searchQuery, $newsResults);
             $usedNewsSearch = true;
         }
