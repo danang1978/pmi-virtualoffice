@@ -229,13 +229,41 @@
                     <td><span class="badge bg-primary-subtle text-primary"><?= e($resp['source_type']) ?></span></td>
                     <td class="small text-uppercase"><?= e($resp['chat_scope']) ?></td>
                     <td class="small fw-semibold"><?= (int) $resp['hit_count'] ?>x</td>
-                    <td class="text-end">
-                      <form method="POST" action="<?= e(url('/wa-chatbot/responses/' . $resp['id'] . '/delete')) ?>" data-confirm-delete="Hapus aturan jawaban tabel ini?">
+                    <td class="text-end text-nowrap">
+                      <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" data-bs-toggle="modal" data-bs-target="#editRespModal<?= (int) $resp['id'] ?>">Edit</button>
+                      <form method="POST" action="<?= e(url('/wa-chatbot/responses/' . $resp['id'] . '/delete')) ?>" class="d-inline" data-confirm-delete="Hapus aturan jawaban tabel ini?">
                         <?= csrf_field() ?>
                         <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2"><i class="fa-solid fa-trash"></i></button>
                       </form>
                     </td>
                   </tr>
+                  <div class="modal fade" id="editRespModal<?= (int) $resp['id'] ?>" tabindex="-1">
+                    <div class="modal-dialog">
+                      <form method="POST" action="<?= e(url('/wa-chatbot/responses/' . $resp['id'] . '/update')) ?>" class="modal-content">
+                        <?= csrf_field() ?>
+                        <div class="modal-header"><h6 class="modal-title fw-bold">Edit Jawaban Tabel</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                        <div class="modal-body">
+                          <div class="mb-2"><label class="form-label small fw-semibold">Judul *</label><input type="text" name="title" class="form-control form-control-sm" value="<?= e($resp['title']) ?>" required></div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">Kata Kunci *</label><input type="text" name="keywords" class="form-control form-control-sm" value="<?= e($resp['keywords']) ?>" required></div>
+                          <div class="row g-2 mb-2">
+                            <div class="col-4"><label class="form-label small fw-semibold">Ruang</label><select name="chat_scope" class="form-select form-select-sm"><option value="both" <?= $resp['chat_scope']==='both'?'selected':'' ?>>Grup &amp; Personal</option><option value="group" <?= $resp['chat_scope']==='group'?'selected':'' ?>>Grup</option><option value="private" <?= $resp['chat_scope']==='private'?'selected':'' ?>>Personal</option></select></div>
+                            <div class="col-5"><label class="form-label small fw-semibold">Pencocokan</label><select name="match_type" class="form-select form-select-sm"><option value="contains" <?= $resp['match_type']==='contains'?'selected':'' ?>>Mengandung</option><option value="exact" <?= $resp['match_type']==='exact'?'selected':'' ?>>Persis</option><option value="starts_with" <?= $resp['match_type']==='starts_with'?'selected':'' ?>>Diawali</option></select></div>
+                            <div class="col-3"><label class="form-label small fw-semibold">Prioritas</label><input type="number" name="priority" class="form-control form-control-sm" value="<?= (int) $resp['priority'] ?>"></div>
+                          </div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">Sumber Data</label>
+                            <select name="source_type" class="form-select form-select-sm">
+                              <?php foreach (['static_text'=>'Teks Statis','db_employees'=>'Tabel Pegawai & Ultah','db_agendas'=>'Tabel Agenda','db_news'=>'Tabel Berita','db_info_verified'=>'Tabel Info Terverifikasi','db_tasks'=>'Tabel Tugas'] as $sk=>$sl): ?>
+                                <option value="<?= $sk ?>" <?= $resp['source_type']===$sk?'selected':'' ?>><?= $sl ?></option>
+                              <?php endforeach; ?>
+                            </select>
+                          </div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">Teks Jawaban / Pembuka</label><textarea name="response_text" rows="4" class="form-control form-control-sm"><?= e($resp['response_text']) ?></textarea></div>
+                          <label class="form-check small"><input class="form-check-input" type="checkbox" name="is_active" <?= $resp['is_active']?'checked':'' ?>> Aktif</label>
+                        </div>
+                        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan</button></div>
+                      </form>
+                    </div>
+                  </div>
                   <?php endforeach; ?>
                 </tbody>
               </table>
@@ -289,13 +317,31 @@
                     <td><span class="badge bg-<?= $r['chat_type'] === 'group' ? 'primary' : 'danger' ?>-subtle text-<?= $r['chat_type'] === 'group' ? 'primary' : 'danger' ?> text-uppercase"><?= e($r['chat_type']) ?></span></td>
                     <td><div class="fw-semibold small"><?= e($r['label']) ?></div><code class="small"><?= e($r['jid_or_phone']) ?></code></td>
                     <td><span class="badge bg-<?= match($r['access_action']) { 'block' => 'danger', 'custom_prompt' => 'info text-dark', default => 'success' } ?>"><?= e($r['access_action']) ?></span></td>
-                    <td class="text-end">
-                      <form method="POST" action="<?= e(url('/wa-chatbot/rules/' . $r['id'] . '/delete')) ?>" data-confirm-delete="Hapus aturan ini?">
+                    <td class="text-end text-nowrap">
+                      <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" data-bs-toggle="modal" data-bs-target="#editRuleModal<?= (int) $r['id'] ?>">Edit</button>
+                      <form method="POST" action="<?= e(url('/wa-chatbot/rules/' . $r['id'] . '/delete')) ?>" class="d-inline" data-confirm-delete="Hapus aturan ini?">
                         <?= csrf_field() ?>
                         <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2"><i class="fa-solid fa-trash"></i></button>
                       </form>
                     </td>
                   </tr>
+                  <div class="modal fade" id="editRuleModal<?= (int) $r['id'] ?>" tabindex="-1">
+                    <div class="modal-dialog">
+                      <form method="POST" action="<?= e(url('/wa-chatbot/rules/' . $r['id'] . '/update')) ?>" class="modal-content">
+                        <?= csrf_field() ?>
+                        <div class="modal-header"><h6 class="modal-title fw-bold">Edit Aturan Grup/Kontak</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                        <div class="modal-body">
+                          <div class="mb-2"><label class="form-label small fw-semibold">Jenis Chat</label><select name="chat_type" class="form-select form-select-sm"><option value="group" <?= $r['chat_type']==='group'?'selected':'' ?>>Grup WA</option><option value="private" <?= $r['chat_type']==='private'?'selected':'' ?>>Personal</option></select></div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">JID / Nomor HP *</label><input type="text" name="jid_or_phone" class="form-control form-control-sm" value="<?= e($r['jid_or_phone']) ?>" required></div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">Label *</label><input type="text" name="label" class="form-control form-control-sm" value="<?= e($r['label']) ?>" required></div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">Aksi</label><select name="access_action" class="form-select form-select-sm"><option value="allow" <?= $r['access_action']==='allow'?'selected':'' ?>>Whitelist (Izinkan)</option><option value="block" <?= $r['access_action']==='block'?'selected':'' ?>>Blacklist (Blokir)</option><option value="custom_prompt" <?= $r['access_action']==='custom_prompt'?'selected':'' ?>>Custom Prompt</option></select></div>
+                          <div class="mb-2"><label class="form-label small fw-semibold">Custom Prompt</label><textarea name="custom_prompt" rows="3" class="form-control form-control-sm"><?= e($r['custom_prompt']) ?></textarea></div>
+                          <label class="form-check small"><input class="form-check-input" type="checkbox" name="is_active" <?= $r['is_active']?'checked':'' ?>> Aktif</label>
+                        </div>
+                        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan</button></div>
+                      </form>
+                    </div>
+                  </div>
                   <?php endforeach; ?>
                 </tbody>
               </table>

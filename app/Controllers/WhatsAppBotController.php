@@ -140,6 +140,24 @@ final class WhatsAppBotController
         Response::redirect('/wa-chatbot');
     }
 
+    public function updateRule(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $chatType = ($request->input('chat_type') === 'private') ? 'private' : 'group';
+        $action = (string) $request->input('access_action', 'allow');
+        Database::update('wa_bot_rules', [
+            'chat_type' => $chatType,
+            'jid_or_phone' => trim((string) $request->input('jid_or_phone', '')),
+            'label' => trim((string) $request->input('label', '')),
+            'access_action' => in_array($action, ['allow', 'block', 'custom_prompt'], true) ? $action : 'allow',
+            'custom_prompt' => trim((string) $request->input('custom_prompt', '')) ?: null,
+            'is_active' => isset($request->body['is_active']) ? 1 : 0,
+        ], 'id = ?', [$id]);
+        AuditLogger::log('wa_bot_rule_updated', 'wa_chatbot', 'wa_bot_rule', (string) $id, "Memperbarui aturan WA #{$id}");
+        flash('success', 'Aturan grup/kontak berhasil diperbarui.');
+        Response::redirect('/wa-chatbot');
+    }
+
     public function deleteRule(Request $request): void
     {
         $id = (int) $request->param('id');
@@ -179,6 +197,25 @@ final class WhatsAppBotController
 
         AuditLogger::log('wa_bot_response_created', 'wa_chatbot', 'wa_bot_response', (string) $id, "Menambahkan jawaban tabel WA: {$title}");
         flash('success', "Aturan jawaban tabel \"{$title}\" berhasil disimpan.");
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function updateResponse(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $sourceType = (string) $request->input('source_type', 'static_text');
+        Database::update('wa_bot_responses', [
+            'title' => trim((string) $request->input('title', '')),
+            'chat_scope' => in_array($request->input('chat_scope'), ['both', 'group', 'private'], true) ? $request->input('chat_scope') : 'both',
+            'match_type' => in_array($request->input('match_type'), ['contains', 'exact', 'starts_with'], true) ? $request->input('match_type') : 'contains',
+            'keywords' => trim((string) $request->input('keywords', '')),
+            'source_type' => in_array($sourceType, ['static_text', 'db_agendas', 'db_news', 'db_info_verified', 'db_tasks', 'db_employees'], true) ? $sourceType : 'static_text',
+            'response_text' => trim((string) $request->input('response_text', '')) ?: null,
+            'priority' => max(1, (int) $request->input('priority', 10)),
+            'is_active' => isset($request->body['is_active']) ? 1 : 0,
+        ], 'id = ?', [$id]);
+        AuditLogger::log('wa_bot_response_updated', 'wa_chatbot', 'wa_bot_response', (string) $id, "Memperbarui jawaban tabel WA #{$id}");
+        flash('success', 'Aturan jawaban tabel berhasil diperbarui.');
         Response::redirect('/wa-chatbot');
     }
 
