@@ -1,0 +1,726 @@
+<style>
+.vo-stage-wrap {
+  position: relative;
+  background: linear-gradient(145deg, #F1F5F9 0%, #E2E8F0 55%, #F8FAFC 100%);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  overflow: hidden;
+  min-height: 590px;
+  box-shadow: var(--shadow-md);
+}
+[data-bs-theme="dark"] .vo-stage-wrap {
+  background: linear-gradient(145deg, #0F172A 0%, #1E293B 100%);
+}
+#voCanvas {
+  width: 100%;
+  height: 590px;
+  display: block;
+  cursor: pointer;
+}
+.vo-bubbles-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.vo-bubble {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: rgba(255, 255, 255, 0.96);
+  color: #0F172A;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  padding: 6px 11px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+  font-size: 0.74rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  z-index: 5;
+}
+.vo-bubble:hover, .vo-bubble.selected {
+  box-shadow: 0 10px 24px rgba(215, 25, 32, 0.25);
+  border-color: #D71920;
+  z-index: 15;
+}
+.vo-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%) rotate(45deg);
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+.vo-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.vo-dot.online { background: #10B981; box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
+.vo-dot.working { background: #2563EB; box-shadow: 0 0 0 3px rgba(37,99,235,0.25); }
+.vo-dot.away { background: #94A3B8; }
+.vo-hud {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vo-hud-pill {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0F172A;
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+.vo-controls {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 20;
+  display: flex;
+  gap: 6px;
+}
+</style>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h4 class="fw-bold mb-1">Virtual Office 2.5D — Bagian Humas &amp; Infokom</h4>
+    <p class="text-muted small mb-0">Visualisasi lantai kantor digital secara real-time: Kepala Bagian, Staf, dan 7 AI Staff PMI Provinsi Jawa Tengah</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-ai btn-sm" id="btnSimulateOrch">
+      <i class="fa-solid fa-diagram-project me-1"></i>Simulasi Kolaborasi AI
+    </button>
+    <button type="button" class="btn btn-outline-danger btn-sm" id="btnRefreshVo">
+      <i class="fa-solid fa-rotate me-1"></i>Refresh Live
+    </button>
+  </div>
+</div>
+
+<div class="row g-3">
+  <!-- 2.5D Isometric Office Floor -->
+  <div class="col-xl-9">
+    <div class="vo-stage-wrap" id="voStageWrap">
+      <div class="vo-hud">
+        <div class="vo-hud-pill"><span class="vo-dot online"></span><span id="hudAgents"><?= (int) $initialState['hud']['online_agents'] ?></span> AI Staff Online</div>
+        <div class="vo-hud-pill"><i class="fa-solid fa-list-check text-danger me-1"></i><span id="hudTasks"><?= (int) $initialState['hud']['active_tasks'] ?></span> Tugas Aktif</div>
+        <div class="vo-hud-pill"><i class="fa-solid fa-newspaper text-primary me-1"></i><span id="hudNews"><?= (int) $initialState['hud']['pending_news'] ?></span> Berita Review</div>
+        <div class="vo-hud-pill"><i class="fa-regular fa-clock text-secondary me-1"></i><span id="hudTime"><?= e($initialState['server_time']) ?></span></div>
+      </div>
+
+      <canvas id="voCanvas"></canvas>
+      <div class="vo-bubbles-layer" id="voBubbles"></div>
+
+      <div class="vo-controls">
+        <button type="button" class="btn btn-light border btn-sm shadow-sm" id="btnToggleBubbles" title="Tampilkan/Sembunyikan Semua Balon Status">
+          <i class="fa-regular fa-comment-dots me-1"></i>Semua Status
+        </button>
+        <button type="button" class="btn btn-light border btn-sm shadow-sm" id="btnResetPositions" title="Kembalikan Semua ke Meja">
+          <i class="fa-solid fa-arrows-to-dot me-1"></i>Kembali ke Meja
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inspector & Live Status Sidebar -->
+  <div class="col-xl-3 d-flex flex-column gap-3">
+    <!-- Selected Entity Card -->
+    <div class="card-enterprise p-3" id="voInspector">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <div class="kpi-icon text-white" id="inspIcon" style="width:40px;height:40px;background:#D71920;font-size:1rem;">
+          <i class="fa-solid fa-building-user"></i>
+        </div>
+        <div class="overflow-hidden">
+          <div class="fw-bold small text-truncate" id="inspName">Klik Avatar di Peta</div>
+          <div class="text-muted text-truncate" style="font-size:0.74rem;" id="inspRole">Pilih staf atau AI Staff</div>
+        </div>
+      </div>
+      <div class="p-2 rounded bg-body-tertiary border small mb-2" id="inspBubble">
+        Klik meja atau balon status pada lantai kantor untuk melihat aktivitas, membuka chat AI, atau memanggil ke ruang rapat/arahan.
+      </div>
+      <div class="small text-muted mb-3" id="inspMeta">Status: Live Isometric Mode</div>
+      <div class="d-grid gap-2" id="inspActions"></div>
+    </div>
+
+    <!-- Update My Live Status -->
+    <div class="card-enterprise p-3">
+      <h6 class="fw-bold small mb-2"><i class="fa-solid fa-user-pen text-danger me-1"></i>Status Live Saya di Kantor</h6>
+      <form id="myStatusForm">
+        <div class="mb-2">
+          <select id="myRoomSelect" class="form-select form-select-sm">
+            <option value="executive">Ruang Kepala Bagian</option>
+            <option value="desk">Meja Kerja Utama</option>
+            <option value="meeting">Ruang Rapat &amp; Briefing</option>
+            <option value="lounge">Area Lounge PMI</option>
+          </select>
+        </div>
+        <div class="mb-2">
+          <input type="text" id="myStatusInput" class="form-control form-control-sm" placeholder="cth: Menyampaikan arahan / Review berita..." maxlength="80" required>
+        </div>
+        <button type="submit" class="btn btn-pmi btn-sm w-100">Perbarui Status &amp; Lokasi</button>
+      </form>
+    </div>
+
+    <!-- Quick Directory -->
+    <div class="card-enterprise p-3 flex-grow-1 overflow-auto" style="max-height:220px;">
+      <h6 class="fw-bold small mb-2">Penghuni Kantor Aktif</h6>
+      <div class="list-group list-group-flush" id="voEntityList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const initialData = <?= json_encode($initialState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+  const currentUserId = <?= (int) ($currentUser['id'] ?? 0) ?>;
+
+  const canvas = document.getElementById('voCanvas');
+  const ctx = canvas.getContext('2d');
+  const bubblesLayer = document.getElementById('voBubbles');
+
+  // Isometric Grid Projection (cols: 0..14, rows: 0..12)
+  const COLS = 14;
+  const ROWS = 12;
+  let tileW = 54;
+  let tileH = 27;
+  let originX = 450;
+  let originY = 95;
+
+  function resizeCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = rect.width * dpr;
+    canvas.height = 590 * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const scale = Math.min(rect.width / 860, 1.12);
+    tileW = Math.max(36, 54 * scale);
+    tileH = tileW * 0.5;
+    originX = rect.width * 0.50;
+    originY = Math.max(70, 92 * scale);
+  }
+
+  function iso(gx, gy, gz = 0) {
+    return {
+      x: originX + (gx - gy) * (tileW / 2),
+      y: originY + (gx + gy) * (tileH / 2) - gz
+    };
+  }
+
+  // Room & Desk Coordinates
+  const ROOM_POINTS = {
+    executive: { gx: 10.6, gy: 2.3, label: 'Ruang Kepala Bagian' },
+    executive_visitor: { gx: 9.2, gy: 3.3, label: 'Ruang Kepala Bagian' },
+    meeting: { gx: 11.4, gy: 7.4, label: 'Ruang Rapat' },
+    lounge: { gx: 6.8, gy: 9.8, label: 'Lounge PMI' },
+    corridor: { gx: 7.4, gy: 4.5 }
+  };
+
+  // 7 AI Staff Desk slots (2 tidy rows like the reference image)
+  const AI_DESKS = [
+    { gx: 4.2, gy: 1.8 }, // AI Secretary
+    { gx: 2.2, gy: 3.4 }, // AI Journalist
+    { gx: 4.8, gy: 3.8 }, // AI Social Media
+    { gx: 1.8, gy: 5.5 }, // AI Creative Designer
+    { gx: 4.4, gy: 5.9 }, // AI Media Analyst
+    { gx: 2.8, gy: 7.5 }, // AI Information Officer
+    { gx: 5.4, gy: 7.7 }  // AI IT Assistant
+  ];
+
+  // Human staff seats (Head goes to executive room, others to meeting/desks)
+  const HUMAN_SEATS = [
+    { gx: 10.7, gy: 2.2 }, // Executive desk
+    { gx: 6.4, gy: 1.8 },
+    { gx: 10.6, gy: 6.6 },
+    { gx: 11.8, gy: 6.6 },
+    { gx: 10.6, gy: 8.2 },
+    { gx: 11.8, gy: 8.2 }
+  ];
+
+  const SHIRT_PALETTE = ['#2563EB', '#D71920', '#7C3AED', '#EA580C', '#0891B2', '#DC2626', '#059669', '#0F172A', '#DB2777'];
+
+  let entities = [];
+  let selectedId = null;
+  let showAllBubbles = true;
+  let animTick = 0;
+
+  function buildEntities(state) {
+    const prevMap = {};
+    entities.forEach(e => { prevMap[e.id] = e; });
+    const next = [];
+
+    // 1. AI Agents
+    (state.ai_agents || []).forEach((ag, i) => {
+      const home = AI_DESKS[i % AI_DESKS.length];
+      const prev = prevMap[ag.id];
+      next.push({
+        ...ag,
+        homeX: home.gx,
+        homeY: home.gy,
+        gx: prev ? prev.gx : home.gx,
+        gy: prev ? prev.gy : home.gy,
+        targetX: prev ? prev.targetX : home.gx,
+        targetY: prev ? prev.targetY : home.gy,
+        waypoints: prev ? prev.waypoints : [],
+        shirt: ag.color || SHIRT_PALETTE[i % SHIRT_PALETTE.length],
+        hair: i % 2 === 0 ? '#1E293B' : '#451A03'
+      });
+    });
+
+    // 2. Human Staff
+    let humanSeatIdx = 1;
+    let headPlaced = false;
+    (state.staff || []).forEach((st, i) => {
+      let home;
+      if (st.room === 'executive' || (st.is_head && !headPlaced)) {
+        home = HUMAN_SEATS[0];
+        headPlaced = true;
+      } else if (st.room === 'meeting') {
+        home = { gx: 11.2, gy: 7.4 };
+      } else if (st.room === 'lounge') {
+        home = { gx: 6.8, gy: 9.7 };
+      } else {
+        home = HUMAN_SEATS[humanSeatIdx % HUMAN_SEATS.length];
+        humanSeatIdx++;
+      }
+      const prev = prevMap[st.id];
+      next.push({
+        ...st,
+        homeX: home.gx,
+        homeY: home.gy,
+        gx: prev ? prev.gx : home.gx,
+        gy: prev ? prev.gy : home.gy,
+        targetX: home.gx,
+        targetY: home.gy,
+        waypoints: prev ? prev.waypoints : [],
+        shirt: st.is_head ? '#1E3A8A' : '#D71920',
+        hair: '#0F172A'
+      });
+    });
+
+    entities = next;
+    renderEntityList();
+    rebuildBubbles();
+    if (!selectedId && entities.length) {
+      selectEntity(entities[0].id);
+    }
+  }
+
+  function sendEntityTo(id, destKey, customBubble) {
+    const ent = entities.find(e => e.id === id);
+    if (!ent) return;
+    let dest;
+    if (destKey === 'home') {
+      dest = { gx: ent.homeX, gy: ent.homeY };
+    } else if (destKey === 'executive') {
+      dest = ent.is_head ? ROOM_POINTS.executive : ROOM_POINTS.executive_visitor;
+    } else {
+      dest = ROOM_POINTS[destKey] || { gx: ent.homeX, gy: ent.homeY };
+    }
+    ent.waypoints = [
+      { gx: ROOM_POINTS.corridor.gx, gy: ROOM_POINTS.corridor.gy },
+      { gx: dest.gx + (Math.random() * 0.4 - 0.2), gy: dest.gy + (Math.random() * 0.4 - 0.2) }
+    ];
+    if (customBubble) ent.bubble = customBubble;
+    selectEntity(ent.id);
+    rebuildBubbles();
+  }
+
+  // Drawing Helpers
+  function drawPoly(pts, fill, stroke, lineWidth = 1) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+  }
+
+  function drawIsoBox(gx, gy, w, d, h, topColor, leftColor, rightColor) {
+    const p0 = iso(gx, gy, 0);
+    const p1 = iso(gx + w, gy, 0);
+    const p2 = iso(gx + w, gy + d, 0);
+    const p3 = iso(gx, gy + d, 0);
+
+    const t0 = iso(gx, gy, h);
+    const t1 = iso(gx + w, gy, h);
+    const t2 = iso(gx + w, gy + d, h);
+    const t3 = iso(gx, gy + d, h);
+
+    // Left face (gy + d)
+    drawPoly([p3, p2, t2, t3], leftColor, 'rgba(15,23,42,0.12)', 0.8);
+    // Right face (gx + w)
+    drawPoly([p1, p2, t2, t1], rightColor, 'rgba(15,23,42,0.12)', 0.8);
+    // Top face
+    drawPoly([t0, t1, t2, t3], topColor, 'rgba(15,23,42,0.12)', 0.8);
+  }
+
+  function drawFloor() {
+    // Base drop shadow
+    const f0 = iso(0, 0, -8), f1 = iso(COLS, 0, -8), f2 = iso(COLS, ROWS, -8), f3 = iso(0, ROWS, -8);
+    drawPoly([f0, f1, f2, f3], 'rgba(15, 23, 42, 0.14)', null);
+
+    // Slab thickness
+    drawIsoBox(0, 0, COLS, ROWS, 8, '#F6E5C8', '#D9BC91', '#C8A87A');
+
+    // Wooden planks grid
+    ctx.strokeStyle = 'rgba(161, 120, 72, 0.16)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= COLS; x++) {
+      const a = iso(x, 0, 8), b = iso(x, ROWS, 8);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    for (let y = 0; y <= ROWS; y++) {
+      const a = iso(0, y, 8), b = iso(COLS, y, 8);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+
+    // Subtle zone floor tints
+    // Executive Room Carpet (8..13.8, 0.2..4.8)
+    drawPoly([iso(8.1, 0.2, 8.5), iso(13.8, 0.2, 8.5), iso(13.8, 4.8, 8.5), iso(8.1, 4.8, 8.5)], 'rgba(241, 245, 249, 0.72)', 'rgba(148,163,184,0.3)');
+    // Meeting Room Carpet (8.8..13.8, 5.2..10.8)
+    drawPoly([iso(8.8, 5.2, 8.5), iso(13.8, 5.2, 8.5), iso(13.8, 10.8, 8.5), iso(8.8, 10.8, 8.5)], 'rgba(226, 232, 240, 0.45)', 'rgba(148,163,184,0.25)');
+
+    // Back Left Wall (x=0, y=0..ROWS)
+    drawPoly([iso(0, 0, 8), iso(0, ROWS, 8), iso(0, ROWS, 64), iso(0, 0, 64)], '#F8FAFC', '#CBD5E1', 1);
+    // Back Right Wall (y=0, x=0..COLS)
+    drawPoly([iso(0, 0, 8), iso(COLS, 0, 8), iso(COLS, 0, 64), iso(0, 0, 64)], '#FFFFFF', '#CBD5E1', 1);
+
+    // PMI Red Accent Stripe on Back Wall
+    drawPoly([iso(0.4, 0, 44), iso(6.2, 0, 44), iso(6.2, 0, 56), iso(0.4, 0, 56)], '#D71920', null);
+
+    // Zone Labels on Floor
+    ctx.save();
+    ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+    const lblExec = iso(10.8, 0.8, 9);
+    ctx.fillText('RUANG KEPALA BAGIAN', lblExec.x - 52, lblExec.y);
+    const lblMeet = iso(11.3, 5.7, 9);
+    ctx.fillText('RUANG RAPAT', lblMeet.x - 32, lblMeet.y);
+    const lblAi = iso(2.5, 0.7, 9);
+    ctx.fillText('AI STAFF OFFICE', lblAi.x - 30, lblAi.y);
+    ctx.restore();
+  }
+
+  function drawGlassPartition(x1, y1, x2, y2, height = 46) {
+    const b1 = iso(x1, y1, 8), b2 = iso(x2, y2, 8);
+    const t1 = iso(x1, y1, 8 + height), t2 = iso(x2, y2, 8 + height);
+    drawPoly([b1, b2, t2, t1], 'rgba(226, 232, 240, 0.36)', '#1E293B', 1.8);
+  }
+
+  function drawDesk(gx, gy, isExec = false) {
+    const w = isExec ? 1.8 : 1.45;
+    const d = isExec ? 1.0 : 0.85;
+    // Desk top
+    drawIsoBox(gx - w/2, gy - d/2, w, d, 22, '#E8C38E', '#C99E64', '#B58950');
+    // Monitor
+    drawIsoBox(gx - 0.35, gy - 0.25, 0.7, 0.14, 34, '#334155', '#0F172A', '#1E293B');
+    // Screen glow
+    const s0 = iso(gx - 0.3, gy - 0.1, 24), s1 = iso(gx + 0.3, gy - 0.1, 24), s2 = iso(gx + 0.3, gy - 0.1, 33), s3 = iso(gx - 0.3, gy - 0.1, 33);
+    drawPoly([s0, s1, s2, s3], isExec ? '#EF4444' : '#3B82F6', null);
+  }
+
+  function drawPlant(gx, gy) {
+    drawIsoBox(gx - 0.22, gy - 0.22, 0.44, 0.44, 15, '#B45309', '#92400E', '#78350F');
+    const c = iso(gx, gy, 24);
+    ctx.fillStyle = '#15803D';
+    ctx.beginPath(); ctx.arc(c.x, c.y, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#22C55E';
+    ctx.beginPath(); ctx.arc(c.x - 4, c.y - 4, 7, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawLounge() {
+    // Olive green sofa (like reference image)
+    drawIsoBox(5.6, 10.2, 2.2, 0.85, 16, '#849B64', '#677C4B', '#54663C');
+    drawIsoBox(5.6, 10.85, 2.2, 0.25, 28, '#778E59', '#5A6D41', '#4A5B34');
+    // Coffee table
+    drawIsoBox(6.1, 9.0, 1.1, 0.7, 12, '#E8C38E', '#C99E64', '#B58950');
+  }
+
+  function drawMeetingTable() {
+    drawIsoBox(10.4, 6.7, 2.2, 1.5, 21, '#E8C38E', '#C99E64', '#B58950');
+  }
+
+  function drawAvatar(ent) {
+    const bob = ent.waypoints.length ? Math.abs(Math.sin(animTick * 0.22)) * 4 : Math.sin(animTick * 0.06 + ent.gx) * 1.2;
+    const base = iso(ent.gx, ent.gy, 8);
+    const isSel = ent.id === selectedId;
+
+    // Selection or Active Ring (like the glowing circle in reference image)
+    if (isSel || ent.status === 'working' || ent.waypoints.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = isSel ? '#D71920' : (ent.type === 'ai' ? '#2563EB' : '#10B981');
+      ctx.lineWidth = isSel ? 2.8 : 2;
+      ctx.beginPath();
+      ctx.ellipse(base.x, base.y + 2, 18 + Math.sin(animTick * 0.1) * 2, 9 + Math.sin(animTick * 0.1), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(base.x, base.y + 2, 11, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Body / Torso
+    const bodyY = base.y - 12 - bob;
+    ctx.fillStyle = ent.shirt || '#2563EB';
+    ctx.beginPath();
+    ctx.roundRect(base.x - 8, bodyY - 6, 16, 17, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Head
+    const headY = bodyY - 12;
+    ctx.fillStyle = '#FCD5B5';
+    ctx.beginPath();
+    ctx.arc(base.x, headY, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hair / Cap
+    ctx.fillStyle = ent.hair || '#1E293B';
+    ctx.beginPath();
+    ctx.arc(base.x, headY - 2.5, 8.5, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    // AI Badge Antenna Dot for AI Staff
+    if (ent.type === 'ai') {
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(base.x + 8, headY - 7, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function updateMovement() {
+    const speed = 0.055;
+    entities.forEach(ent => {
+      if (!ent.waypoints || ent.waypoints.length === 0) return;
+      const wp = ent.waypoints[0];
+      const dx = wp.gx - ent.gx;
+      const dy = wp.gy - ent.gy;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= speed) {
+        ent.gx = wp.gx;
+        ent.gy = wp.gy;
+        ent.waypoints.shift();
+      } else {
+        ent.gx += (dx / dist) * speed;
+        ent.gy += (dy / dist) * speed;
+      }
+    });
+  }
+
+  function rebuildBubbles() {
+    bubblesLayer.innerHTML = '';
+    entities.forEach(ent => {
+      const div = document.createElement('div');
+      div.className = 'vo-bubble' + (ent.id === selectedId ? ' selected' : '');
+      div.dataset.id = ent.id;
+      div.innerHTML = `<div><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></div><div class="text-muted" style="font-size:0.7rem;">${escapeHtml(ent.bubble)}</div>`;
+      div.onclick = () => selectEntity(ent.id);
+      bubblesLayer.appendChild(div);
+    });
+  }
+
+  function positionBubbles() {
+    const nodes = bubblesLayer.children;
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      const ent = entities.find(e => e.id === el.dataset.id);
+      if (!ent) continue;
+      const shouldShow = showAllBubbles || ent.id === selectedId || ent.waypoints.length > 0 || ent.is_head;
+      el.style.display = shouldShow ? 'block' : 'none';
+      const p = iso(ent.gx, ent.gy, 50);
+      el.style.left = p.x + 'px';
+      el.style.top = p.y + 'px';
+    }
+  }
+
+  function renderFrame() {
+    animTick++;
+    updateMovement();
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawFloor();
+
+    // Olive partition wall near AI Secretary (like reference image)
+    drawIsoBox(2.8, 0.5, 0.25, 3.0, 26, '#849B64', '#6A804D', '#56693D');
+
+    // Desks
+    AI_DESKS.forEach(d => drawDesk(d.gx, d.gy, false));
+    drawDesk(10.7, 2.2, true); // Executive Desk
+    drawMeetingTable();
+    drawLounge();
+
+    // Plants
+    drawPlant(0.8, 1.0);
+    drawPlant(0.8, 8.8);
+    drawPlant(4.2, 9.6);
+    drawPlant(13.2, 1.0);
+    drawPlant(8.2, 11.1);
+
+    // Depth-sorted Avatars
+    const sorted = [...entities].sort((a, b) => (a.gx + a.gy) - (b.gx + b.gy));
+    sorted.forEach(drawAvatar);
+
+    // Frosted Glass Partitions (Executive Room & Meeting Room)
+    drawGlassPartition(8.0, 0.1, 8.0, 4.9, 44);
+    drawGlassPartition(8.0, 4.9, 13.8, 4.9, 44);
+    drawGlassPartition(8.8, 5.2, 8.8, 10.8, 42);
+
+    positionBubbles();
+    requestAnimationFrame(renderFrame);
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function selectEntity(id) {
+    selectedId = id;
+    const ent = entities.find(e => e.id === id);
+    if (!ent) return;
+
+    document.querySelectorAll('.vo-bubble').forEach(b => b.classList.toggle('selected', b.dataset.id === id));
+    document.getElementById('inspIcon').style.background = ent.shirt || '#D71920';
+    document.getElementById('inspIcon').innerHTML = ent.type === 'ai' ? `<i class="fa-solid ${ent.icon || 'fa-robot'}"></i>` : '<i class="fa-solid fa-user-tie"></i>';
+    document.getElementById('inspName').textContent = ent.name;
+    document.getElementById('inspRole').textContent = ent.role;
+    document.getElementById('inspBubble').textContent = ent.bubble;
+    document.getElementById('inspMeta').textContent = ent.type === 'ai'
+      ? `Total Eksekusi: ${ent.total_runs} • Terakhir aktif: ${ent.last_active}`
+      : `Aktivitas terakhir: ${ent.last_active}`;
+
+    const actBox = document.getElementById('inspActions');
+    actBox.innerHTML = '';
+
+    if (ent.type === 'ai') {
+      actBox.insertAdjacentHTML('beforeend', `<a href="${ent.chat_url}" class="btn btn-ai btn-sm"><i class="fa-solid fa-comments me-1"></i>Chat dengan ${escapeHtml(ent.name)}</a>`);
+      actBox.insertAdjacentHTML('beforeend', `<a href="${ent.profile_url}" class="btn btn-outline-secondary btn-sm">Profil &amp; Riwayat Agen</a>`);
+    }
+
+    const btnExec = document.createElement('button');
+    btnExec.className = 'btn btn-outline-danger btn-sm';
+    btnExec.innerHTML = '<i class="fa-solid fa-person-walking me-1"></i>Panggil ke Ruang Kepala Bagian';
+    btnExec.onclick = () => sendEntityTo(ent.id, 'executive', 'Menuju Ruang Kepala Bagian');
+    actBox.appendChild(btnExec);
+
+    const btnMeet = document.createElement('button');
+    btnMeet.className = 'btn btn-outline-primary btn-sm';
+    btnMeet.innerHTML = '<i class="fa-solid fa-handshake me-1"></i>Panggil ke Ruang Rapat';
+    btnMeet.onclick = () => sendEntityTo(ent.id, 'meeting', 'Menuju Ruang Rapat');
+    actBox.appendChild(btnMeet);
+
+    const btnHome = document.createElement('button');
+    btnHome.className = 'btn btn-light border btn-sm';
+    btnHome.innerHTML = '<i class="fa-solid fa-chair me-1"></i>Kembali ke Meja Kerja';
+    btnHome.onclick = () => sendEntityTo(ent.id, 'home', ent.type === 'ai' ? 'Kembali bekerja di meja' : 'Kembali ke meja kerja');
+    actBox.appendChild(btnHome);
+  }
+
+  function renderEntityList() {
+    const list = document.getElementById('voEntityList');
+    list.innerHTML = '';
+    entities.forEach(ent => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'list-group-item list-group-item-action px-1 py-2 bg-transparent d-flex justify-content-between align-items-center small';
+      btn.innerHTML = `<span class="text-truncate"><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></span><span class="badge bg-light text-dark border">${ent.type === 'ai' ? 'AI' : 'Staf'}</span>`;
+      btn.onclick = () => selectEntity(ent.id);
+      list.appendChild(btn);
+    });
+  }
+
+  // Click detection on canvas
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    let closest = null, bestD = 32;
+    entities.forEach(ent => {
+      const p = iso(ent.gx, ent.gy, 22);
+      const d = Math.hypot(p.x - mx, p.y - my);
+      if (d < bestD) { bestD = d; closest = ent; }
+    });
+    if (closest) selectEntity(closest.id);
+  });
+
+  // Buttons
+  document.getElementById('btnToggleBubbles').addEventListener('click', () => {
+    showAllBubbles = !showAllBubbles;
+  });
+
+  document.getElementById('btnResetPositions').addEventListener('click', () => {
+    entities.forEach(ent => sendEntityTo(ent.id, 'home'));
+  });
+
+  document.getElementById('btnSimulateOrch').addEventListener('click', () => {
+    const j = entities.find(e => e.slug === 'ai-journalist');
+    const s = entities.find(e => e.slug === 'ai-social-media');
+    const c = entities.find(e => e.slug === 'ai-creative-designer');
+    if (j) sendEntityTo(j.id, 'meeting', 'Menyusun draft berita 5W+1H');
+    if (s) setTimeout(() => sendEntityTo(s.id, 'meeting', 'Menyiapkan caption & Reels'), 500);
+    if (c) setTimeout(() => sendEntityTo(c.id, 'executive', 'Mengantar konsep poster ke Kabag'), 1000);
+    PMI.toast('info', 'Simulasi AI Orchestrator: AI Journalist, AI Social Media & AI Creative Designer sedang berkolaborasi!');
+  });
+
+  async function refreshState() {
+    const res = await PMI.api('/api/virtual-office/state', { method: 'GET' });
+    if (res.success && res.data) {
+      document.getElementById('hudAgents').textContent = res.data.hud.online_agents;
+      document.getElementById('hudTasks').textContent = res.data.hud.active_tasks;
+      document.getElementById('hudNews').textContent = res.data.hud.pending_news;
+      document.getElementById('hudTime').textContent = res.data.server_time;
+      buildEntities(res.data);
+    }
+  }
+  document.getElementById('btnRefreshVo').addEventListener('click', refreshState);
+
+  // Update My Live Status
+  document.getElementById('myStatusForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = document.getElementById('myStatusInput').value.trim();
+    const room = document.getElementById('myRoomSelect').value;
+    if (!text) return;
+    const res = await PMI.api('/api/virtual-office/status', {
+      method: 'POST',
+      body: { status_text: text, room }
+    });
+    if (res.success) {
+      PMI.toast('success', 'Status & posisi Anda diperbarui!');
+      sendEntityTo('user-' + currentUserId, room === 'desk' ? 'home' : room, text);
+      document.getElementById('myStatusInput').value = '';
+    } else {
+      PMI.toast('error', res.message || 'Gagal memperbarui status.');
+    }
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+  buildEntities(initialData);
+  renderFrame();
+  setInterval(refreshState, 15000);
+})();
+</script>

@@ -1,0 +1,148 @@
+<?php
+declare(strict_types=1);
+
+use App\Controllers\AdministrationController;
+use App\Controllers\AIController;
+use App\Controllers\AuditController;
+use App\Controllers\AuthController;
+use App\Controllers\AutomationController;
+use App\Controllers\CreativeStudioController;
+use App\Controllers\DashboardController;
+use App\Controllers\InformationCenterController;
+use App\Controllers\KnowledgeBaseController;
+use App\Controllers\MediaLibraryController;
+use App\Controllers\MediaMonitoringController;
+use App\Controllers\MeetingsController;
+use App\Controllers\NewsroomController;
+use App\Controllers\NotificationsController;
+use App\Controllers\ReportsController;
+use App\Controllers\SettingsController;
+use App\Controllers\SocialMediaController;
+use App\Controllers\TasksController;
+use App\Controllers\UsersController;
+use App\Controllers\VirtualOfficeController;
+
+/** @var \App\Core\Router $router */
+
+// Auth
+$router->get('/login', [AuthController::class, 'showLogin']);
+$router->post('/login', [AuthController::class, 'login'], ['csrf', 'rate:15']);
+$router->post('/logout', [AuthController::class, 'logout'], ['auth', 'csrf']);
+
+// Dashboard & Global Search
+$router->get('/', [DashboardController::class, 'index'], ['auth', 'can:dashboard.view']);
+$router->get('/virtual-office', [VirtualOfficeController::class, 'index'], ['auth', 'can:dashboard.view']);
+$router->get('/workspace', [DashboardController::class, 'workspace'], ['auth']);
+$router->get('/search', [DashboardController::class, 'search'], ['auth']);
+$router->get('/guide', [DashboardController::class, 'guide'], ['auth']);
+
+// Notifications
+$router->get('/notifications', [NotificationsController::class, 'index'], ['auth']);
+$router->post('/notifications/read-all', [NotificationsController::class, 'markAllRead'], ['auth', 'csrf']);
+$router->post('/notifications/preferences', [NotificationsController::class, 'savePreferences'], ['auth', 'csrf']);
+
+// AI Staff Office & Chat Workspace
+$router->get('/ai/office', [AIController::class, 'office'], ['auth', 'can:ai.use']);
+$router->get('/ai/agent/{slug}', [AIController::class, 'agentProfile'], ['auth', 'can:ai.use']);
+$router->get('/ai/chat', [AIController::class, 'chat'], ['auth', 'can:ai.use']);
+$router->get('/ai/messages/{id}/export', [AIController::class, 'exportMessage'], ['auth', 'can:ai.use']);
+$router->get('/ai/orchestrator', [AIController::class, 'orchestrator'], ['auth', 'can:ai.orchestrator']);
+
+// Newsroom
+$router->get('/newsroom', [NewsroomController::class, 'index'], ['auth', 'can:newsroom.view']);
+$router->post('/newsroom', [NewsroomController::class, 'store'], ['auth', 'csrf', 'can:newsroom.manage']);
+$router->post('/newsroom/press-release', [NewsroomController::class, 'storePressRelease'], ['auth', 'csrf', 'can:newsroom.manage']);
+$router->get('/newsroom/{id}', [NewsroomController::class, 'show'], ['auth', 'can:newsroom.view']);
+$router->post('/newsroom/{id}/update', [NewsroomController::class, 'update'], ['auth', 'csrf', 'can:newsroom.manage']);
+$router->post('/newsroom/{id}/workflow', [NewsroomController::class, 'workflow'], ['auth', 'csrf', 'can:newsroom.manage']);
+$router->get('/newsroom/{id}/export', [NewsroomController::class, 'exportArticle'], ['auth', 'can:newsroom.view']);
+$router->post('/newsroom/{id}/delete', [NewsroomController::class, 'delete'], ['auth', 'csrf', 'can:newsroom.manage']);
+
+// Social Media Center
+$router->get('/social-media', [SocialMediaController::class, 'index'], ['auth', 'can:social.view']);
+$router->post('/social-media', [SocialMediaController::class, 'store'], ['auth', 'csrf', 'can:social.manage']);
+$router->post('/social-media/{id}/status', [SocialMediaController::class, 'updateStatus'], ['auth', 'csrf', 'can:social.manage']);
+$router->post('/social-media/{id}/delete', [SocialMediaController::class, 'delete'], ['auth', 'csrf', 'can:social.manage']);
+$router->get('/social-media/export', [SocialMediaController::class, 'exportCsv'], ['auth', 'can:social.view']);
+
+// Creative Studio
+$router->get('/creative-studio', [CreativeStudioController::class, 'index'], ['auth', 'can:creative.view']);
+$router->post('/creative-studio', [CreativeStudioController::class, 'store'], ['auth', 'csrf', 'can:creative.manage']);
+$router->post('/creative-studio/{id}/delete', [CreativeStudioController::class, 'delete'], ['auth', 'csrf', 'can:creative.manage']);
+
+// Media Library
+$router->get('/media-library', [MediaLibraryController::class, 'index'], ['auth', 'can:media.view']);
+$router->post('/media-library/folder', [MediaLibraryController::class, 'createFolder'], ['auth', 'csrf', 'can:media.manage']);
+$router->post('/media-library/upload', [MediaLibraryController::class, 'upload'], ['auth', 'csrf', 'can:media.manage']);
+$router->post('/media-library/{id}/delete', [MediaLibraryController::class, 'delete'], ['auth', 'csrf', 'can:media.manage']);
+
+// Media Monitoring
+$router->get('/media-monitoring', [MediaMonitoringController::class, 'index'], ['auth', 'can:monitoring.view']);
+$router->post('/media-monitoring/source', [MediaMonitoringController::class, 'storeSource'], ['auth', 'csrf', 'can:monitoring.manage']);
+$router->post('/media-monitoring/fetch', [MediaMonitoringController::class, 'fetchSources'], ['auth', 'csrf', 'can:monitoring.manage']);
+$router->post('/media-monitoring/manual', [MediaMonitoringController::class, 'storeManual'], ['auth', 'csrf', 'can:monitoring.manage']);
+$router->get('/media-monitoring/export', [MediaMonitoringController::class, 'exportCsv'], ['auth', 'can:monitoring.view']);
+
+// Information Center
+$router->get('/information-center', [InformationCenterController::class, 'index'], ['auth', 'can:info.view']);
+$router->post('/information-center', [InformationCenterController::class, 'store'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/information-center/{id}/verify', [InformationCenterController::class, 'verify'], ['auth', 'csrf', 'can:info.verify']);
+
+// Task Management
+$router->get('/tasks', [TasksController::class, 'index'], ['auth', 'can:tasks.view']);
+$router->post('/tasks', [TasksController::class, 'store'], ['auth', 'csrf', 'can:tasks.manage']);
+$router->get('/tasks/{id}', [TasksController::class, 'show'], ['auth', 'can:tasks.view']);
+$router->post('/tasks/{id}/status', [TasksController::class, 'updateStatus'], ['auth', 'csrf', 'can:tasks.manage']);
+$router->post('/tasks/{id}/checklist', [TasksController::class, 'addChecklist'], ['auth', 'csrf', 'can:tasks.manage']);
+$router->post('/tasks/{id}/comment', [TasksController::class, 'addComment'], ['auth', 'csrf', 'can:tasks.manage']);
+$router->post('/tasks/{id}/attachment', [TasksController::class, 'uploadAttachment'], ['auth', 'csrf', 'can:tasks.manage']);
+$router->post('/tasks/{id}/delete', [TasksController::class, 'delete'], ['auth', 'csrf', 'can:tasks.manage']);
+
+// Administration
+$router->get('/administration', [AdministrationController::class, 'index'], ['auth', 'can:admin_office.view']);
+$router->post('/administration/incoming', [AdministrationController::class, 'storeIncoming'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/administration/outgoing', [AdministrationController::class, 'storeOutgoing'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/administration/memo', [AdministrationController::class, 'storeMemo'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/administration/document', [AdministrationController::class, 'storeDocument'], ['auth', 'csrf', 'can:admin_office.manage']);
+
+// Agenda & Meeting Management
+$router->get('/meetings', [MeetingsController::class, 'index'], ['auth', 'can:meetings.view']);
+$router->post('/meetings/agenda', [MeetingsController::class, 'storeAgenda'], ['auth', 'csrf', 'can:meetings.manage']);
+$router->post('/meetings', [MeetingsController::class, 'storeMeeting'], ['auth', 'csrf', 'can:meetings.manage']);
+$router->get('/meetings/{id}', [MeetingsController::class, 'show'], ['auth', 'can:meetings.view']);
+$router->post('/meetings/{id}/minutes', [MeetingsController::class, 'saveMinutes'], ['auth', 'csrf', 'can:meetings.manage']);
+$router->post('/meetings/{id}/action', [MeetingsController::class, 'addAction'], ['auth', 'csrf', 'can:meetings.manage']);
+
+// Knowledge Base (RAG)
+$router->get('/knowledge-base', [KnowledgeBaseController::class, 'index'], ['auth', 'can:kb.view']);
+$router->post('/knowledge-base', [KnowledgeBaseController::class, 'store'], ['auth', 'csrf', 'can:kb.manage']);
+$router->post('/knowledge-base/{id}/delete', [KnowledgeBaseController::class, 'delete'], ['auth', 'csrf', 'can:kb.manage']);
+
+// Reports & Analytics
+$router->get('/reports', [ReportsController::class, 'index'], ['auth', 'can:reports.view']);
+$router->get('/reports/export', [ReportsController::class, 'export'], ['auth', 'can:reports.export']);
+
+// System Administration
+$router->get('/system/users', [UsersController::class, 'index'], ['auth', 'can:system.users']);
+$router->post('/system/users', [UsersController::class, 'store'], ['auth', 'csrf', 'can:system.users']);
+$router->post('/system/users/{id}/update', [UsersController::class, 'update'], ['auth', 'csrf', 'can:system.users']);
+$router->post('/system/users/{id}/toggle', [UsersController::class, 'toggleStatus'], ['auth', 'csrf', 'can:system.users']);
+$router->post('/system/roles/{id}/permissions', [UsersController::class, 'updateRolePermissions'], ['auth', 'csrf', 'can:system.roles']);
+
+$router->get('/system/ai-config', [AIController::class, 'config'], ['auth', 'can:ai.configure']);
+$router->post('/system/ai-config/provider', [AIController::class, 'saveProvider'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/system/ai-config/model', [AIController::class, 'saveModel'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/system/ai-config/agent/{id}', [AIController::class, 'updateAgent'], ['auth', 'csrf', 'can:ai.configure']);
+
+$router->get('/system/automation', [AutomationController::class, 'index'], ['auth', 'can:system.automation']);
+$router->post('/system/automation', [AutomationController::class, 'store'], ['auth', 'csrf', 'can:system.automation']);
+$router->post('/system/automation/{id}/toggle', [AutomationController::class, 'toggle'], ['auth', 'csrf', 'can:system.automation']);
+$router->post('/system/automation/retry/{id}', [AutomationController::class, 'retryLog'], ['auth', 'csrf', 'can:system.automation']);
+
+$router->get('/system/settings', [SettingsController::class, 'index'], ['auth', 'can:system.settings']);
+$router->post('/system/settings', [SettingsController::class, 'save'], ['auth', 'csrf', 'can:system.settings']);
+$router->post('/system/backup/create', [SettingsController::class, 'createBackup'], ['auth', 'csrf', 'can:system.settings']);
+$router->get('/system/backup/download/{file}', [SettingsController::class, 'downloadBackup'], ['auth', 'can:system.settings']);
+
+$router->get('/system/audit', [AuditController::class, 'index'], ['auth', 'can:system.audit']);
+$router->get('/system/audit/export', [AuditController::class, 'exportCsv'], ['auth', 'can:system.audit']);

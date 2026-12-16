@@ -1,0 +1,46 @@
+{
+  "name": "PMI HUMAS AI OFFICE - Notifikasi Event ke Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pmi-humas-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-pmi-events",
+      "name": "PMI Office Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_DEFAULT_CHAT_ID }}",
+        "text": "=[PMI HUMAS AI OFFICE]\nEvent: {{ $json.body.event }}\nWaktu: {{ $json.body.timestamp }}\nDetail: {{ JSON.stringify($json.body.data) }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-send",
+      "name": "Kirim ke Telegram Humas",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [520, 300]
+    }
+  ],
+  "connections": {
+    "PMI Office Webhook": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke Telegram Humas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

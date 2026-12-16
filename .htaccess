@@ -1,0 +1,13 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct access to sensitive directories and files
+    RewriteRule ^(\.env|composer\.|README\.md) - [F,L]
+    RewriteRule ^(app|config|database|modules|routes|storage|cron|scripts|tests)(/|$) - [F,L]
+
+    # Route everything else to public/
+    RewriteCond %{REQUEST_URI} !/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
