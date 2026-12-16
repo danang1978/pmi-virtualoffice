@@ -100,12 +100,14 @@ final class DocumentParserService
 
     private static function extractPdf(string $path): string
     {
-        // Use pdftotext if installed on Ubuntu server
-        $bin = trim((string) @shell_exec('which pdftotext 2>/dev/null'));
-        if ($bin !== '' && is_executable($bin)) {
-            $out = @shell_exec(escapeshellcmd($bin) . ' ' . escapeshellarg($path) . ' - 2>/dev/null');
-            if (is_string($out) && trim($out) !== '') {
-                return trim($out);
+        // Use pdftotext if installed and shell_exec is enabled on server
+        if (function_exists('shell_exec')) {
+            $bin = trim((string) @shell_exec('which pdftotext 2>/dev/null'));
+            if ($bin !== '' && is_executable($bin)) {
+                $out = @shell_exec(escapeshellcmd($bin) . ' ' . escapeshellarg($path) . ' - 2>/dev/null');
+                if (is_string($out) && trim($out) !== '') {
+                    return trim($out);
+                }
             }
         }
 
@@ -125,6 +127,9 @@ final class DocumentParserService
 
     private static function extractImageOcr(string $path): string
     {
+        if (!function_exists('shell_exec')) {
+            return '';
+        }
         $bin = trim((string) @shell_exec('which tesseract 2>/dev/null'));
         if ($bin !== '' && is_executable($bin)) {
             $out = @shell_exec(escapeshellcmd($bin) . ' ' . escapeshellarg($path) . ' stdout -l ind+eng 2>/dev/null');

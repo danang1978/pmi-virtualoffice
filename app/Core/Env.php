@@ -35,9 +35,9 @@ final class Env
                 $val = substr($val, 1, -1);
             }
             self::$vars[$key] = $val;
-            if (getenv($key) === false) {
-                putenv("{$key}={$val}");
-                $_ENV[$key] = $val;
+            $_ENV[$key] = $val;
+            if (function_exists('putenv') && (!function_exists('getenv') || getenv($key) === false)) {
+                @putenv("{$key}={$val}");
             }
         }
         self::$loaded = true;
@@ -48,7 +48,10 @@ final class Env
         if (array_key_exists($key, self::$vars)) {
             return self::$vars[$key];
         }
-        $val = getenv($key);
+        if (array_key_exists($key, $_ENV)) {
+            return $_ENV[$key];
+        }
+        $val = function_exists('getenv') ? getenv($key) : false;
         return $val !== false ? $val : $default;
     }
 }
