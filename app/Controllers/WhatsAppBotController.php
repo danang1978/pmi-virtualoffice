@@ -84,6 +84,7 @@ final class WhatsAppBotController
         ];
 
         $token = trim((string) ($b['wagw_token'] ?? ''));
+        $token = preg_replace('/^Bearer\s+/i', '', $token) ?? $token;
         if ($token !== '' && $token !== '********') {
             $data['wagw_token_encrypted'] = encrypt_secret($token);
         }
@@ -668,9 +669,14 @@ final class WhatsAppBotController
         $baseUrl = rtrim((string) ($settings['wagw_base_url'] ?? ''), '/');
         $device = trim((string) ($settings['wagw_device_key'] ?? ''));
         $token = !empty($settings['wagw_token_encrypted']) ? decrypt_secret((string) $settings['wagw_token_encrypted']) : '';
+        $token = preg_replace('/^Bearer\s+/i', '', trim($token)) ?? trim($token);
 
-        if ($baseUrl === '' || $device === '' || $token === '') {
-            return ['success' => false, 'error' => 'WAGW Base URL, Device Key, atau Bearer Token belum dikonfigurasi.'];
+        $missing = [];
+        if ($baseUrl === '') $missing[] = 'WAGW Base URL';
+        if ($device === '') $missing[] = 'Device Key';
+        if ($token === '') $missing[] = 'Bearer Token';
+        if (!empty($missing)) {
+            return ['success' => false, 'error' => 'Field WAGW belum terisi: ' . implode(', ', $missing) . '. Pastikan sudah klik "Simpan Pengaturan".'];
         }
 
         $ch = curl_init($baseUrl . '/api/v1/messages/send');

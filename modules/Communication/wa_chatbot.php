@@ -167,6 +167,9 @@
                 <input type="password" name="wagw_hmac_secret" class="form-control form-control-sm" placeholder="Kosongkan jika tidak mengubah">
               </div>
             </div>
+            <div class="mt-3 text-end">
+              <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan &amp; Kredensial WAGW</button>
+            </div>
           </div>
         </div>
       </div>
