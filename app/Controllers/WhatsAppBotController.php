@@ -50,6 +50,7 @@ final class WhatsAppBotController
             'messages' => $messages,
             'agents' => $agents,
             'stats' => $stats,
+            'waGroups' => self::getKnownGroups(),
             'n8nReplyEndpoint' => $baseUrl . '/api/wa-bot/reply',
             'directWebhookEndpoint' => $baseUrl . '/api/webhooks/wagw',
         ]);
@@ -709,6 +710,148 @@ final class WhatsAppBotController
     {
         $ctrl = new self();
         return $ctrl->sendViaWagw($settings, $target, $message);
+    }
+
+    public static function getKnownGroups(): array
+    {
+        $map = [];
+
+        // 1. Cached synced groups from WAGW
+        $row = Database::fetch("SELECT setting_value FROM settings WHERE setting_key = 'wa_known_groups' LIMIT 1");
+        if ($row && !empty($row['setting_value'])) {
+            $decoded = json_decode((string) $row['setting_value'], true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $g) {
+                    if (!empty($g['jid'])) {
+                        $map[$g['jid']] = $g['name'] ?: $g['jid'];
+                    }
+                }
+            }
+        }
+
+        // 2. Groups from wa_bot_rules
+        foreach (Database::fetchAll("SELECT jid_or_phone, label FROM wa_bot_rules WHERE chat_type = 'group'") as $r) {
+            if (!empty($r['jid_or_phone']) && !isset($map[$r['jid_or_phone']])) {
+                $map[$r['jid_or_phone']] = $r['label'] ?: $r['jid_or_phone'];
+            }
+        }
+
+        // 3. Groups from employees & wa_messages
+        $defaultLabels = [
+            '62818296667-1633141696@g.us' => 'Grup Pengurus PMI',
+            '62818296667-1632226440@g.us' => 'Grup Pegawai PMI',
+        ];
+        try {
+            foreach (Database::fetchAll("SELECT DISTINCT wa_group_jid FROM employees WHERE wa_group_jid IS NOT NULL AND wa_group_jid != ''") as $e) {
+                $jid = (string) $e['wa_group_jid'];
+                if (!isset($map[$jid])) {
+                    $map[$jid] = $defaultLabels[$jid] ?? $jid;
+                }
+            }
+        } catch (\Throwable) {
+        }
+        try {
+            foreach (Database::fetchAll("SELECT DISTINCT chat_jid FROM wa_messages WHERE chat_type = 'group' AND chat_jid IS NOT NULL AND chat_jid LIKE '%@g.us%'") as $m) {
+                $jid = (string) $m['chat_jid'];
+                if (!isset($map[$jid])) {
+                    $map[$jid] = $defaultLabels[$jid] ?? $jid;
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        $result = [];
+        foreach ($map as $jid => $name) {
+            $result[] = ['jid' => $jid, 'name' => $name];
+        }
+        usort($result, fn($a, $b) => strcmp($a['name'], $b['name']));
+        return $result;
+    }
+
+    public function syncGroups(Request $request): void
+    {
+        $settings = $this->getSettings();
+        $baseUrl = rtrim((string) ($settings['wagw_base_url'] ?? ''), '/');
+        $device = trim((string) ($settings['wagw_device_key'] ?? ''));
+        $token = !empty($settings['wagw_token_encrypted']) ? decrypt_secret((string) $settings['wagw_token_encrypted']) : '';
+        $token = preg_replace('/^Bearer\s+/i', '', trim($token)) ?? trim($token);
+
+        if ($baseUrl === '' || $device === '' || $token === '') {
+            Response::json(['success' => false, 'message' => 'WAGW Base URL, Device Key, atau Bearer Token belum terisi.'], 422);
+        }
+
+        $endpoints = [
+            "{$baseUrl}/api/v1/groups?device=" . urlencode($device),
+            "{$baseUrl}/api/v1/devices/" . urlencode($device) . "/groups",
+            "{$baseUrl}/api/v1/contacts/groups?device=" . urlencode($device),
+        ];
+
+        $groups = [];
+        $lastErr = 'Tidak ada endpoint grup WAGW yang merespons daftar grup.';
+        foreach ($endpoints as $ep) {
+            $ch = curl_init($ep);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 15,
+                CURLOPT_HTTPHEADER => [
+                    'Authorization: Bearer ' . $token,
+                    'Accept: application/json',
+                ],
+            ]);
+            $raw = curl_exec($ch);
+            $err = curl_error($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($err !== '') {
+                $lastErr = $err;
+                continue;
+            }
+            if ($code >= 200 && $code < 300 && is_string($raw)) {
+                $json = json_decode($raw, true);
+                $list = $json['data'] ?? $json['groups'] ?? (is_array($json) && array_is_list($json) ? $json : []);
+                if (is_array($list) && !empty($list)) {
+                    foreach ($list as $g) {
+                        if (!is_array($g)) {
+                            continue;
+                        }
+                        $jid = (string) ($g['jid'] ?? $g['id'] ?? $g['group_jid'] ?? '');
+                        $name = trim((string) ($g['name'] ?? $g['subject'] ?? $g['title'] ?? $jid));
+                        if ($jid !== '') {
+                            $groups[] = ['jid' => $jid, 'name' => $name];
+                        }
+                    }
+                    if (!empty($groups)) {
+                        break;
+                    }
+                }
+            } else {
+                $lastErr = "HTTP {$code}";
+            }
+        }
+
+        if (empty($groups)) {
+            Response::json([
+                'success' => false,
+                'message' => "Gagal menarik daftar grup dari WAGW ({$lastErr}). Anda tetap dapat menambahkan nama & JID grup di tab Whitelist/Blacklist agar muncul di dropdown.",
+                'groups' => self::getKnownGroups(),
+            ]);
+        }
+
+        $val = json_encode($groups, JSON_UNESCAPED_UNICODE);
+        $exists = Database::fetch("SELECT id FROM settings WHERE setting_key = 'wa_known_groups'");
+        if ($exists) {
+            Database::update('settings', ['setting_value' => $val, 'updated_by' => Auth::id()], 'id = ?', [(int) $exists['id']]);
+        } else {
+            Database::insert('settings', ['setting_group' => 'wa_chatbot', 'setting_key' => 'wa_known_groups', 'setting_value' => $val, 'updated_by' => Auth::id()]);
+        }
+
+        AuditLogger::log('wa_groups_synced', 'wa_chatbot', 'settings', 'wa_known_groups', 'Menarik ' . count($groups) . ' grup WA dari WAGW');
+        Response::json([
+            'success' => true,
+            'message' => 'Berhasil menyinkronkan ' . count($groups) . ' grup WA yang diikuti bot!',
+            'groups' => self::getKnownGroups(),
+        ]);
     }
 
     private function sendViaWagw(array $settings, string $target, string $message): array

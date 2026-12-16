@@ -49,6 +49,7 @@ $router->post('/api/meetings/{id}/summarize-ai', [MeetingsController::class, 'su
 $router->post('/api/knowledge-base/ask', [KnowledgeBaseController::class, 'askRag'], ['auth', 'csrf', 'can:kb.view', 'rate:30']);
 
 // Reporting & System APIs
+$router->post('/api/wa-chatbot/sync-groups', [WhatsAppBotController::class, 'syncGroups'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/api/reports/ai-summary', [ReportsController::class, 'aiExecutiveSummary'], ['auth', 'csrf', 'can:reports.view', 'rate:20']);
 $router->post('/api/system/test-telegram', [SettingsController::class, 'testTelegram'], ['auth', 'csrf', 'can:system.settings']);
 $router->post('/api/system/automation/{id}/test', [AutomationController::class, 'test'], ['auth', 'csrf', 'can:system.automation']);

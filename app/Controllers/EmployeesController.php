@@ -84,6 +84,7 @@ final class EmployeesController
             'monthBirthdays' => $monthBirthdays,
             'departments' => $departments,
             'waSettings' => $waSettings,
+            'waGroups' => WhatsAppBotController::getKnownGroups(),
             'deptId' => $deptId,
             'typeFilter' => $typeFilter,
             'statusFilter' => $statusFilter,

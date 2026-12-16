@@ -3,9 +3,12 @@
     <h4 class="fw-bold mb-1"><i class="fa-brands fa-whatsapp text-success me-2"></i>WhatsApp AI Chatbot — Pengaturan Grup &amp; Personal</h4>
     <p class="text-muted small mb-0">Kelola aturan chatbot WhatsApp (Grup vs Personal), whitelist/blacklist, System Prompt, RAG Knowledge Base, dan log percakapan dari satu dashboard</p>
   </div>
-  <span class="badge bg-<?= !empty($settings['is_enabled']) ? 'success' : 'secondary' ?> fs-6 px-3 py-2">
-    <?= !empty($settings['is_enabled']) ? 'Chatbot AKTIF' : 'Chatbot NONAKTIF' ?>
-  </span>
+  <div class="d-flex align-items-center gap-2">
+    <button type="button" class="btn btn-outline-success btn-sm" id="btnSyncGroupsChat"><i class="fa-solid fa-rotate me-1"></i>Sync Grup WA Bot (<?= count($waGroups ?? []) ?>)</button>
+    <span class="badge bg-<?= !empty($settings['is_enabled']) ? 'success' : 'secondary' ?> fs-6 px-3 py-2">
+      <?= !empty($settings['is_enabled']) ? 'Chatbot AKTIF' : 'Chatbot NONAKTIF' ?>
+    </span>
+  </div>
 </div>
 
 <!-- Stats Row -->
@@ -288,7 +291,15 @@
               <option value="private">Kontak Personal (Nomor HP)</option>
             </select>
           </div>
-          <div class="mb-2"><label class="form-label small fw-semibold">Group JID atau Nomor HP *</label><input type="text" name="jid_or_phone" class="form-control form-control-sm" placeholder="cth: 120363xxxx@g.us atau 628123456789" required></div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold">Group JID atau Nomor HP *</label>
+            <input type="text" name="jid_or_phone" list="waGroupsDatalist" class="form-control form-control-sm" placeholder="Pilih grup WA atau ketik 628123456789" required>
+            <datalist id="waGroupsDatalist">
+              <?php foreach (($waGroups ?? []) as $wg): ?>
+                <option value="<?= e($wg['jid']) ?>"><?= e($wg['name']) ?></option>
+              <?php endforeach; ?>
+            </datalist>
+          </div>
           <div class="mb-2"><label class="form-label small fw-semibold">Nama Grup / Label Kontak *</label><input type="text" name="label" class="form-control form-control-sm" placeholder="cth: Grup Posko PMI Jateng" required></div>
           <div class="mb-2">
             <label class="form-label small fw-semibold">Aksi Aturan</label>
@@ -357,7 +368,7 @@
     <div class="card-enterprise p-3 mb-3">
       <form method="POST" action="<?= e(url('/wa-chatbot/send')) ?>" class="row g-2 align-items-end">
         <?= csrf_field() ?>
-        <div class="col-md-3"><label class="form-label small fw-semibold">Kirim WA Manual — Target (HP / Group JID)</label><input type="text" name="target" class="form-control form-control-sm" placeholder="62812xxxx atau 120363xxxx@g.us" required></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Kirim WA Manual — Target (HP / Grup WA)</label><input type="text" name="target" list="waGroupsDatalist" class="form-control form-control-sm" placeholder="Pilih grup WA atau ketik 62812xxxx" required></div>
         <div class="col-md-7"><label class="form-label small fw-semibold">Isi Pesan</label><input type="text" name="message" class="form-control form-control-sm" placeholder="Tulis pesan WhatsApp..." required></div>
         <div class="col-md-2"><button type="submit" class="btn btn-success btn-sm w-100"><i class="fa-brands fa-whatsapp me-1"></i>Kirim WA</button></div>
       </form>
@@ -431,3 +442,15 @@
     </div>
   </div>
 </div>
+
+<script>
+document.getElementById('btnSyncGroupsChat')?.addEventListener('click', async function () {
+  this.disabled = true;
+  this.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Menyinkronkan...';
+  const res = await PMI.api('/api/wa-chatbot/sync-groups', { method: 'POST' });
+  this.disabled = false;
+  this.innerHTML = '<i class="fa-solid fa-rotate me-1"></i>Sync Grup WA Bot';
+  PMI.toast(res.success ? 'success' : 'warning', res.message || 'Selesai');
+  if (res.success) setTimeout(() => location.reload(), 900);
+});
+</script>

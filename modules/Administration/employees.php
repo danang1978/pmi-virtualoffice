@@ -4,6 +4,7 @@
     <p class="text-muted small mb-0">Bedakan Pegawai &amp; Pengurus, atur status Aktif/Nonaktif (nonaktif tidak ikut chatbot &amp; ucapan ulang tahun), dan kelola grup WA per orang</p>
   </div>
   <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-outline-success btn-sm" id="btnSyncWaGroups"><i class="fa-brands fa-whatsapp me-1"></i>Sync Grup WA Bot</button>
     <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#importCsvModal"><i class="fa-solid fa-file-import me-1"></i>Import CSV</button>
     <a href="<?= e(url('/employees/export')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-csv me-1"></i>Export CSV</a>
     <button class="btn btn-pmi btn-sm" data-bs-toggle="modal" data-bs-target="#addEmpModal"><i class="fa-solid fa-user-plus me-1"></i>Tambah Data</button>
@@ -70,7 +71,12 @@
       <div class="row g-2 mb-2">
         <div class="col-md-6">
           <label class="form-label small fw-semibold mb-1">Grup WA Cadangan (jika Grup per orang kosong)</label>
-          <input type="text" name="birthday_group_jid" class="form-control form-control-sm" value="<?= e($waSettings['birthday_group_jid'] ?? '') ?>" placeholder="cth: 62818296667-1632226440@g.us">
+          <select name="birthday_group_jid" class="form-select form-select-sm">
+            <option value="">-- Tidak pakai grup cadangan --</option>
+            <?php foreach (($waGroups ?? []) as $wg): ?>
+              <option value="<?= e($wg['jid']) ?>" <?= ($waSettings['birthday_group_jid'] ?? '') === $wg['jid'] ? 'selected' : '' ?>><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
+            <?php endforeach; ?>
+          </select>
         </div>
         <div class="col-md-6 d-flex align-items-end">
           <div class="small text-muted">Variabel: <code>{nama}</code> <code>{jabatan}</code> <code>{unit}</code> <code>{bagian}</code> <code>{seksi}</code> <code>{usia}</code> <code>{organisasi}</code></div>
@@ -196,7 +202,23 @@
                     <div class="col-md-6"><label class="form-label small fw-semibold">No. WhatsApp (628...)</label><input type="text" name="phone_wa" class="form-control form-control-sm" value="<?= e($emp['phone_wa']) ?>"></div>
                     <div class="col-md-6"><label class="form-label small fw-semibold">Tanggal Lahir</label><input type="date" name="birth_date" class="form-control form-control-sm" value="<?= e($emp['birth_date']) ?>"></div>
                   </div>
-                  <div class="mb-2"><label class="form-label small fw-semibold">Nomor Grup WhatsApp (untuk ucapan grup)</label><input type="text" name="wa_group_jid" class="form-control form-control-sm" value="<?= e($emp['wa_group_jid']) ?>" placeholder="62818296667-...@g.us"></div>
+                  <div class="mb-2">
+                    <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
+                    <select name="wa_group_jid" class="form-select form-select-sm">
+                      <option value="">-- Tanpa Grup WA (Hanya Japri) --</option>
+                      <?php
+                        $curJid = (string) ($emp['wa_group_jid'] ?? '');
+                        $foundCur = false;
+                        foreach (($waGroups ?? []) as $wg):
+                          if ($wg['jid'] === $curJid) $foundCur = true;
+                      ?>
+                        <option value="<?= e($wg['jid']) ?>" <?= $curJid === $wg['jid'] ? 'selected' : '' ?>><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
+                      <?php endforeach; ?>
+                      <?php if ($curJid !== '' && !$foundCur): ?>
+                        <option value="<?= e($curJid) ?>" selected><?= e($curJid) ?></option>
+                      <?php endif; ?>
+                    </select>
+                  </div>
                   <label class="form-check small"><input class="form-check-input" type="checkbox" name="is_active" <?= $emp['is_active'] ? 'checked' : '' ?>> Status Aktif (centang agar aktif di chatbot &amp; ucapan ulang tahun)</label>
                 </div>
                 <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan</button></div>
@@ -238,7 +260,15 @@
           <div class="col-md-6"><label class="form-label small fw-semibold">No. WhatsApp</label><input type="text" name="phone_wa" class="form-control form-control-sm" placeholder="0812xxx / 62812xxx"></div>
           <div class="col-md-6"><label class="form-label small fw-semibold">Tanggal Lahir *</label><input type="date" name="birth_date" class="form-control form-control-sm" required></div>
         </div>
-        <div class="mb-2"><label class="form-label small fw-semibold">Nomor Grup WhatsApp (JID Grup)</label><input type="text" name="wa_group_jid" class="form-control form-control-sm" placeholder="62818296667-1632226440@g.us"></div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
+          <select name="wa_group_jid" class="form-select form-select-sm">
+            <option value="">-- Tanpa Grup WA (Hanya Japri) --</option>
+            <?php foreach (($waGroups ?? []) as $wg): ?>
+              <option value="<?= e($wg['jid']) ?>"><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
+            <?php endforeach; ?>
+          </select>
+        </div>
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan</button></div>
     </form>
@@ -259,3 +289,15 @@
     </form>
   </div>
 </div>
+
+<script>
+document.getElementById('btnSyncWaGroups')?.addEventListener('click', async function () {
+  this.disabled = true;
+  this.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Menyinkronkan...';
+  const res = await PMI.api('/api/wa-chatbot/sync-groups', { method: 'POST' });
+  this.disabled = false;
+  this.innerHTML = '<i class="fa-brands fa-whatsapp me-1"></i>Sync Grup WA Bot';
+  PMI.toast(res.success ? 'success' : 'warning', res.message || 'Selesai');
+  if (res.success) setTimeout(() => location.reload(), 900);
+});
+</script>
