@@ -73,7 +73,7 @@
           <input type="text" name="birthday_group_jid" class="form-control form-control-sm" value="<?= e($waSettings['birthday_group_jid'] ?? '') ?>" placeholder="cth: 62818296667-1632226440@g.us">
         </div>
         <div class="col-md-6 d-flex align-items-end">
-          <div class="small text-muted">Variabel: <code>{nama}</code> <code>{jabatan}</code> <code>{unit}</code> <code>{usia}</code> <code>{organisasi}</code></div>
+          <div class="small text-muted">Variabel: <code>{nama}</code> <code>{jabatan}</code> <code>{unit}</code> <code>{bagian}</code> <code>{seksi}</code> <code>{usia}</code> <code>{organisasi}</code></div>
         </div>
       </div>
       <div class="row g-2 mb-2">
@@ -120,7 +120,7 @@
   <?php else: ?>
     <div class="table-responsive">
       <table class="table table-hover table-sm align-middle mb-0">
-        <thead><tr><th>Nama</th><th>Kategori</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Grup WA Tujuan</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Kategori</th><th>Unit / Bagian / Seksi</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
         <tbody>
           <?php foreach ($employees as $emp): ?>
           <tr class="<?= !$emp['is_active'] ? 'opacity-50' : '' ?>">
@@ -133,9 +133,14 @@
                 <?= e($emp['person_type']) ?>
               </span>
             </td>
+            <td class="small">
+              <?php
+                $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
+                echo !empty($ubs) ? e(implode(' / ', $ubs)) : '<span class="text-muted">-</span>';
+              ?>
+            </td>
             <td class="small"><code><?= e($emp['phone_wa'] ?: '-') ?></code></td>
             <td class="small text-nowrap"><?= e(format_date_id($emp['birth_date'])) ?></td>
-            <td class="small"><code style="font-size:0.7rem;"><?= e($emp['wa_group_jid'] ?: '-') ?></code></td>
             <td>
               <?php if ($emp['is_active']): ?>
                 <span class="badge bg-success">Aktif</span>
@@ -175,8 +180,13 @@
                     <div class="col-md-8"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" value="<?= e($emp['name']) ?>" required></div>
                   </div>
                   <div class="row g-2 mb-2">
+                    <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" class="form-control form-control-sm" value="<?= e($emp['unit_name'] ?? '') ?>" placeholder="cth: Markas / UDD"></div>
+                    <div class="col-md-4"><label class="form-label small fw-semibold">Bagian</label><input type="text" name="bagian_name" class="form-control form-control-sm" value="<?= e($emp['bagian_name'] ?? '') ?>" placeholder="cth: Humas & Infokom"></div>
+                    <div class="col-md-4"><label class="form-label small fw-semibold">Seksi</label><input type="text" name="seksi_name" class="form-control form-control-sm" value="<?= e($emp['seksi_name'] ?? '') ?>" placeholder="cth: IT / Posko"></div>
+                  </div>
+                  <div class="row g-2 mb-2">
                     <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" class="form-control form-control-sm" value="<?= e($emp['position']) ?>"></div>
-                    <div class="col-md-6"><label class="form-label small fw-semibold">Unit Kerja</label>
+                    <div class="col-md-6"><label class="form-label small fw-semibold">Departemen Sistem</label>
                       <select name="department_id" class="form-select form-select-sm">
                         <?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>" <?= (int) $emp['department_id'] === (int) $d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option><?php endforeach; ?>
                       </select>
@@ -214,8 +224,13 @@
           <div class="col-md-8"><label class="form-label small fw-semibold">Nama Lengkap *</label><input type="text" name="name" class="form-control form-control-sm" required></div>
         </div>
         <div class="row g-2 mb-2">
+          <div class="col-md-4"><label class="form-label small fw-semibold">Unit</label><input type="text" name="unit_name" class="form-control form-control-sm" placeholder="cth: Markas / UDD"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Bagian</label><input type="text" name="bagian_name" class="form-control form-control-sm" placeholder="cth: Humas & Infokom"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Seksi</label><input type="text" name="seksi_name" class="form-control form-control-sm" placeholder="cth: IT / Posko"></div>
+        </div>
+        <div class="row g-2 mb-2">
           <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" class="form-control form-control-sm"></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">Unit Kerja</label>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Departemen Sistem</label>
             <select name="department_id" class="form-select form-select-sm"><?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>"><?= e($d['name']) ?></option><?php endforeach; ?></select>
           </div>
         </div>

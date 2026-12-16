@@ -606,12 +606,16 @@ final class WhatsAppBotController
 
                 // 3. List / Display active data
                 $emps = Database::fetchAll(
-                    "SELECT e.name, e.person_type, e.position FROM employees e
+                    "SELECT e.name, e.person_type, e.position, e.unit_name, e.bagian_name, e.seksi_name FROM employees e
                      WHERE e.deleted_at IS NULL AND e.is_active = 1 {$typeWhere}
                      ORDER BY e.person_type DESC, e.name ASC LIMIT 50"
                 );
                 $lines = array_map(
-                    fn($e, $i) => ($i + 1) . ". *{$e['name']}*" . ($targetType === 'all' ? ' (' . ucfirst((string) $e['person_type']) . ')' : ''),
+                    function ($e, $i) use ($targetType): string {
+                        $ubs = array_filter([$e['unit_name'] ?? '', $e['bagian_name'] ?? '', $e['seksi_name'] ?? '']);
+                        $meta = !empty($ubs) ? ' — ' . implode(' / ', $ubs) : ($targetType === 'all' ? ' (' . ucfirst((string) $e['person_type']) . ')' : '');
+                        return ($i + 1) . ". *{$e['name']}*{$meta}";
+                    },
                     $emps,
                     array_keys($emps)
                 );

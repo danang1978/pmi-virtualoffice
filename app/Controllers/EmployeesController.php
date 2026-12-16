@@ -37,9 +37,9 @@ final class EmployeesController
             $sql .= ' AND e.is_active = 0';
         }
         if ($q !== '') {
-            $sql .= ' AND (e.name LIKE ? OR e.nip LIKE ? OR e.position LIKE ? OR e.phone_wa LIKE ?)';
+            $sql .= ' AND (e.name LIKE ? OR e.nip LIKE ? OR e.position LIKE ? OR e.phone_wa LIKE ? OR e.unit_name LIKE ? OR e.bagian_name LIKE ? OR e.seksi_name LIKE ?)';
             $like = "%{$q}%";
-            array_push($params, $like, $like, $like, $like);
+            array_push($params, $like, $like, $like, $like, $like, $like, $like);
         }
         $sql .= ' ORDER BY e.is_active DESC, e.person_type DESC, e.name ASC';
         $employees = Database::fetchAll($sql, $params);
@@ -105,6 +105,9 @@ final class EmployeesController
         $id = Database::insert('employees', [
             'department_id' => (int) $request->input('department_id', 1) ?: null,
             'person_type' => $personType,
+            'unit_name' => trim((string) $request->input('unit_name', '')) ?: null,
+            'bagian_name' => trim((string) $request->input('bagian_name', '')) ?: null,
+            'seksi_name' => trim((string) $request->input('seksi_name', '')) ?: null,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => $name,
             'position' => trim((string) $request->input('position', '')) ?: ($personType === 'pengurus' ? 'Pengurus' : 'Pegawai'),
@@ -131,6 +134,9 @@ final class EmployeesController
         Database::update('employees', [
             'department_id' => (int) $request->input('department_id', 1) ?: null,
             'person_type' => $personType,
+            'unit_name' => trim((string) $request->input('unit_name', '')) ?: null,
+            'bagian_name' => trim((string) $request->input('bagian_name', '')) ?: null,
+            'seksi_name' => trim((string) $request->input('seksi_name', '')) ?: null,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => trim((string) $request->input('name', '')),
             'position' => trim((string) $request->input('position', '')) ?: null,
@@ -210,10 +216,16 @@ final class EmployeesController
             }
             $position = trim((string) ($row[5] ?? '')) ?: ($personType === 'pengurus' ? 'Pengurus' : 'Pegawai');
             $isActive = isset($row[6]) && trim((string) $row[6]) !== '' ? ((int) trim((string) $row[6]) ? 1 : 0) : 1;
+            $unitName = trim((string) ($row[7] ?? '')) ?: null;
+            $bagianName = trim((string) ($row[8] ?? '')) ?: null;
+            $seksiName = trim((string) ($row[9] ?? '')) ?: null;
 
             $existing = Database::fetch('SELECT id FROM employees WHERE name = ? AND deleted_at IS NULL LIMIT 1', [$name]);
             $payload = [
                 'person_type' => $personType,
+                'unit_name' => $unitName,
+                'bagian_name' => $bagianName,
+                'seksi_name' => $seksiName,
                 'name' => $name,
                 'position' => $position,
                 'employment_status' => $personType === 'pengurus' ? 'pengurus' : 'tetap',
@@ -266,12 +278,12 @@ final class EmployeesController
     public function exportCsv(Request $request): void
     {
         $rows = Database::fetchAll(
-            'SELECT e.name, e.phone_wa, DATE_FORMAT(e.birth_date, "%d/%m/%Y"), e.wa_group_jid, e.person_type, e.position, e.is_active
+            'SELECT e.name, e.phone_wa, DATE_FORMAT(e.birth_date, "%d/%m/%Y"), e.wa_group_jid, e.person_type, e.position, e.is_active, e.unit_name, e.bagian_name, e.seksi_name
              FROM employees e WHERE e.deleted_at IS NULL ORDER BY e.person_type DESC, e.name ASC'
         );
         ExportService::sendCsv(
             'data-pegawai-pengurus-' . date('Ymd') . '.csv',
-            ['Nama', 'Nomor WhatsApp', 'Tanggal Ulang Tahun', 'Nomor Grup WhatsApp', 'Kategori', 'Jabatan', 'Aktif'],
+            ['Nama', 'Nomor WhatsApp', 'Tanggal Ulang Tahun', 'Nomor Grup WhatsApp', 'Kategori', 'Jabatan', 'Aktif', 'Unit', 'Bagian', 'Seksi'],
             array_map('array_values', $rows)
         );
     }
@@ -312,7 +324,9 @@ final class EmployeesController
             $vars = [
                 '{nama}' => $emp['name'],
                 '{jabatan}' => $emp['position'] ?: ucfirst((string) $emp['person_type']),
-                '{unit}' => $emp['department_name'] ?: 'Kantor',
+                '{unit}' => $emp['unit_name'] ?: ($emp['department_name'] ?: 'Kantor'),
+                '{bagian}' => $emp['bagian_name'] ?: '-',
+                '{seksi}' => $emp['seksi_name'] ?: '-',
                 '{organisasi}' => $orgName,
                 '{usia}' => (string) $age,
             ];

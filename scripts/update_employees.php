@@ -21,9 +21,12 @@ foreach (['002_wa_chatbot.sql', '003_wa_bot_responses.sql', '004_employees_birth
 
 $pdo->exec("ALTER TABLE wa_bot_responses MODIFY COLUMN source_type ENUM('static_text','db_agendas','db_news','db_info_verified','db_tasks','db_employees') NOT NULL DEFAULT 'static_text'");
 
-// Add person_type & wa_group_jid to employees if missing
+// Add person_type, unit_name, bagian_name, seksi_name & wa_group_jid to employees if missing
 $empCols = [
     'person_type' => "ENUM('pegawai','pengurus') NOT NULL DEFAULT 'pegawai' AFTER department_id",
+    'unit_name' => "VARCHAR(150) NULL AFTER person_type",
+    'bagian_name' => "VARCHAR(150) NULL AFTER unit_name",
+    'seksi_name' => "VARCHAR(150) NULL AFTER bagian_name",
     'wa_group_jid' => "VARCHAR(160) NULL AFTER phone_wa",
 ];
 foreach ($empCols as $col => $def) {
