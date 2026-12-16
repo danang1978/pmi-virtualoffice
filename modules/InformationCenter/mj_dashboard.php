@@ -16,15 +16,16 @@
   <div class="col-6 col-md-3"><div class="card-enterprise p-3"><div class="kpi-label">Selesai</div><div class="kpi-value text-success"><?= (int) ($counts['completed'] ?? 0) ?></div></div></div>
 </div>
 
-<!-- Config Card: Grup WA Tujuan & Link Form -->
-<div class="row g-3 mb-4">
+<!-- Config Card: Grup WA Tujuan, Personil Posko Piket & Link Form -->
+<form method="POST" action="<?= e(url('/layanan-mj/config')) ?>" class="row g-3 mb-4">
+  <?= csrf_field() ?>
+  <input type="hidden" name="piket_form_submitted" value="1">
   <div class="col-lg-7">
-    <form method="POST" action="<?= e(url('/layanan-mj/config')) ?>" class="card-enterprise p-3 h-100">
-      <?= csrf_field() ?>
-      <h6 class="fw-bold mb-2"><i class="fa-brands fa-whatsapp text-success me-2"></i>Grup WhatsApp Tujuan Layanan MJ (Auto-Share)</h6>
-      <div class="row g-2 align-items-end">
-        <div class="col-md-6">
-          <label class="form-label small fw-semibold mb-1">Pilih dari Grup WA yang Diikuti Bot</label>
+    <div class="card-enterprise p-3 h-100">
+      <h6 class="fw-bold mb-2"><i class="fa-brands fa-whatsapp text-success me-2"></i>Grup WA Layanan MJ &amp; Personil Posko Piket</h6>
+      <div class="row g-2 mb-3">
+        <div class="col-md-7">
+          <label class="form-label small fw-semibold mb-1">Grup WA Tujuan Layanan MJ (Auto-Share)</label>
           <select name="mj_wa_group_jid" class="form-select form-select-sm">
             <option value="">-- Pilih Grup WA Layanan MJ --</option>
             <?php
@@ -39,34 +40,60 @@
             <?php endif; ?>
           </select>
         </div>
-        <div class="col-md-4">
-          <label class="form-label small fw-semibold mb-1">Atau Isi JID Grup Manual</label>
+        <div class="col-md-5">
+          <label class="form-label small fw-semibold mb-1">Atau JID Grup Manual</label>
           <input type="text" name="mj_wa_group_jid_custom" class="form-control form-control-sm" placeholder="120363xxxx@g.us">
         </div>
-        <div class="col-md-2">
-          <button type="submit" class="btn btn-pmi btn-sm w-100">Simpan</button>
+      </div>
+
+      <div class="border-top pt-2 mb-2">
+        <label class="form-label small fw-semibold text-danger mb-1"><i class="fa-solid fa-user-shield me-1"></i>Personil Posko yang Piket (Otomatis Dikirimi WA Konfirmasi Kesediaan)</label>
+        <div class="border rounded p-2 bg-body-tertiary" style="max-height:145px;overflow:auto;">
+          <div class="row g-1">
+            <?php
+              $selIds = $piketConfig['employee_ids'] ?? [];
+              foreach (($staffList ?? []) as $st):
+            ?>
+              <div class="col-md-6">
+                <label class="form-check small mb-0">
+                  <input class="form-check-input" type="checkbox" name="piket_employee_ids[]" value="<?= (int) $st['id'] ?>" <?= in_array((int) $st['id'], $selIds, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($st['name']) ?></span>
+                  <span class="text-muted" style="font-size:0.72rem;">(<?= e($st['phone_wa']) ?>)</span>
+                </label>
+              </div>
+            <?php endforeach; ?>
+          </div>
         </div>
       </div>
-      <div class="form-text small mt-1">
-        Setiap kali pemohon mengirim formulir publik, data langsung di-share otomatis ke grup ini.
-        Jika grup belum muncul di dropdown, klik <strong>Sync Grup WA Bot</strong> di menu WhatsApp AI Chatbot.
+
+      <div class="row g-2 align-items-end">
+        <div class="col-md-9">
+          <label class="form-label small fw-semibold mb-1">Nomor WA Personil Piket Tambahan (opsional, pisahkan koma/baris)</label>
+          <input type="text" name="piket_extra_phones" class="form-control form-control-sm" value="<?= e($piketConfig['extra_phones'] ?? '') ?>" placeholder="cth: Budi: 08123456789, Andi: 08567891234">
+        </div>
+        <div class="col-md-3">
+          <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan</button>
+        </div>
       </div>
-    </form>
+    </div>
   </div>
 
   <div class="col-lg-5">
     <div class="card-enterprise p-3 h-100">
-      <h6 class="fw-bold mb-2"><i class="fa-solid fa-link text-primary me-2"></i>Link Form Publik &amp; Chatbot WA</h6>
+      <h6 class="fw-bold mb-2"><i class="fa-solid fa-link text-primary me-2"></i>Link Form Publik &amp; Alur Otomatis</h6>
       <div class="input-group input-group-sm mb-2">
         <input type="text" id="mjPublicLinkInput" class="form-control" value="<?= e($publicFormUrl) ?>" readonly>
         <button type="button" class="btn btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('mjPublicLinkInput').value); PMI.toast('success','Link form berhasil disalin!');">Salin</button>
       </div>
-      <div class="small text-muted">
-        Di WhatsApp, pengguna cukup mengetik <code>layanan mobil jenazah</code> atau <code>PMI layanan MJ</code> — bot akan otomatis membalas link formulir di atas.
-      </div>
+      <ol class="small text-muted ps-3 mb-0">
+        <li>Warga chat <code>layanan mobil jenazah</code> di WA → Bot balas link form ini.</li>
+        <li>Warga mengisi data + <strong>upload foto KTP Pemohon</strong>.</li>
+        <li>Sistem otomatis share ke <strong>Grup WA Layanan MJ</strong> + japri <strong>Personil Posko yang Piket</strong>.</li>
+        <li>Personil piket klik tombol <strong>Saya Bersedia Menjadi Petugas</strong> → otomatis diumumkan di Grup WA MJ!</li>
+      </ol>
     </div>
   </div>
-</div>
+</form>
 
 <!-- Requests Table -->
 <div class="card-enterprise p-3">
@@ -90,10 +117,10 @@
         <thead>
           <tr>
             <th>Kode &amp; Waktu</th>
-            <th>Pemohon</th>
+            <th>Pemohon &amp; KTP</th>
             <th>Jenazah &amp; Rute</th>
             <th>Jadwal</th>
-            <th>Share Grup WA</th>
+            <th>Petugas Posko</th>
             <th>Status</th>
             <th class="text-end">Aksi</th>
           </tr>
@@ -108,6 +135,9 @@
             <td class="small">
               <div class="fw-semibold"><?= e($r['applicant_name']) ?> <span class="text-muted">(<?= e($r['applicant_relation']) ?>)</span></div>
               <div class="text-muted" style="font-size:0.74rem;"><?= e($r['applicant_phone']) ?> &bull; <?= e($r['applicant_address']) ?></div>
+              <?php if (!empty($r['applicant_ktp_path'])): ?>
+                <a href="<?= e(url('/' . ltrim((string) $r['applicant_ktp_path'], '/'))) ?>" target="_blank" rel="noopener" class="badge bg-info-subtle text-dark text-decoration-none mt-1"><i class="fa-regular fa-id-card me-1"></i>Lihat KTP</a>
+              <?php endif; ?>
             </td>
             <td class="small">
               <div class="fw-semibold"><?= e($r['deceased_name']) ?></div>
@@ -120,10 +150,14 @@
               <?= $r['delivery_time'] ? '<div class="text-muted">' . e($r['delivery_time']) . '</div>' : '' ?>
             </td>
             <td class="small">
-              <?php if (!empty($r['wa_group_sent'])): ?>
-                <span class="badge bg-success-subtle text-success"><i class="fa-brands fa-whatsapp me-1"></i>Terkirim</span>
+              <?php if (!empty($r['assigned_officer_name'])): ?>
+                <div class="fw-semibold text-success"><i class="fa-solid fa-user-check me-1"></i><?= e($r['assigned_officer_name']) ?></div>
+                <div class="text-muted" style="font-size:0.72rem;"><?= e($r['assigned_officer_phone'] ?? '') ?></div>
               <?php else: ?>
-                <span class="badge bg-warning-subtle text-dark" title="<?= e($r['wa_send_error'] ?? '') ?>">Belum Terkirim</span>
+                <span class="badge bg-warning-subtle text-dark">Menunggu Petugas</span>
+                <div class="text-muted" style="font-size:0.7rem;">
+                  Grup: <?= !empty($r['wa_group_sent']) ? 'OK' : 'Belum' ?> &bull; Piket: <?= (int) ($r['piket_notified_count'] ?? 0) ?> org
+                </div>
               <?php endif; ?>
             </td>
             <td>

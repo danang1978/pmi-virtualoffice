@@ -66,7 +66,7 @@ $logoPath = $appSettings['official_logo_path'] ?? '';
 
         <p class="small text-muted mb-4">Silakan lengkapi formulir berikut dengan benar. Setelah dikirim, data akan langsung diteruskan secara otomatis ke <strong>Grup WhatsApp Layanan Mobil Jenazah <?= e($orgName) ?></strong>.</p>
 
-        <form method="POST" action="<?= e(url('/layanan/mobil-jenazah')) ?>">
+        <form method="POST" action="<?= e(url('/layanan/mobil-jenazah')) ?>" enctype="multipart/form-data">
           <?= csrf_field() ?>
 
           <div class="section-badge"><i class="fa-solid fa-user me-1"></i>1. Data Pemohon</div>
@@ -94,6 +94,11 @@ $logoPath = $appSettings['official_logo_path'] ?? '';
                 <option value="Tetangga">
                 <option value="Petugas Rumah Sakit">
               </datalist>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold"><i class="fa-regular fa-id-card text-danger me-1"></i>Upload Foto KTP Pemohon *</label>
+              <input type="file" name="applicant_ktp" class="form-control" accept="image/jpeg,image/png,image/webp,application/pdf" required>
+              <div class="form-text small">Unggah foto KTP asli pemohon (JPG/PNG/PDF, maks. 5 MB) untuk verifikasi petugas posko.</div>
             </div>
           </div>
 

@@ -98,9 +98,11 @@ $router->post('/layanan-mj/config', [MjController::class, 'saveConfig'], ['auth'
 $router->post('/layanan-mj/{id}/status', [MjController::class, 'updateStatus'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/layanan-mj/{id}/resend', [MjController::class, 'resendWa'], ['auth', 'csrf', 'can:info.view']);
 
-// Public Form Layanan Mobil Jenazah (No Login Required)
+// Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);
 $router->post('/layanan/mobil-jenazah', [MjController::class, 'submitPublicForm'], ['csrf', 'rate:20']);
+$router->get('/layanan/mobil-jenazah/claim/{token}', [MjController::class, 'claimForm']);
+$router->post('/layanan/mobil-jenazah/claim/{token}', [MjController::class, 'submitClaim'], ['csrf', 'rate:30']);
 
 // WhatsApp AI Chatbot (Group & Personal Rules)
 $router->get('/wa-chatbot', [WhatsAppBotController::class, 'index'], ['auth', 'can:ai.configure']);
