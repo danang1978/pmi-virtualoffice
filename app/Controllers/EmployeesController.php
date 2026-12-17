@@ -10,6 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\AutomationService;
+use App\Services\EofficeEmployeesSyncService;
 use App\Services\ExportService;
 
 final class EmployeesController
@@ -306,6 +307,13 @@ final class EmployeesController
             ['Nama', 'Nomor WhatsApp', 'Tanggal Ulang Tahun', 'Nomor Grup WhatsApp', 'Kategori', 'Jabatan', 'Aktif', 'Unit', 'Bagian', 'Seksi'],
             array_map('array_values', $rows)
         );
+    }
+
+    public function syncEoffice(Request $request): void
+    {
+        $res = EofficeEmployeesSyncService::sync();
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/employees');
     }
 
     public static function dispatchBirthdayGreetings(bool $force = false): array

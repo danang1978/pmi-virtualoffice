@@ -4,6 +4,10 @@
     <p class="text-muted small mb-0">Aktif = masuk hitungan data &amp; dapat ucapan ultah &bull; Nonaktif = tidak masuk hitungan data, tetapi <strong>tetap menerima ucapan ultah</strong> &bull; Keluar/Hapus = berhenti total</p>
   </div>
   <div class="d-flex flex-wrap gap-2">
+    <form method="POST" action="<?= e(url('/employees/sync-eoffice')) ?>" class="d-inline">
+      <?= csrf_field() ?>
+      <button type="submit" class="btn btn-outline-danger btn-sm" title="Tarik data Pegawai, Pengurus, Dewan Kehormatan &amp; Relawan dari E-Office"><i class="fa-solid fa-rotate me-1"></i>Sync dari E-Office</button>
+    </form>
     <button type="button" class="btn btn-outline-success btn-sm" id="btnSyncWaGroups"><i class="fa-brands fa-whatsapp me-1"></i>Sync Grup WA Bot</button>
     <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#importCsvModal"><i class="fa-solid fa-file-import me-1"></i>Import CSV</button>
     <a href="<?= e(url('/employees/export')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-csv me-1"></i>Export CSV</a>

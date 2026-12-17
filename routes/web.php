@@ -143,6 +143,7 @@ $router->post('/administration/document', [AdministrationController::class, 'sto
 $router->get('/employees', [EmployeesController::class, 'index'], ['auth', 'can:admin_office.view']);
 $router->post('/employees', [EmployeesController::class, 'store'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/import', [EmployeesController::class, 'importCsv'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/employees/sync-eoffice', [EmployeesController::class, 'syncEoffice'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/update', [EmployeesController::class, 'update'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/toggle', [EmployeesController::class, 'toggleActive'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/delete', [EmployeesController::class, 'delete'], ['auth', 'csrf', 'can:admin_office.manage']);
