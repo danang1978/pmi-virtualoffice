@@ -10,6 +10,7 @@ use App\Controllers\BmkgController;
 use App\Controllers\CreativeStudioController;
 use App\Controllers\DashboardController;
 use App\Controllers\EmployeesController;
+use App\Controllers\EofficeOpsController;
 use App\Controllers\InformationCenterController;
 use App\Controllers\KnowledgeBaseController;
 use App\Controllers\MediaLibraryController;
@@ -146,6 +147,10 @@ $router->get('/employees', [EmployeesController::class, 'index'], ['auth', 'can:
 $router->post('/employees', [EmployeesController::class, 'store'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/import', [EmployeesController::class, 'importCsv'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/sync-eoffice', [EmployeesController::class, 'syncEoffice'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->get('/eoffice-ops', [EofficeOpsController::class, 'index'], ['auth', 'can:admin_office.view']);
+$router->post('/eoffice-ops/vehicles/config', [EofficeOpsController::class, 'saveVehicleConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/vehicles/poll', [EofficeOpsController::class, 'pollVehicles'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/vehicles/{id}/send', [EofficeOpsController::class, 'sendVehicleAlert'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/update', [EmployeesController::class, 'update'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/toggle', [EmployeesController::class, 'toggleActive'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/delete', [EmployeesController::class, 'delete'], ['auth', 'csrf', 'can:admin_office.manage']);

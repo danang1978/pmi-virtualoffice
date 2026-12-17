@@ -1,0 +1,195 @@
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h4 class="fw-bold mb-1"><i class="fa-solid fa-building-shield text-danger me-2"></i>Monitoring E-Office — Surat Hari Ini &amp; Notifikasi Kendaraan</h4>
+    <p class="text-muted small mb-0">
+      Data langsung dari <code>office.pmi-jateng.or.id</code> (Surat Masuk, Surat Keluar hari ini, dan alert WA otomatis setiap kendaraan digunakan)
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/poll')) ?>" class="d-inline">
+      <?= csrf_field() ?>
+      <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-rotate me-1"></i>Cek Kendaraan E-Office Sekarang</button>
+    </form>
+  </div>
+</div>
+
+<!-- KPI Summary -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card-enterprise p-3">
+      <div class="kpi-label">Surat Masuk Hari Ini</div>
+      <div class="kpi-value text-primary"><?= count($letters['incoming'] ?? []) ?></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-enterprise p-3">
+      <div class="kpi-label">Surat Keluar Hari Ini</div>
+      <div class="kpi-value text-danger"><?= count($letters['outgoing'] ?? []) ?></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-enterprise p-3">
+      <div class="kpi-label">Penggunaan Kendaraan</div>
+      <div class="kpi-value text-success"><?= count($vehicles ?? []) ?></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-enterprise p-3">
+      <div class="kpi-label">Notifikasi Kendaraan WA</div>
+      <div class="kpi-value fs-5 mt-1">
+        <span class="badge bg-<?= !empty($vehicleConfig['enabled']) ? 'success' : 'secondary' ?>">
+          <?= !empty($vehicleConfig['enabled']) ? 'AKTIF' : 'NONAKTIF' ?>
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Surat Masuk & Keluar Hari Ini -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="card-enterprise p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="fa-solid fa-inbox text-primary me-2"></i>Surat Masuk Hari Ini (<?= date('d M Y') ?>)</h6>
+      <?php if (empty($letters['incoming'])): ?>
+        <div class="small text-muted py-3 text-center">Belum ada surat masuk tercatat hari ini di E-Office.</div>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>No. Surat</th><th>Pengirim</th><th>Perihal</th></tr></thead>
+            <tbody>
+              <?php foreach ($letters['incoming'] as $in): ?>
+              <tr>
+                <td class="small text-nowrap fw-semibold"><?= e((string) ($in['letter_number'] ?? '-')) ?></td>
+                <td class="small"><?= e((string) ($in['sender'] ?? '-')) ?></td>
+                <td class="small"><?= e((string) ($in['subject'] ?? '-')) ?></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card-enterprise p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="fa-solid fa-paper-plane text-danger me-2"></i>Surat Keluar Hari Ini (<?= date('d M Y') ?>)</h6>
+      <?php if (empty($letters['outgoing'])): ?>
+        <div class="small text-muted py-3 text-center">Belum ada surat keluar tercatat hari ini di E-Office.</div>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>No. Surat</th><th>Tujuan</th><th>Perihal</th></tr></thead>
+            <tbody>
+              <?php foreach ($letters['outgoing'] as $out): ?>
+              <tr>
+                <td class="small text-nowrap fw-semibold"><?= e((string) ($out['letter_number'] ?? '-')) ?></td>
+                <td class="small"><?= e((string) ($out['recipient'] ?? '-')) ?></td>
+                <td class="small"><?= e((string) ($out['subject'] ?? '-')) ?></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+</div>
+
+<!-- Pengaturan Notifikasi WA Penggunaan Kendaraan -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/config')) ?>" class="card-enterprise p-3 h-100">
+      <?= csrf_field() ?>
+      <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-car text-success me-2"></i>Notifikasi Otomatis Kendaraan</h6>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" name="vehicle_alert_enabled" id="vehEnabled" <?= !empty($vehicleConfig['enabled']) ? 'checked' : '' ?>>
+          <label class="form-check-label small fw-bold" for="vehEnabled">Aktifkan</label>
+        </div>
+      </div>
+
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Kirim ke Grup WA Tertentu (bisa lebih dari 1)</label>
+        <div class="border rounded p-2 bg-body-tertiary" style="max-height:130px;overflow:auto;">
+          <?php $selJids = $vehicleConfig['group_jids'] ?? []; ?>
+          <?php foreach (($waGroups ?? []) as $wg): ?>
+            <label class="form-check small mb-1">
+              <input class="form-check-input" type="checkbox" name="vehicle_alert_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selJids, true) ? 'checked' : '' ?>>
+              <span class="fw-semibold"><?= e($wg['name']) ?></span>
+            </label>
+          <?php endforeach; ?>
+        </div>
+      </div>
+
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
+        <input type="text" name="vehicle_alert_group_jids_manual" class="form-control form-control-sm" placeholder="120363xxxx@g.us">
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Kirim ke Nomor-Nomor WA Tertentu (pisahkan koma/baris)</label>
+        <textarea name="vehicle_alert_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($vehicleConfig['phones_raw'] ?? '') ?></textarea>
+      </div>
+
+      <button type="submit" class="btn btn-pmi btn-sm w-100 mb-2"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Notifikasi Kendaraan</button>
+
+      <div class="alert alert-light border py-2 px-2 mb-0" style="font-size:0.72rem;">
+        <strong>Cron aaPanel (Every 2 Minutes):</strong><br>
+        <code>php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/sync_eoffice_vehicles.php</code>
+      </div>
+    </form>
+  </div>
+
+  <!-- Riwayat Penggunaan Kendaraan -->
+  <div class="col-lg-7">
+    <div class="card-enterprise p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-car-side text-primary me-2"></i>Penggunaan Kendaraan Terbaru (E-Office)</h6>
+        <?php if (!empty($vehicleConfig['last_poll'])): ?>
+          <span class="text-muted" style="font-size:0.72rem;">Cek terakhir: <?= e(format_date_id($vehicleConfig['last_poll'], true)) ?></span>
+        <?php endif; ?>
+      </div>
+      <?php if (empty($vehicles)): ?>
+        <div class="empty-state py-4"><i class="fa-solid fa-car"></i><div class="small">Belum ada catatan penggunaan kendaraan dari E-Office.</div></div>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Kendaraan</th><th>Pengguna &amp; Tujuan</th><th>Waktu</th><th>WA</th><th class="text-end">Aksi</th></tr></thead>
+            <tbody>
+              <?php foreach ($vehicles as $v): ?>
+              <tr>
+                <td class="small">
+                  <div class="fw-semibold"><?= e($v['vehicle_name']) ?></div>
+                  <code style="font-size:0.72rem;"><?= e($v['license_plate'] ?: '-') ?></code>
+                </td>
+                <td class="small">
+                  <div class="fw-semibold"><?= e($v['borrower_name']) ?></div>
+                  <div class="text-muted" style="font-size:0.74rem;"><?= e($v['destination'] ?: '-') ?> &bull; <?= e(mb_substr((string) ($v['purpose'] ?? ''), 0, 50)) ?></div>
+                </td>
+                <td class="small text-nowrap">
+                  <?= e($v['start_datetime'] ?: '-') ?>
+                  <div><span class="badge bg-info-subtle text-dark"><?= e($v['loan_status'] ?: '-') ?></span></div>
+                </td>
+                <td class="small">
+                  <?php if (!empty($v['alert_sent']) && !empty($v['sent_at'])): ?>
+                    <span class="badge bg-success-subtle text-success">Terkirim</span>
+                  <?php else: ?>
+                    <span class="badge bg-light text-muted border">-</span>
+                  <?php endif; ?>
+                </td>
+                <td class="text-end">
+                  <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/' . $v['id'] . '/send')) ?>" class="d-inline">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim Notifikasi WA Penggunaan Kendaraan Ini"><i class="fa-brands fa-whatsapp"></i></button>
+                  </form>
+                </td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+</div>

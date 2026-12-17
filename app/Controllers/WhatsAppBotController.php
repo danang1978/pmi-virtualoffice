@@ -13,6 +13,7 @@ use App\Core\View;
 use App\Services\AIGatewayService;
 use App\Services\BmkgAlertService;
 use App\Services\EofficeAgendaSyncService;
+use App\Services\EofficeOpsService;
 use App\Services\MorningGreetingService;
 use App\Services\NewsSearchService;
 use App\Services\UddSyncService;
@@ -586,6 +587,27 @@ final class WhatsAppBotController
                 'Informasi gempa bumi terkini BMKG'
             );
             return $this->buildCommandResponse($chatType, $eqReply, 'BMKG TEWS Real-Time');
+        }
+
+        // 3.46. SURAT MASUK / KELUAR HARI INI & PENGGUNAAN KENDARAAN E-OFFICE
+        if (EofficeOpsService::isLettersOrVehicleQuery($cleanQuestion)) {
+            $eoReply = EofficeOpsService::answerWhatsAppQuery($cleanQuestion);
+            if ($eoReply !== null) {
+                $this->logMessage(
+                    $extMsgId,
+                    $chatType,
+                    $senderPhone,
+                    $senderName,
+                    $chatJid,
+                    $content,
+                    $eoReply,
+                    false,
+                    'E-Office Surat & Kendaraan',
+                    'replied',
+                    'Informasi Surat/Kendaraan E-Office'
+                );
+                return $this->buildCommandResponse($chatType, $eoReply, 'E-Office Surat & Kendaraan');
+            }
         }
 
         // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)

@@ -150,6 +150,9 @@ $modOn = fn(string $key): bool => empty($mods) || in_array($key, $mods, true);
       <a href="<?= e(url('/employees')) ?>" class="sidebar-link <?= $activeMenu === 'employees' ? 'active' : '' ?>">
         <i class="fa-solid fa-id-card-clip"></i><span>Data Pegawai &amp; Ultah</span>
       </a>
+      <a href="<?= e(url('/eoffice-ops')) ?>" class="sidebar-link <?= $activeMenu === 'eoffice-ops' ? 'active' : '' ?>">
+        <i class="fa-solid fa-car-side"></i><span>Surat &amp; Kendaraan E-Office</span>
+      </a>
       <?php endif; ?>
       <?php if ($modOn('knowledge_base') && can('kb.view')): ?>
       <a href="<?= e(url('/knowledge-base')) ?>" class="sidebar-link <?= $activeMenu === 'knowledge-base' ? 'active' : '' ?>">
