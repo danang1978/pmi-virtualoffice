@@ -80,8 +80,11 @@ final class MorningGreetingService
         }
 
         if ($sent > 0) {
-            self::upsertSetting('morning_greeting_last_sent_date', $today);
-            AuditLogger::log('morning_greeting_sent', 'wa_chatbot', 'wa_messages', $today, "Sapaan pagi terkirim ke {$sent} grup WA");
+            // Only mark daily sent date on scheduled automatic run so manual testing never blocks the 06:00 cron
+            if (!$force) {
+                self::upsertSetting('morning_greeting_last_sent_date', $today);
+            }
+            AuditLogger::log('morning_greeting_sent', 'wa_chatbot', 'wa_messages', $today, "Sapaan pagi terkirim ke {$sent} grup WA" . ($force ? ' (tes manual)' : ' (otomatis)'));
             return ['success' => true, 'sent' => $sent, 'message' => "Salam sapaan pagi berhasil dikirim ke {$sent} grup WA!"];
         }
 
