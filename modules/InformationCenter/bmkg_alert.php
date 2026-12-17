@@ -44,9 +44,9 @@
           <?php endif; ?>
         </div>
         <?php if (!empty($latest['shakemap_url'])): ?>
-          <div class="mb-2 text-center">
+          <div class="mb-2 text-center" id="bmkgShakemapWrap">
             <a href="<?= e($latest['shakemap_url']) ?>" target="_blank" rel="noopener">
-              <img src="<?= e($latest['shakemap_url']) ?>" alt="Shakemap BMKG" class="img-fluid rounded border" style="max-height:190px;">
+              <img src="<?= e(url('/bmkg-alert/shakemap/' . $latest['id'])) ?>" alt="Shakemap BMKG" class="img-fluid rounded border" style="max-height:210px;" onerror="document.getElementById('bmkgShakemapWrap').style.display='none';">
             </a>
           </div>
         <?php endif; ?>

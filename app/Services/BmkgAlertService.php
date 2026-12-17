@@ -28,14 +28,20 @@ final class BmkgAlertService
 
     public static function getConfig(): array
     {
-        $enabled = (int) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_alert_enabled' LIMIT 1") ?? 1);
+        $rawEnabled = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_alert_enabled' LIMIT 1");
+        $enabled = ($rawEnabled === false || $rawEnabled === null || $rawEnabled === '') ? 1 : (int) $rawEnabled;
+
         $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_wa_group_jids' LIMIT 1") ?: '[]');
         $groups = json_decode($groupsRaw, true);
         if (!is_array($groups)) {
             $groups = [];
         }
-        $minMag = (float) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_min_magnitude' LIMIT 1") ?: '4.0');
-        $jatengOnly = (int) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_jateng_only' LIMIT 1") ?: 0);
+
+        $rawMinMag = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_min_magnitude' LIMIT 1");
+        $minMag = ($rawMinMag === false || $rawMinMag === null || $rawMinMag === '') ? 4.0 : (float) $rawMinMag;
+
+        $rawJateng = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_jateng_only' LIMIT 1");
+        $jatengOnly = ($rawJateng === false || $rawJateng === null || $rawJateng === '') ? 0 : (int) $rawJateng;
 
         return [
             'enabled' => $enabled === 1,

@@ -98,6 +98,49 @@ final class BmkgController
         Response::redirect('/bmkg-alert');
     }
 
+    /**
+     * Same-origin cached proxy for BMKG Shakemap image (avoids CSP & BMKG hotlink/Referer blocking)
+     */
+    public function shakemap(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $eq = Database::fetch('SELECT shakemap_url FROM bmkg_earthquakes WHERE id = ? LIMIT 1', [$id]);
+        $url = trim((string) ($eq['shakemap_url'] ?? ''));
+        if ($url === '' || !str_starts_with($url, 'https://data.bmkg.go.id/')) {
+            http_response_code(404);
+            exit;
+        }
+
+        $cacheDir = BASE_PATH . '/storage/cache';
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0755, true);
+        }
+        $cacheFile = $cacheDir . '/bmkg_shakemap_' . $id . '.jpg';
+
+        if (!is_file($cacheFile) || filesize($cacheFile) < 500) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_TIMEOUT => 12,
+                CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; PMIVirtualOfficeBMKG/1.0)',
+            ]);
+            $bin = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if (!is_string($bin) || $code >= 400 || strlen($bin) < 500) {
+                http_response_code(404);
+                exit;
+            }
+            @file_put_contents($cacheFile, $bin);
+        }
+
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: public, max-age=3600');
+        readfile($cacheFile);
+        exit;
+    }
+
     private static function upsert(string $key, string $val): void
     {
         $exists = Database::fetch('SELECT id FROM settings WHERE setting_key = ? LIMIT 1', [$key]);

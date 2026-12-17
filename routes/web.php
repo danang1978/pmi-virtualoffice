@@ -103,6 +103,7 @@ $router->get('/bmkg-alert', [BmkgController::class, 'index'], ['auth', 'can:info
 $router->post('/bmkg-alert/config', [BmkgController::class, 'saveConfig'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/bmkg-alert/poll', [BmkgController::class, 'pollNow'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/bmkg-alert/{id}/send', [BmkgController::class, 'sendAlert'], ['auth', 'csrf', 'can:info.view']);
+$router->get('/bmkg-alert/shakemap/{id}', [BmkgController::class, 'shakemap'], ['auth', 'can:info.view']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);
