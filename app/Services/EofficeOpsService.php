@@ -295,6 +295,8 @@ final class EofficeOpsService
         return ['sent' => $sent, 'errors' => $errors];
     }
 
+    public const EOFFICE_URL = 'https://office.pmi-jateng.or.id';
+
     public static function formatVehicleWhatsApp(array $r): string
     {
         $plate = !empty($r['license_plate']) ? " (*{$r['license_plate']}*)" : '';
@@ -305,7 +307,8 @@ final class EofficeOpsService
             . "• *Tujuan:* " . ($r['destination'] ?: '-') . "\n"
             . "• *Keperluan:* " . ($r['purpose'] ?: '-') . "\n"
             . "• *Waktu:* " . ($waktu ?: '-') . "\n"
-            . "• *Status:* " . strtoupper((string) ($r['loan_status'] ?: 'DIGUNAKAN')) . "\n\n"
+            . "• *Status:* " . strtoupper((string) ($r['loan_status'] ?: 'DIGUNAKAN')) . "\n"
+            . "• *Lihat Detail E-Office:* " . self::EOFFICE_URL . "\n\n"
             . "_Notifikasi otomatis dari E-Office PMI Provinsi Jawa Tengah._";
     }
 
@@ -338,7 +341,7 @@ final class EofficeOpsService
                     . "   👤 {$r['borrower_name']} | 📍 " . ($r['destination'] ?: '-') . "\n"
                     . "   🕒 " . ($r['start_datetime'] ?: '-') . " | Status: *" . strtoupper((string) ($r['loan_status'] ?: '-')) . "*";
             }
-            return "🚗 *Penggunaan Kendaraan Terbaru — E-Office PMI Jateng*\n\n" . implode("\n\n", $lines);
+            return "🚗 *Penggunaan Kendaraan Terbaru — E-Office PMI Jateng*\n\n" . implode("\n\n", $lines) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
         }
 
         // B. Surat Masuk & Surat Keluar Hari Ini
@@ -377,7 +380,7 @@ final class EofficeOpsService
             }
         }
 
-        return implode("\n\n", $parts) . "\n\n_Sumber: E-Office PMI Provinsi Jawa Tengah._";
+        return implode("\n\n", $parts) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL . "\n_Sumber: E-Office PMI Provinsi Jawa Tengah._";
     }
 
     public static function upsertSetting(string $key, string $val, ?int $userId = null): void

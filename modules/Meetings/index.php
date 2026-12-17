@@ -57,7 +57,7 @@
                 <strong class="small"><?= e($a['title']) ?></strong>
                 <div class="d-flex gap-1 flex-shrink-0">
                   <?php if (($a['external_source'] ?? '') === 'eoffice'): ?>
-                    <span class="badge bg-primary-subtle text-primary">E-Office</span>
+                    <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="badge bg-primary-subtle text-primary text-decoration-none" title="Buka detail di E-Office">E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
                   <?php endif; ?>
                   <span class="badge bg-light text-dark border"><?= e($a['category']) ?></span>
                 </div>

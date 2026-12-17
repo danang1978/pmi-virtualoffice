@@ -5,7 +5,8 @@
       Data langsung dari <code>office.pmi-jateng.or.id</code> (Surat Masuk, Surat Keluar hari ini, dan alert WA otomatis setiap kendaraan digunakan)
     </p>
   </div>
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
+    <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Buka E-Office PMI Jateng</a>
     <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/poll')) ?>" class="d-inline">
       <?= csrf_field() ?>
       <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-rotate me-1"></i>Cek Kendaraan E-Office Sekarang</button>
@@ -55,13 +56,14 @@
       <?php else: ?>
         <div class="table-responsive">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>No. Surat</th><th>Pengirim</th><th>Perihal</th></tr></thead>
+            <thead><tr><th>No. Surat</th><th>Pengirim</th><th>Perihal</th><th class="text-end">Detail</th></tr></thead>
             <tbody>
               <?php foreach ($letters['incoming'] as $in): ?>
               <tr>
                 <td class="small text-nowrap fw-semibold"><?= e((string) ($in['letter_number'] ?? '-')) ?></td>
                 <td class="small"><?= e((string) ($in['sender'] ?? '-')) ?></td>
                 <td class="small"><?= e((string) ($in['subject'] ?? '-')) ?></td>
+                <td class="text-end text-nowrap"><a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2" title="Buka detail di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a></td>
               </tr>
               <?php endforeach; ?>
             </tbody>
@@ -79,13 +81,14 @@
       <?php else: ?>
         <div class="table-responsive">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>No. Surat</th><th>Tujuan</th><th>Perihal</th></tr></thead>
+            <thead><tr><th>No. Surat</th><th>Tujuan</th><th>Perihal</th><th class="text-end">Detail</th></tr></thead>
             <tbody>
               <?php foreach ($letters['outgoing'] as $out): ?>
               <tr>
                 <td class="small text-nowrap fw-semibold"><?= e((string) ($out['letter_number'] ?? '-')) ?></td>
                 <td class="small"><?= e((string) ($out['recipient'] ?? '-')) ?></td>
                 <td class="small"><?= e((string) ($out['subject'] ?? '-')) ?></td>
+                <td class="text-end text-nowrap"><a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2" title="Buka detail di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a></td>
               </tr>
               <?php endforeach; ?>
             </tbody>
@@ -178,7 +181,8 @@
                     <span class="badge bg-light text-muted border">-</span>
                   <?php endif; ?>
                 </td>
-                <td class="text-end">
+                <td class="text-end text-nowrap">
+                  <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" title="Lihat Detail di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
                   <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/' . $v['id'] . '/send')) ?>" class="d-inline">
                     <?= csrf_field() ?>
                     <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim Notifikasi WA Penggunaan Kendaraan Ini"><i class="fa-brands fa-whatsapp"></i></button>
