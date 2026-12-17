@@ -19,11 +19,7 @@ final class Uploader
             throw new RuntimeException('Ukuran file melebihi batas maksimum (' . round($maxSize / 1048576, 1) . ' MB).');
         }
 
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $mime = $finfo ? (string) finfo_file($finfo, $file['tmp_name']) : 'application/octet-stream';
-        if ($finfo) {
-            finfo_close($finfo);
-        }
+        $mime = self::detectMime((string) $file['tmp_name'], (string) ($file['name'] ?? ''));
 
         $allowedGroups = $category === 'all'
             ? array_merge(...array_values($cfg['allowed_mimes']))
@@ -68,6 +64,52 @@ final class Uploader
             'mime_type' => $mime,
             'file_size' => (int) $file['size'],
         ];
+    }
+
+    private static function detectMime(string $tmpPath, string $originalName): string
+    {
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $m = (string) @finfo_file($finfo, $tmpPath);
+                @finfo_close($finfo);
+                if ($m !== '') {
+                    return $m;
+                }
+            }
+        }
+        if (function_exists('mime_content_type')) {
+            $m = @mime_content_type($tmpPath);
+            if (is_string($m) && $m !== '') {
+                return $m;
+            }
+        }
+        if (function_exists('getimagesize')) {
+            $info = @getimagesize($tmpPath);
+            if (is_array($info) && !empty($info['mime'])) {
+                return (string) $info['mime'];
+            }
+        }
+        $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        return match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'gif' => 'image/gif',
+            'webp' => 'image/webp',
+            'svg' => 'image/svg+xml',
+            'pdf' => 'application/pdf',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'doc' => 'application/msword',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'xls' => 'application/vnd.ms-excel',
+            'csv' => 'text/csv',
+            'txt' => 'text/plain',
+            'mp4' => 'video/mp4',
+            'webm' => 'video/webm',
+            'mp3' => 'audio/mpeg',
+            'wav' => 'audio/wav',
+            default => 'application/octet-stream',
+        };
     }
 
     private static function createThumbnail(string $src, string $dest, string $mime, int $maxWidth): ?string
