@@ -993,15 +993,31 @@ final class WhatsAppBotController
         $header = !empty($rule['response_text']) ? trim((string) $rule['response_text']) . "\n\n" : '';
         return match ($rule['source_type']) {
             'db_employees' => (function () use ($header, $queryText): string {
-                $askDewan = (bool) preg_match('/dewan\s*kehormatan/i', $queryText);
+                $askSdm = (bool) preg_match('/\bsdm\b/i', $queryText);
+                $askDewan = (bool) preg_match('/dewan\s*kehormatan|\bdk\b/i', $queryText);
                 $askPengurus = (bool) preg_match('/pengurus/i', $queryText);
                 $askPegawai = (bool) preg_match('/pegawai|karyawan|staf/i', $queryText);
 
                 $formatTypeLabel = fn(string $t): string => match ($t) {
                     'pengurus' => 'Pengurus',
                     'dewan_kehormatan' => 'Dewan Kehormatan',
+                    'relawan' => 'Relawan',
                     default => 'Staf/Pegawai',
                 };
+
+                // 0. Total SDM (Pegawai + Pengurus + Dewan Kehormatan + Relawan)
+                if ($askSdm) {
+                    $jmlPeg = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'");
+                    $jmlPng = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pengurus'");
+                    $jmlDk = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'dewan_kehormatan'");
+                    $jmlRel = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'relawan'");
+                    $totSdm = $jmlPeg + $jmlPng + $jmlDk + $jmlRel;
+                    return "👥 *Total SDM Aktif PMI Provinsi Jawa Tengah:* *{$totSdm} orang*\n\n"
+                        . "• Staf / Pegawai Aktif: *{$jmlPeg} orang*\n"
+                        . "• Pengurus Aktif: *{$jmlPng} orang*\n"
+                        . "• Dewan Kehormatan Aktif: *{$jmlDk} orang*\n"
+                        . "• Relawan Aktif: *{$jmlRel} orang*";
+                }
 
                 // 1. Birthday query (includes Aktif & Nonaktif; excludes Keluar/deleted_at IS NOT NULL)
                 if (preg_match('/ulang tahun|ultah|birthday/i', $queryText)) {
@@ -1048,8 +1064,54 @@ final class WhatsAppBotController
                     return $header . "Belum ada data {$labelCap} aktif yang tercatat di database.";
                 }
 
-                // 2. Count query
+                // 2. Count query (Jumlah = grouped by Unit & Bagian; Total = total keseluruhan)
                 if (preg_match('/berapa|jumlah|total/i', $queryText) && !preg_match('/tampilkan|daftar|list|siapa saja/i', $queryText)) {
+                    if ($targetType === 'pegawai') {
+                        $isTotalOnly = (bool) preg_match('/\btotal\b/i', $queryText) && !preg_match('/\bjumlah\b|per\s+unit|per\s+bagian/i', $queryText);
+                        $rowsGrp = Database::fetchAll(
+                            "SELECT COALESCE(NULLIF(TRIM(unit_name), ''), 'Lainnya / Belum Diatur') AS u_name,
+                                    COALESCE(NULLIF(TRIM(bagian_name), ''), 'Umum / Tanpa Bagian') AS b_name,
+                                    COUNT(*) AS cnt
+                             FROM employees
+                             WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'
+                             GROUP BY u_name, b_name
+                             ORDER BY (u_name = 'Lainnya / Belum Diatur') ASC, u_name ASC, b_name ASC"
+                        );
+                        $byUnit = [];
+                        foreach ($rowsGrp as $rg) {
+                            $u = (string) $rg['u_name'];
+                            $b = (string) $rg['b_name'];
+                            $c = (int) $rg['cnt'];
+                            if (!isset($byUnit[$u])) {
+                                $byUnit[$u] = ['total' => 0, 'bagians' => []];
+                            }
+                            $byUnit[$u]['total'] += $c;
+                            $byUnit[$u]['bagians'][] = ['name' => $b, 'count' => $c];
+                        }
+
+                        if ($isTotalOnly) {
+                            $unitLines = [];
+                            foreach ($byUnit as $uName => $uData) {
+                                $unitLines[] = "• {$uName}: *{$uData['total']} orang*";
+                            }
+                            return "📊 *Total Keseluruhan Staf / Pegawai Aktif:* *{$total} orang*\n\n"
+                                . "*Ringkasan per Unit:*\n" . implode("\n", $unitLines)
+                                . "\n\n_Ketik *PMI jumlah pegawai* untuk rincian per Unit & Bagian, atau *PMI total SDM* untuk total Pegawai + Pengurus + DK + Relawan._";
+                        }
+
+                        $blocks = [];
+                        foreach ($byUnit as $uName => $uData) {
+                            $bLines = [];
+                            foreach ($uData['bagians'] as $bg) {
+                                $bLines[] = "   • {$bg['name']}: *{$bg['count']} orang*";
+                            }
+                            $blocks[] = "🏢 *{$uName}* (*{$uData['total']} orang*)\n" . implode("\n", $bLines);
+                        }
+                        return "👥 *Jumlah Staf / Pegawai Aktif per Unit & Bagian:*\n\n"
+                            . implode("\n\n", $blocks)
+                            . "\n\n📊 *Total Keseluruhan Pegawai Aktif:* *{$total} orang*";
+                    }
+
                     if ($targetType === 'all') {
                         $jmlPeg = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'");
                         $jmlPng = (int) Database::fetchColumn("SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pengurus'");

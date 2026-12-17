@@ -65,9 +65,9 @@ Database::execute(
      WHERE id = 1"
 );
 
-// Ensure chatbot rule covers Pegawai, Pengurus & Dewan Kehormatan
+// Ensure chatbot rule covers Pegawai, Pengurus, Dewan Kehormatan & Total SDM
 $empRule = Database::fetch("SELECT id FROM wa_bot_responses WHERE source_type = 'db_employees' LIMIT 1");
-$defaultKeywords = 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, jumlah pengurus, total pengurus, berapa pengurus, data pengurus, daftar pengurus, tampilkan pengurus, jumlah dewan kehormatan, data dewan kehormatan, daftar dewan kehormatan, dewan kehormatan, ulang tahun, ultah';
+$defaultKeywords = 'jumlah pegawai, total pegawai, berapa pegawai, data pegawai, daftar pegawai, tampilkan pegawai, jumlah pengurus, total pengurus, berapa pengurus, data pengurus, daftar pengurus, tampilkan pengurus, jumlah dewan kehormatan, data dewan kehormatan, daftar dewan kehormatan, dewan kehormatan, total sdm, jumlah sdm, data sdm, rekap sdm, berapa sdm, ulang tahun, ultah';
 if ($empRule) {
     Database::update('wa_bot_responses', [
         'title' => 'Data & Jumlah Staf / Pengurus / Dewan Kehormatan (Otomatis dari DB)',
