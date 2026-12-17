@@ -24,6 +24,7 @@
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaResponses" type="button"><i class="fa-solid fa-table-list me-1"></i>Tabel Jawaban &amp; Data DB (<?= count($responses ?? []) ?>)</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaRules" type="button"><i class="fa-solid fa-filter me-1"></i>Whitelist / Blacklist (<?= count($rules) ?>)</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaLogs" type="button"><i class="fa-solid fa-comments me-1"></i>Log Percakapan (<?= count($messages) ?>)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaMorning" type="button"><i class="fa-solid fa-sun text-warning me-1"></i>Sapaan Pagi (06:00)</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaConnect" type="button"><i class="fa-solid fa-plug me-1"></i>Koneksi n8n &amp; WAGW</button></li>
 </ul>
 
@@ -410,7 +411,82 @@
     </div>
   </div>
 
-  <!-- TAB 4: CONNECTION GUIDE -->
+  <!-- TAB 4: SAPAAN PAGI OTOMATIS (06:00 WIB) -->
+  <div class="tab-pane fade" id="tabWaMorning">
+    <?php $mc = $morningConfig ?? []; ?>
+    <div class="row g-3">
+      <div class="col-lg-7">
+        <form method="POST" action="<?= e(url('/wa-chatbot/morning/config')) ?>" class="card-enterprise p-4">
+          <?= csrf_field() ?>
+          <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+            <h6 class="fw-bold mb-0"><i class="fa-solid fa-sun text-warning me-2"></i>Salam Sapaan &amp; Penyemangat Pagi (06:00 WIB)</h6>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" name="morning_greeting_enabled" id="morningEnabled" <?= !empty($mc['enabled']) ? 'checked' : '' ?>>
+              <label class="form-check-label small fw-bold" for="morningEnabled">Aktifkan</label>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Pilih Grup WhatsApp Tujuan (bisa lebih dari 1)</label>
+            <div class="border rounded p-2 bg-body-tertiary" style="max-height:160px;overflow:auto;">
+              <?php $selMorn = $mc['group_jids'] ?? []; ?>
+              <?php foreach (($waGroups ?? []) as $wg): ?>
+                <label class="form-check small mb-1">
+                  <input class="form-check-input" type="checkbox" name="morning_greeting_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selMorn, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span> <code style="font-size:0.72rem;"><?= e($wg['jid']) ?></code>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional, pisahkan koma)</label>
+            <input type="text" name="morning_greeting_group_jids_manual" class="form-control form-control-sm" placeholder="cth: 120363xxxx@g.us">
+          </div>
+
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" name="morning_greeting_use_ai" id="morningUseAi" <?= !empty($mc['use_ai']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-semibold" for="morningUseAi">Buat kalimat penyemangat segar &amp; berbeda tiap hari menggunakan AI (otomatis fallback ke koleksi kutipan PMI jika AI sibuk)</label>
+          </div>
+
+          <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" name="morning_greeting_include_summary" id="morningSummary" <?= !empty($mc['include_summary']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-semibold" for="morningSummary">Sertakan ringkasan Agenda Hari Ini &amp; Ulang Tahun Hari Ini (jika ada)</label>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">Slogan / Penutup Pesan</label>
+            <input type="text" name="morning_greeting_custom_note" class="form-control form-control-sm" value="<?= e($mc['custom_note'] ?? 'Siamo Tutti Fratelli — Bersama Bantu Sesama!') ?>">
+          </div>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="small text-muted">Terkirim terakhir: <strong><?= e(!empty($mc['last_sent_date']) ? $mc['last_sent_date'] : 'Belum pernah') ?></strong></span>
+            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Sapaan Pagi</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="col-lg-5">
+        <div class="card-enterprise p-4 h-100">
+          <h6 class="fw-bold mb-2"><i class="fa-solid fa-paper-plane text-success me-2"></i>Uji Kirim &amp; Jadwal Cron 06:00 WIB</h6>
+          <p class="small text-muted mb-3">Anda bisa langsung menguji pengiriman Salam Sapaan Pagi ke grup-grup yang sudah dipilih tanpa menunggu jam 06:00.</p>
+          <form method="POST" action="<?= e(url('/wa-chatbot/morning/send-now')) ?>" class="mb-3">
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-success btn-sm w-100"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Tes Sapaan Pagi Sekarang</button>
+          </form>
+          <div class="alert alert-light border small mb-0">
+            <strong>Jadwal Cron aaPanel (Setiap Hari Jam 06:00):</strong><br>
+            <code class="d-block mt-1">php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/morning_greeting.php</code>
+            <div class="text-muted mt-2" style="font-size:0.75rem;">
+              Di aaPanel → <strong>Cron</strong> → Type: <em>Shell Script</em> → Execution Cycle: <strong>Every Day</strong>, Hour: <strong>06</strong>, Minute: <strong>00</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 5: CONNECTION GUIDE -->
   <div class="tab-pane fade" id="tabWaConnect">
     <div class="row g-3">
       <div class="col-lg-6">

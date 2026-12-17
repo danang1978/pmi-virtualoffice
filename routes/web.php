@@ -121,6 +121,8 @@ $router->post('/wa-chatbot/responses', [WhatsAppBotController::class, 'storeResp
 $router->post('/wa-chatbot/responses/{id}/update', [WhatsAppBotController::class, 'updateResponse'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/responses/{id}/delete', [WhatsAppBotController::class, 'deleteResponse'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/send', [WhatsAppBotController::class, 'sendManualMessage'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/morning/config', [WhatsAppBotController::class, 'saveMorningConfig'], ['auth', 'csrf', 'can:ai.configure']);
+$router->post('/wa-chatbot/morning/send-now', [WhatsAppBotController::class, 'sendMorningNow'], ['auth', 'csrf', 'can:ai.configure']);
 
 // Task Management
 $router->get('/tasks', [TasksController::class, 'index'], ['auth', 'can:tasks.view']);

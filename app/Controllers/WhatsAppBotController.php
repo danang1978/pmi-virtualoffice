@@ -13,6 +13,7 @@ use App\Core\View;
 use App\Services\AIGatewayService;
 use App\Services\BmkgAlertService;
 use App\Services\EofficeAgendaSyncService;
+use App\Services\MorningGreetingService;
 use App\Services\NewsSearchService;
 use App\Services\UddSyncService;
 use App\Services\WeatherService;
@@ -58,6 +59,7 @@ final class WhatsAppBotController
             'agents' => $agents,
             'stats' => $stats,
             'waGroups' => self::getKnownGroups(),
+            'morningConfig' => MorningGreetingService::getConfig(),
             'n8nReplyEndpoint' => $baseUrl . '/api/wa-bot/reply',
             'directWebhookEndpoint' => $baseUrl . '/api/webhooks/wagw',
         ]);
@@ -275,6 +277,43 @@ final class WhatsAppBotController
         ]);
 
         flash($res['success'] ? 'success' : 'error', $res['success'] ? 'Pesan WhatsApp berhasil dikirim!' : 'Gagal mengirim WA: ' . $res['error']);
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function saveMorningConfig(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+        $enabled = isset($b['morning_greeting_enabled']) ? '1' : '0';
+        $useAi = isset($b['morning_greeting_use_ai']) ? '1' : '0';
+        $includeSummary = isset($b['morning_greeting_include_summary']) ? '1' : '0';
+        $customNote = trim((string) ($b['morning_greeting_custom_note'] ?? ''));
+
+        $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['morning_greeting_group_jids'] ?? []))));
+        $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['morning_greeting_group_jids_manual'] ?? ''))) ?: [];
+        foreach ($manualJids as $mj) {
+            $mj = trim($mj);
+            if ($mj !== '') {
+                $selectedJids[] = $mj;
+            }
+        }
+        $selectedJids = array_values(array_unique($selectedJids));
+
+        MorningGreetingService::upsertSetting('morning_greeting_enabled', $enabled, $uid);
+        MorningGreetingService::upsertSetting('morning_greeting_use_ai', $useAi, $uid);
+        MorningGreetingService::upsertSetting('morning_greeting_include_summary', $includeSummary, $uid);
+        MorningGreetingService::upsertSetting('morning_greeting_custom_note', $customNote, $uid);
+        MorningGreetingService::upsertSetting('morning_greeting_group_jids', json_encode($selectedJids), $uid);
+
+        AuditLogger::log('morning_greeting_config_updated', 'wa_chatbot', 'settings', 'morning_greeting', 'Memperbarui pengaturan Sapaan Pagi 06:00 (' . count($selectedJids) . ' grup WA)');
+        flash('success', 'Pengaturan Salam Sapaan Pagi (06:00 WIB) berhasil disimpan (' . count($selectedJids) . ' grup tujuan).');
+        Response::redirect('/wa-chatbot');
+    }
+
+    public function sendMorningNow(Request $request): void
+    {
+        $res = MorningGreetingService::dispatch(true);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
         Response::redirect('/wa-chatbot');
     }
 
