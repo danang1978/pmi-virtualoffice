@@ -16,14 +16,15 @@ final class BmkgController
     public function index(Request $request): void
     {
         BmkgAlertService::ensureTableExists();
+        $lastPoll = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_last_poll' LIMIT 1");
         $count = (int) Database::fetchColumn('SELECT COUNT(*) FROM bmkg_earthquakes');
-        if ($count === 0) {
-            BmkgAlertService::pollAndAlert(false);
+        if ($count === 0 || !$lastPoll || (time() - strtotime((string) $lastPoll)) > 180) {
+            BmkgAlertService::pollAndAlert(true);
+            $lastPoll = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_last_poll' LIMIT 1");
         }
 
         $earthquakes = Database::fetchAll('SELECT * FROM bmkg_earthquakes ORDER BY event_datetime DESC, id DESC LIMIT 25');
         $latest = $earthquakes[0] ?? null;
-        $lastPoll = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_last_poll' LIMIT 1");
 
         View::render('InformationCenter/bmkg_alert', [
             'pageTitle' => 'Alert Gempa Real-Time BMKG — Auto-Broadcast Grup WA',

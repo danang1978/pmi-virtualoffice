@@ -11,6 +11,7 @@ final class BmkgAlertService
 {
     public const AUTOGEMPA_URL = 'https://data.bmkg.go.id/DataMKG/TEWS/autogempa.json';
     public const DIRASAKAN_URL = 'https://data.bmkg.go.id/DataMKG/TEWS/gempadirasakan.json';
+    public const TERKINI_URL = 'https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json';
     public const SHAKEMAP_BASE = 'https://data.bmkg.go.id/DataMKG/TEWS/';
 
     public static function ensureTableExists(): void
@@ -54,6 +55,7 @@ final class BmkgAlertService
 
         $auto = self::fetchJson(self::AUTOGEMPA_URL);
         $felt = self::fetchJson(self::DIRASAKAN_URL);
+        $terkini = self::fetchJson(self::TERKINI_URL);
 
         $events = [];
         if (!empty($auto['Infogempa']['gempa']) && is_array($auto['Infogempa']['gempa'])) {
@@ -65,6 +67,14 @@ final class BmkgAlertService
             foreach ($felt['Infogempa']['gempa'] as $g) {
                 if (is_array($g)) {
                     $g['_source_feed'] = 'dirasakan';
+                    $events[] = $g;
+                }
+            }
+        }
+        if (!empty($terkini['Infogempa']['gempa']) && is_array($terkini['Infogempa']['gempa'])) {
+            foreach (array_slice($terkini['Infogempa']['gempa'], 0, 5) as $g) {
+                if (is_array($g)) {
+                    $g['_source_feed'] = 'autogempa';
                     $events[] = $g;
                 }
             }
@@ -89,8 +99,20 @@ final class BmkgAlertService
                 continue;
             }
             $eventKey = substr($dt . '|' . $coords, 0, 120);
-            $exists = Database::fetch('SELECT id, alert_sent FROM bmkg_earthquakes WHERE event_key = ? LIMIT 1', [$eventKey]);
+            $exists = Database::fetch('SELECT * FROM bmkg_earthquakes WHERE event_key = ? LIMIT 1', [$eventKey]);
             if ($exists) {
+                // Retry/deliver if previously recorded with alert_sent = 0 (e.g. saved during manual page view or before filter changed) and still within 24h
+                if ($sendAlerts && $cfg['enabled'] && !empty($cfg['group_jids']) && empty($exists['alert_sent'])) {
+                    $eventTs = strtotime((string) ($exists['event_datetime'] ?? '')) ?: 0;
+                    if ($eventTs === 0 || (time() - $eventTs) <= 86400) {
+                        if (self::matchesAlertFilter($exists, $cfg)) {
+                            $sentRes = self::broadcastToGroups($exists, $cfg['group_jids'], $waSettings);
+                            if ($sentRes['sent'] > 0) {
+                                $alertsSent++;
+                            }
+                        }
+                    }
+                }
                 continue;
             }
 
