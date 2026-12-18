@@ -355,11 +355,6 @@ final class EofficeOpsService
         }
 
         $cols = array_flip($ePdo->query("SHOW COLUMNS FROM `{$attTable}`")->fetchAll(PDO::FETCH_COLUMN));
-        $dateCol = isset($cols['date']) ? 'a.date' : (isset($cols['attendance_date']) ? 'a.attendance_date' : (isset($cols['tanggal']) ? 'a.tanggal' : 'DATE(a.created_at)'));
-        $inCol = isset($cols['check_in']) ? 'a.check_in' : (isset($cols['clock_in']) ? 'a.clock_in' : (isset($cols['jam_masuk']) ? 'a.jam_masuk' : (isset($cols['time_in']) ? 'a.time_in' : 'NULL')));
-        $outCol = isset($cols['check_out']) ? 'a.check_out' : (isset($cols['clock_out']) ? 'a.clock_out' : (isset($cols['jam_pulang']) ? 'a.jam_pulang' : (isset($cols['time_out']) ? 'a.time_out' : 'NULL')));
-        $statCol = isset($cols['status']) ? 'a.status' : "'Hadir'";
-
         $joinSql = '';
         $nameCol = "'-'";
         if (isset($cols['user_id']) && in_array('users', $allTables, true)) {
@@ -370,20 +365,46 @@ final class EofficeOpsService
             $nameCol = "COALESCE(NULLIF(u.fullname,''), u.username)";
         }
 
-        $where = "DATE({$dateCol}) = CURDATE()";
-        $params = [];
-        if ($personName !== null && trim($personName) !== '') {
-            $where .= " AND {$nameCol} LIKE ?";
-            $params[] = '%' . trim($personName) . '%';
+        // Schema A (E-Office PMI Jateng): event rows with `type` ('masuk'/'pulang') & `log_time`
+        if (isset($cols['type']) && isset($cols['log_time'])) {
+            $where = 'DATE(a.log_time) = CURDATE()';
+            $params = [];
+            if ($personName !== null && trim($personName) !== '') {
+                $where .= " AND {$nameCol} LIKE ?";
+                $params[] = '%' . trim($personName) . '%';
+            }
+            $sql = "SELECT {$nameCol} AS emp_name,
+                           MIN(CASE WHEN LOWER(a.type) IN ('masuk','in','check_in','datang') THEN a.log_time END) AS check_in,
+                           MAX(CASE WHEN LOWER(a.type) IN ('pulang','out','check_out','keluar') THEN a.log_time END) AS check_out,
+                           COALESCE(
+                               MAX(CASE WHEN LOWER(a.type) IN ('masuk','in','check_in','datang') THEN NULLIF(a.status,'') END),
+                               MAX(NULLIF(a.status,'')),
+                               'Hadir'
+                           ) AS status
+                    FROM `{$attTable}` a {$joinSql}
+                    WHERE {$where}
+                    GROUP BY a.user_id, emp_name
+                    ORDER BY check_in ASC, emp_name ASC LIMIT 120";
+        } else {
+            // Schema B fallback: single row with check_in / check_out columns
+            $dateCol = isset($cols['date']) ? 'a.date' : (isset($cols['attendance_date']) ? 'a.attendance_date' : (isset($cols['tanggal']) ? 'a.tanggal' : 'DATE(a.created_at)'));
+            $inCol = isset($cols['check_in']) ? 'a.check_in' : (isset($cols['clock_in']) ? 'a.clock_in' : (isset($cols['jam_masuk']) ? 'a.jam_masuk' : (isset($cols['time_in']) ? 'a.time_in' : 'NULL')));
+            $outCol = isset($cols['check_out']) ? 'a.check_out' : (isset($cols['clock_out']) ? 'a.clock_out' : (isset($cols['jam_pulang']) ? 'a.jam_pulang' : (isset($cols['time_out']) ? 'a.time_out' : 'NULL')));
+            $statCol = isset($cols['status']) ? 'a.status' : "'Hadir'";
+            $where = "DATE({$dateCol}) = CURDATE()";
+            $params = [];
+            if ($personName !== null && trim($personName) !== '') {
+                $where .= " AND {$nameCol} LIKE ?";
+                $params[] = '%' . trim($personName) . '%';
+            }
+            $sql = "SELECT {$nameCol} AS emp_name, {$inCol} AS check_in, {$outCol} AS check_out, {$statCol} AS status
+                    FROM `{$attTable}` a {$joinSql}
+                    WHERE {$where}
+                    ORDER BY {$inCol} ASC LIMIT 100";
         }
 
         try {
-            $stmt = $ePdo->prepare(
-                "SELECT {$nameCol} AS emp_name, {$inCol} AS check_in, {$outCol} AS check_out, {$statCol} AS status
-                 FROM `{$attTable}` a {$joinSql}
-                 WHERE {$where}
-                 ORDER BY {$inCol} ASC LIMIT 100"
-            );
+            $stmt = $ePdo->prepare($sql);
             $stmt->execute($params);
             $presentRows = $stmt->fetchAll() ?: [];
 
