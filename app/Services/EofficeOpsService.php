@@ -373,7 +373,7 @@ final class EofficeOpsService
                 $where .= " AND {$nameCol} LIKE ?";
                 $params[] = '%' . trim($personName) . '%';
             }
-            $sql = "SELECT {$nameCol} AS emp_name,
+            $sql = "SELECT a.user_id, {$nameCol} AS emp_name,
                            COALESCE(
                                MIN(CASE WHEN LOWER(a.type) IN ('masuk','in','check_in','datang') THEN a.log_time END),
                                MIN(CASE WHEN LOWER(a.type) NOT IN ('pulang','out','check_out','keluar') THEN a.log_time END)
@@ -413,12 +413,31 @@ final class EofficeOpsService
             $stmt->execute($params);
             $rawPresent = $stmt->fetchAll() ?: [];
 
+            // Fetch today's Dinas Luar details (destination & event_name) from business_trips
+            $todayTrips = self::getBusinessTrips('today', 50);
+            $tripByUid = [];
+            $tripByName = [];
+            foreach (($todayTrips['today'] ?? []) as $tr) {
+                foreach (($tr['members'] ?? []) as $mem) {
+                    $mUid = (int) ($mem['user_id'] ?? 0);
+                    $mName = mb_strtolower(trim((string) ($mem['name'] ?? '')));
+                    if ($mUid > 0 && !isset($tripByUid[$mUid])) {
+                        $tripByUid[$mUid] = $tr;
+                    }
+                    if ($mName !== '' && !isset($tripByName[$mName])) {
+                        $tripByName[$mName] = $tr;
+                    }
+                }
+            }
+
             // Separate Dinas Luar (DL) from regular Hadir
             $presentRows = [];
             $dlRows = [];
             $allAccountedNames = [];
+            $dlSeenNames = [];
             foreach ($rawPresent as $pr) {
                 $k = mb_strtolower(trim((string) ($pr['emp_name'] ?? '')));
+                $uid = (int) ($pr['user_id'] ?? 0);
                 if ($k !== '') {
                     $allAccountedNames[$k] = true;
                 }
@@ -426,9 +445,46 @@ final class EofficeOpsService
                 $combinedFlags = trim($stStr . ' ' . (string) ($pr['types_raw'] ?? '') . ' ' . (string) ($pr['statuses_raw'] ?? ''));
                 if (preg_match('/\b(dl|dinas[\s_\-]*luar)\b/i', $combinedFlags)) {
                     $pr['status'] = 'Dinas Luar (DL)';
+                    $tr = ($uid > 0 && isset($tripByUid[$uid])) ? $tripByUid[$uid] : ($tripByName[$k] ?? null);
+                    $pr['destination'] = $tr['destination'] ?? '';
+                    $pr['event_name'] = $tr['event_name'] ?? '';
+                    $pr['nomor_st'] = $tr['nomor_st'] ?? '';
+                    $pr['start_date'] = $tr['start_date'] ?? '';
+                    $pr['end_date'] = $tr['end_date'] ?? '';
                     $dlRows[] = $pr;
+                    if ($k !== '') {
+                        $dlSeenNames[$k] = true;
+                    }
                 } else {
                     $presentRows[] = $pr;
+                }
+            }
+
+            // Also include approved business_trips members for today who haven't been logged in attendances yet
+            foreach (($todayTrips['today'] ?? []) as $tr) {
+                foreach (($tr['members'] ?? []) as $mem) {
+                    $mNameRaw = trim((string) ($mem['name'] ?? ''));
+                    $mKey = mb_strtolower($mNameRaw);
+                    if ($mKey === '' || isset($allAccountedNames[$mKey]) || isset($dlSeenNames[$mKey])) {
+                        continue;
+                    }
+                    if ($personName !== null && trim($personName) !== '' && !str_contains($mKey, mb_strtolower(trim($personName)))) {
+                        continue;
+                    }
+                    $allAccountedNames[$mKey] = true;
+                    $dlSeenNames[$mKey] = true;
+                    $dlRows[] = [
+                        'user_id' => (int) ($mem['user_id'] ?? 0),
+                        'emp_name' => $mNameRaw,
+                        'check_in' => null,
+                        'check_out' => null,
+                        'status' => 'Dinas Luar (DL)',
+                        'destination' => $tr['destination'] ?? '',
+                        'event_name' => $tr['event_name'] ?? '',
+                        'nomor_st' => $tr['nomor_st'] ?? '',
+                        'start_date' => $tr['start_date'] ?? '',
+                        'end_date' => $tr['end_date'] ?? '',
+                    ];
                 }
             }
 
@@ -452,6 +508,159 @@ final class EofficeOpsService
             return ['connected' => true, 'table' => $attTable, 'rows' => $presentRows, 'dl' => $dlRows, 'absent' => $absentRows];
         } catch (\Throwable) {
             return ['connected' => true, 'table' => $attTable, 'rows' => [], 'dl' => [], 'absent' => []];
+        }
+    }
+
+    /**
+     * Fetch Dinas Luar (business_trips + business_trip_members) from E-Office with Tujuan & Acara.
+     */
+    public static function getBusinessTrips(string $scope = 'all', int $limit = 30): array
+    {
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['connected' => false, 'today' => [], 'upcoming' => [], 'recent' => [], 'all' => []];
+        }
+
+        try {
+            $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+            if (!isset($tables['business_trips'])) {
+                return ['connected' => true, 'today' => [], 'upcoming' => [], 'recent' => [], 'all' => []];
+            }
+
+            $where = "COALESCE(LOWER(bt.status), '') NOT IN ('rejected', 'cancelled', 'ditolak', 'dibatalkan', 'draft')
+                      AND COALESCE(LOWER(bt.trip_type), '') != 'berita'";
+            if ($scope === 'today') {
+                $where .= ' AND CURDATE() BETWEEN bt.start_date AND COALESCE(bt.end_date, bt.start_date)';
+            } else {
+                $where .= ' AND COALESCE(bt.end_date, bt.start_date) >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)';
+            }
+
+            $lim = max(1, min(100, $limit));
+            $sql = "SELECT bt.id, bt.user_id, bt.start_date, bt.end_date, bt.destination, bt.event_name,
+                           bt.reason, bt.status, bt.trip_type, bt.nomor_surat, bt.nomor_st, bt.nomor_sppd,
+                           bt.tujuan_1, bt.tujuan_2, bt.tujuan_3, bt.alat_transportasi, bt.applicant_status,
+                           bt.dasar_penugasan,
+                           COALESCE(NULLIF(u.fullname,''), u.username) AS applicant_name
+                    FROM business_trips bt
+                    LEFT JOIN users u ON bt.user_id = u.id
+                    WHERE {$where}
+                    ORDER BY
+                        CASE
+                            WHEN CURDATE() BETWEEN bt.start_date AND COALESCE(bt.end_date, bt.start_date) THEN 0
+                            WHEN bt.start_date > CURDATE() THEN 1
+                            ELSE 2
+                        END ASC,
+                        bt.start_date DESC, bt.id DESC
+                    LIMIT {$lim}";
+            $trips = $ePdo->query($sql)->fetchAll() ?: [];
+
+            // Fetch members for all returned trips in one query
+            $membersByTrip = [];
+            if (!empty($trips) && isset($tables['business_trip_members'])) {
+                $ids = array_values(array_filter(array_map(fn($t) => (int) ($t['id'] ?? 0), $trips)));
+                if (!empty($ids)) {
+                    $inClause = implode(',', $ids);
+                    $mSql = "SELECT m.business_trip_id, m.user_id, m.role_type, m.status,
+                                    COALESCE(NULLIF(u.fullname,''), u.username) AS member_name
+                             FROM business_trip_members m
+                             LEFT JOIN users u ON m.user_id = u.id
+                             WHERE m.business_trip_id IN ({$inClause})
+                               AND COALESCE(LOWER(m.status), 'active') NOT IN ('cancelled', 'inactive', 'dibatalkan')
+                             ORDER BY m.id ASC";
+                    foreach (($ePdo->query($mSql)->fetchAll() ?: []) as $mr) {
+                        $tid = (int) $mr['business_trip_id'];
+                        $membersByTrip[$tid][] = $mr;
+                    }
+                }
+            }
+
+            $todayStr = date('Y-m-d');
+            $today = [];
+            $upcoming = [];
+            $recent = [];
+            $all = [];
+
+            foreach ($trips as $t) {
+                $tid = (int) $t['id'];
+                // Clean destination (combine destination or tujuan_1..3)
+                $destParts = [];
+                foreach (['destination', 'tujuan_1', 'tujuan_2', 'tujuan_3'] as $dk) {
+                    $dv = trim(str_replace('*', '', (string) ($t[$dk] ?? '')));
+                    if ($dv !== '' && !in_array($dv, $destParts, true)) {
+                        $destParts[] = $dv;
+                    }
+                }
+                $destText = !empty($destParts) ? implode(' → ', array_slice($destParts, 0, 3)) : '-';
+                $eventText = trim(str_replace('*', '', (string) (($t['event_name'] ?? '') ?: ($t['reason'] ?? '-'))));
+
+                // Combine & deduplicate applicant + members
+                $memMap = [];
+                $appStatus = strtolower(trim((string) ($t['applicant_status'] ?? 'active')));
+                $appUid = (int) ($t['user_id'] ?? 0);
+                $appName = trim((string) ($t['applicant_name'] ?? ''));
+                if ($appName !== '' && !in_array($appStatus, ['cancelled', 'dibatalkan', 'inactive'], true)) {
+                    $memMap[$appUid > 0 ? 'u' . $appUid : 'n' . mb_strtolower($appName)] = [
+                        'user_id' => $appUid,
+                        'name' => $appName,
+                        'role' => 'pemohon',
+                    ];
+                }
+                foreach (($membersByTrip[$tid] ?? []) as $mr) {
+                    $mUid = (int) ($mr['user_id'] ?? 0);
+                    $mName = trim((string) ($mr['member_name'] ?? ''));
+                    if ($mName === '') {
+                        continue;
+                    }
+                    $mKey = $mUid > 0 ? 'u' . $mUid : 'n' . mb_strtolower($mName);
+                    if (!isset($memMap[$mKey])) {
+                        $memMap[$mKey] = [
+                            'user_id' => $mUid,
+                            'name' => $mName,
+                            'role' => (string) ($mr['role_type'] ?? 'anggota'),
+                        ];
+                    }
+                }
+                $members = array_values($memMap);
+                $memberNames = array_map(fn($m) => $m['name'], $members);
+
+                $startDate = (string) ($t['start_date'] ?? '');
+                $endDate = (string) (($t['end_date'] ?? '') ?: $startDate);
+                $phase = 'past';
+                if ($startDate <= $todayStr && $endDate >= $todayStr) {
+                    $phase = 'today';
+                } elseif ($startDate > $todayStr) {
+                    $phase = 'upcoming';
+                }
+
+                $item = [
+                    'id' => $tid,
+                    'start_date' => $startDate,
+                    'end_date' => $endDate,
+                    'destination' => $destText,
+                    'event_name' => $eventText,
+                    'nomor_st' => trim((string) (($t['nomor_st'] ?? '') ?: ($t['nomor_surat'] ?? ''))),
+                    'nomor_sppd' => trim((string) ($t['nomor_sppd'] ?? '')),
+                    'dasar_penugasan' => trim((string) ($t['dasar_penugasan'] ?? '')),
+                    'transport' => trim((string) ($t['alat_transportasi'] ?? '')),
+                    'status' => trim((string) ($t['status'] ?? 'approved')),
+                    'members' => $members,
+                    'member_names' => $memberNames,
+                    'phase' => $phase,
+                ];
+
+                $all[] = $item;
+                if ($phase === 'today') {
+                    $today[] = $item;
+                } elseif ($phase === 'upcoming') {
+                    $upcoming[] = $item;
+                } else {
+                    $recent[] = $item;
+                }
+            }
+
+            return ['connected' => true, 'today' => $today, 'upcoming' => $upcoming, 'recent' => $recent, 'all' => $all];
+        } catch (\Throwable) {
+            return ['connected' => true, 'today' => [], 'upcoming' => [], 'recent' => [], 'all' => []];
         }
     }
 
@@ -624,7 +833,7 @@ final class EofficeOpsService
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+dipakai|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+dinas|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|\bdl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+dipakai|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+dinas|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -636,12 +845,58 @@ final class EofficeOpsService
         }
         $low = mb_strtolower($query);
 
-        // A. Presensi / Absensi Hari Ini (Hadir + Jam Masuk/Pulang + Dinas Luar (DL) + Tidak Presensi)
-        if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir|dinas\s+luar|\bdl\b/i', $low)) {
+        // A. Presensi / Absensi Hari Ini & Data Dinas Luar (DL)
+        if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|\bdl\b/i', $low)) {
             $askSelf = (bool) preg_match('/\b(saya|aku|gue|pribadi)\b/i', $low);
             $askAbsentOnly = (bool) preg_match('/\b(tidak\s+presensi|belum\s+presensi|tidak\s+absen|belum\s+absen|tidak\s+hadir|belum\s+hadir|bolos|alpha)\b/i', $low);
-            $askDlOnly = (bool) preg_match('/\b(dinas\s+luar|yang\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/i', $low) && !preg_match('/presensi|absensi/i', $low);
+            $askDlOnly = (bool) preg_match('/\b(dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/i', $low)
+                && !preg_match('/presensi|absensi|absen/i', $low);
             $filterName = ($askSelf && !empty($senderEmployee['name'])) ? (string) $senderEmployee['name'] : null;
+            $tgl = date('d M Y');
+
+            // 1. Khusus Data Dinas Luar (DL) — lengkap dengan Tujuan, Acara & Personil
+            if ($askDlOnly && !$askSelf) {
+                $trips = self::getBusinessTrips('all', 25);
+                if (!$trips['connected']) {
+                    return 'Maaf, koneksi ke database E-Office belum dikonfigurasi.';
+                }
+                $todayTrips = $trips['today'] ?? [];
+                $upcomingTrips = $trips['upcoming'] ?? [];
+                $recentTrips = $trips['recent'] ?? [];
+
+                $fmtTrip = function (array $t, int $idx): string {
+                    $tglRange = ($t['start_date'] === $t['end_date'] || empty($t['end_date']))
+                        ? format_date_id($t['start_date'])
+                        : format_date_id($t['start_date']) . ' s/d ' . format_date_id($t['end_date']);
+                    $personil = !empty($t['member_names']) ? implode(', ', $t['member_names']) : '-';
+                    $stLine = !empty($t['nomor_st']) ? "\n   📄 No. ST: {$t['nomor_st']}" : '';
+                    return ($idx + 1) . ". *{$t['event_name']}*\n"
+                        . "   📍 *Tujuan:* {$t['destination']}\n"
+                        . "   📅 *Tanggal:* {$tglRange}\n"
+                        . "   👥 *Personil:* {$personil}{$stLine}";
+                };
+
+                $parts = [];
+                if (!empty($todayTrips)) {
+                    $lines = array_map($fmtTrip, $todayTrips, array_keys($todayTrips));
+                    $parts[] = "🧳 *Dinas Luar (DL) Sedang Berlangsung Hari Ini ({$tgl} — " . count($todayTrips) . " kegiatan):*\n\n" . implode("\n\n", $lines);
+                } else {
+                    $parts[] = "🧳 *Dinas Luar (DL) Hari Ini ({$tgl}):*\nTidak ada jadwal Dinas Luar yang berlangsung hari ini.";
+                }
+
+                if (!empty($upcomingTrips)) {
+                    $upSlice = array_slice($upcomingTrips, 0, 8);
+                    $upLines = array_map($fmtTrip, $upSlice, array_keys($upSlice));
+                    $parts[] = "🗓️ *Dinas Luar Akan Datang (" . count($upcomingTrips) . " kegiatan):*\n\n" . implode("\n\n", $upLines);
+                } elseif (empty($todayTrips) && !empty($recentTrips)) {
+                    $recSlice = array_slice($recentTrips, 0, 5);
+                    $recLines = array_map($fmtTrip, $recSlice, array_keys($recSlice));
+                    $parts[] = "🕘 *Dinas Luar Terbaru (14 Hari Terakhir):*\n\n" . implode("\n\n", $recLines);
+                }
+
+                return implode("\n\n", $parts) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+            }
+
             $att = self::getTodayAttendance($filterName);
             if (!$att['connected']) {
                 return 'Maaf, koneksi ke database E-Office belum dikonfigurasi.';
@@ -649,7 +904,6 @@ final class EofficeOpsService
             $rows = $att['rows'] ?? [];
             $dlRows = $att['dl'] ?? [];
             $absent = $att['absent'] ?? [];
-            $tgl = date('d M Y');
 
             $fmtTime = function ($raw): string {
                 $s = trim((string) ($raw ?? ''));
@@ -661,21 +915,6 @@ final class EofficeOpsService
                 }
                 return $s;
             };
-
-            // 1. Khusus daftar Dinas Luar (DL)
-            if ($askDlOnly && !$askSelf) {
-                if (empty($dlRows)) {
-                    return "🧳 *Dinas Luar (DL) Hari Ini ({$tgl}):*\n\nTidak ada pegawai yang tercatat Dinas Luar hari ini.";
-                }
-                $dLines = array_map(
-                    fn($d, $i) => ($i + 1) . ". *{$d['emp_name']}*" . ($fmtTime($d['check_in']) !== '-' ? " (Log: {$fmtTime($d['check_in'])})" : ''),
-                    $dlRows,
-                    array_keys($dlRows)
-                );
-                return "🧳 *Pegawai Dinas Luar (DL) Hari Ini ({$tgl} — " . count($dlRows) . " orang):*\n\n"
-                    . implode("\n", $dLines)
-                    . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
-            }
 
             // 2. Khusus daftar Tidak / Belum Presensi
             if ($askAbsentOnly && !$askSelf) {
@@ -698,10 +937,15 @@ final class EofficeOpsService
                 if (!$selfRow) {
                     return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\nBelum tercatat presensi masuk hari ini.\n🔗 " . self::EOFFICE_URL;
                 }
+                $extraDl = '';
+                if (!empty($selfRow['destination']) || !empty($selfRow['event_name'])) {
+                    $extraDl = "\n• *Tujuan DL:* " . ($selfRow['destination'] ?: '-')
+                        . "\n• *Acara:* " . ($selfRow['event_name'] ?: '-');
+                }
                 return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\n"
                     . "• *Jam Masuk:* " . $fmtTime($selfRow['check_in']) . " WIB\n"
                     . "• *Jam Pulang:* " . ($fmtTime($selfRow['check_out']) !== '-' ? $fmtTime($selfRow['check_out']) . ' WIB' : 'Belum pulang') . "\n"
-                    . "• *Status:* " . ($selfRow['status'] ?: 'Hadir') . "\n\n"
+                    . "• *Status:* " . ($selfRow['status'] ?: 'Hadir') . $extraDl . "\n\n"
                     . "🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
 
@@ -725,11 +969,17 @@ final class EofficeOpsService
             }
 
             if (!empty($dlRows)) {
-                $dLines = array_map(
-                    fn($d, $i) => ($i + 1) . ". *{$d['emp_name']}*" . ($fmtTime($d['check_in']) !== '-' ? " ({$fmtTime($d['check_in'])})" : ''),
-                    $dlRows,
-                    array_keys($dlRows)
-                );
+                $dLines = [];
+                foreach ($dlRows as $i => $d) {
+                    $line = ($i + 1) . ". *{$d['emp_name']}*";
+                    if (!empty($d['destination'])) {
+                        $line .= "\n   📍 Tujuan: {$d['destination']}";
+                    }
+                    if (!empty($d['event_name'])) {
+                        $line .= "\n   🎯 Acara: {$d['event_name']}";
+                    }
+                    $dLines[] = $line;
+                }
                 $out .= "\n\n🧳 *Dinas Luar (DL) (" . count($dlRows) . " orang):*\n" . implode("\n", $dLines);
             }
 

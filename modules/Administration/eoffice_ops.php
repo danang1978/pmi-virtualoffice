@@ -140,13 +140,19 @@
       <?php else: ?>
         <div class="table-responsive" style="max-height:260px;overflow:auto;">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>Nama</th><th class="text-center">Waktu</th></tr></thead>
+            <thead><tr><th>Nama &amp; Tujuan / Acara</th></tr></thead>
             <tbody>
               <?php foreach ($attendance['dl'] as $dl): ?>
-              <?php $jDl = preg_match('/(\d{2}:\d{2})/', (string) ($dl['check_in'] ?? ''), $m3) ? $m3[1] : '-'; ?>
               <tr>
-                <td class="small fw-semibold"><?= e((string) ($dl['emp_name'] ?? '-')) ?></td>
-                <td class="small text-center"><span class="badge bg-info-subtle text-dark"><?= e($jDl) ?></span></td>
+                <td class="small">
+                  <div class="fw-semibold"><?= e((string) ($dl['emp_name'] ?? '-')) ?></div>
+                  <?php if (!empty($dl['destination'])): ?>
+                    <div class="text-primary" style="font-size:0.75rem;"><i class="fa-solid fa-location-dot me-1"></i><?= e((string) $dl['destination']) ?></div>
+                  <?php endif; ?>
+                  <?php if (!empty($dl['event_name'])): ?>
+                    <div class="text-muted" style="font-size:0.74rem;"><?= e(mb_strimwidth((string) $dl['event_name'], 0, 80, '...')) ?></div>
+                  <?php endif; ?>
+                </td>
               </tr>
               <?php endforeach; ?>
             </tbody>
@@ -178,6 +184,73 @@
       <?php endif; ?>
     </div>
   </div>
+</div>
+
+<!-- Data Dinas Luar (DL) — Tujuan & Acara (E-Office) -->
+<div class="card-enterprise p-3 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h6 class="fw-bold mb-0">
+      <i class="fa-solid fa-suitcase-rolling text-info me-2"></i>Data Dinas Luar (DL) — Tujuan &amp; Acara (E-Office)
+      <span class="badge bg-info-subtle text-dark ms-1"><?= count($businessTrips['today'] ?? []) ?> Hari Ini</span>
+      <span class="badge bg-primary-subtle text-primary ms-1"><?= count($businessTrips['upcoming'] ?? []) ?> Akan Datang</span>
+    </h6>
+    <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Buka di E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+  </div>
+  <?php if (empty($businessTrips['all'])): ?>
+    <div class="small text-muted py-3 text-center">Belum ada data Dinas Luar tercatat dalam 14 hari terakhir di E-Office.</div>
+  <?php else: ?>
+    <div class="table-responsive" style="max-height:360px;overflow:auto;">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th>Personil / Peserta</th>
+            <th>Tujuan</th>
+            <th>Acara / Kegiatan</th>
+            <th>Status</th>
+            <th class="text-end">Detail</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($businessTrips['all'] as $bt): ?>
+          <?php
+            $tglStr = ($bt['start_date'] === $bt['end_date'] || empty($bt['end_date']))
+              ? format_date_id($bt['start_date'])
+              : format_date_id($bt['start_date']) . ' – ' . format_date_id($bt['end_date']);
+            $phase = $bt['phase'] ?? 'past';
+            $phaseBadge = $phase === 'today' ? 'bg-success' : ($phase === 'upcoming' ? 'bg-primary' : 'bg-secondary');
+            $phaseLabel = $phase === 'today' ? 'Berlangsung' : ($phase === 'upcoming' ? 'Akan Datang' : 'Selesai');
+          ?>
+          <tr>
+            <td class="small text-nowrap"><?= e($tglStr) ?></td>
+            <td class="small">
+              <?php if (!empty($bt['member_names'])): ?>
+                <?php foreach ($bt['member_names'] as $mn): ?>
+                  <span class="badge bg-light text-dark border mb-1"><?= e($mn) ?></span>
+                <?php endforeach; ?>
+              <?php else: ?>
+                <span class="text-muted">-</span>
+              <?php endif; ?>
+            </td>
+            <td class="small fw-semibold text-primary">
+              <i class="fa-solid fa-location-dot me-1"></i><?= e((string) ($bt['destination'] ?? '-')) ?>
+            </td>
+            <td class="small">
+              <div class="fw-semibold"><?= e((string) ($bt['event_name'] ?? '-')) ?></div>
+              <?php if (!empty($bt['nomor_st'])): ?>
+                <div class="text-muted" style="font-size:0.74rem;">No. ST: <?= e((string) $bt['nomor_st']) ?></div>
+              <?php endif; ?>
+            </td>
+            <td><span class="badge <?= $phaseBadge ?>"><?= $phaseLabel ?></span></td>
+            <td class="text-end text-nowrap">
+              <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2" title="Buka detail di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+            </td>
+          </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
 </div>
 
 <!-- Pengaturan Notifikasi WA Penggunaan Kendaraan -->
