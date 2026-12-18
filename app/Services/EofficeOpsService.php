@@ -821,9 +821,9 @@ final class EofficeOpsService
         $waktu = trim((string) ($r['start_datetime'] ?? '')) . (!empty($r['end_datetime']) ? ' s/d ' . $r['end_datetime'] : '');
         return "🚗 *INFORMASI PENGGUNAAN KENDARAAN — PMI JATENG* 🚗\n\n"
             . "• *Kendaraan:* {$r['vehicle_name']}{$plate}\n"
-            . "• *Pengguna / Peminjam:* {$r['borrower_name']}\n"
+            . "• *Digunakan oleh:* {$r['borrower_name']}\n"
+            . "• *Acara / Keperluan:* " . ($r['purpose'] ?: '-') . "\n"
             . "• *Tujuan:* " . ($r['destination'] ?: '-') . "\n"
-            . "• *Keperluan:* " . ($r['purpose'] ?: '-') . "\n"
             . "• *Waktu:* " . ($waktu ?: '-') . "\n"
             . "• *Status:* " . strtoupper((string) ($r['loan_status'] ?: 'DIGUNAKAN')) . "\n"
             . "• *Lihat Detail E-Office:* " . self::EOFFICE_URL . "\n\n"
@@ -833,7 +833,7 @@ final class EofficeOpsService
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+dipakai|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+dinas|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -994,21 +994,47 @@ final class EofficeOpsService
             return $out . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
         }
 
-        // B. Penggunaan Kendaraan
-        if (preg_match('/kendaraan|mobil\s+dinas/i', $low)) {
+        // B. Penggunaan Kendaraan (Kendaraan, Digunakan Siapa, Acara/Keperluan, Tujuan, Waktu)
+        if (preg_match('/kendaraan|mobil\s+(dinas|dipakai|digunakan)/i', $low)) {
             self::pollVehicleUsage(false);
-            $rows = Database::fetchAll('SELECT * FROM eoffice_vehicle_alerts ORDER BY loan_id DESC LIMIT 8');
+            $askToday = str_contains($low, 'hari ini');
+            $todayDate = date('Y-m-d');
+            $rows = [];
+            $title = '🚗 *Penggunaan Kendaraan Terbaru — E-Office PMI Jateng*';
+
+            if ($askToday) {
+                $rows = Database::fetchAll(
+                    'SELECT * FROM eoffice_vehicle_alerts WHERE start_datetime LIKE ? ORDER BY loan_id DESC LIMIT 15',
+                    [$todayDate . '%']
+                );
+                if (!empty($rows)) {
+                    $title = '🚗 *Kendaraan Digunakan Hari Ini (' . date('d M Y') . ' — ' . count($rows) . ' perjalanan)*';
+                }
+            }
+            if (empty($rows)) {
+                $rows = Database::fetchAll('SELECT * FROM eoffice_vehicle_alerts ORDER BY loan_id DESC LIMIT 10');
+                if ($askToday && !empty($rows)) {
+                    $title = '🚗 *Kendaraan Digunakan Hari Ini (' . date('d M Y') . "):* Belum ada catatan hari ini.\n\n*Catatan Penggunaan Kendaraan Terbaru:*";
+                }
+            }
+
             if (empty($rows)) {
                 return "🚗 *Informasi Penggunaan Kendaraan (E-Office)*\n\nBelum ada catatan penggunaan kendaraan terbaru.\n🔗 " . self::EOFFICE_URL;
             }
             $lines = [];
             foreach ($rows as $i => $r) {
-                $plate = !empty($r['license_plate']) ? " ({$r['license_plate']})" : '';
+                $plate = !empty($r['license_plate']) ? " (*{$r['license_plate']}*)" : '';
+                $waktu = trim((string) ($r['start_datetime'] ?? '-'));
+                if (!empty($r['end_datetime'])) {
+                    $waktu .= ' s/d ' . $r['end_datetime'];
+                }
                 $lines[] = ($i + 1) . ". *{$r['vehicle_name']}*{$plate}\n"
-                    . "   👤 {$r['borrower_name']} | 📍 " . ($r['destination'] ?: '-') . "\n"
-                    . "   🕒 " . ($r['start_datetime'] ?: '-') . " | Status: *" . strtoupper((string) ($r['loan_status'] ?: '-')) . "*";
+                    . "   👤 *Digunakan oleh:* " . ($r['borrower_name'] ?: '-') . "\n"
+                    . "   🎯 *Acara / Keperluan:* " . ($r['purpose'] ?: '-') . "\n"
+                    . "   📍 *Tujuan:* " . ($r['destination'] ?: '-') . "\n"
+                    . "   🕒 *Waktu:* {$waktu} | Status: *" . strtoupper((string) ($r['loan_status'] ?: '-')) . "*";
             }
-            return "🚗 *Penggunaan Kendaraan Terbaru — E-Office PMI Jateng*\n\n" . implode("\n\n", $lines) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+            return "{$title}\n\n" . implode("\n\n", $lines) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
         }
 
         // C. Surat Masuk & Surat Keluar Hari Ini

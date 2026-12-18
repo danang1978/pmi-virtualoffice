@@ -318,7 +318,7 @@
       <?php else: ?>
         <div class="table-responsive">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>Kendaraan</th><th>Pengguna &amp; Tujuan</th><th>Waktu</th><th>WA</th><th class="text-end">Aksi</th></tr></thead>
+            <thead><tr><th>Kendaraan</th><th>Digunakan Oleh</th><th>Acara / Keperluan &amp; Tujuan</th><th>Waktu</th><th>WA</th><th class="text-end">Aksi</th></tr></thead>
             <tbody>
               <?php foreach ($vehicles as $v): ?>
               <tr>
@@ -326,9 +326,10 @@
                   <div class="fw-semibold"><?= e($v['vehicle_name']) ?></div>
                   <code style="font-size:0.72rem;"><?= e($v['license_plate'] ?: '-') ?></code>
                 </td>
+                <td class="small fw-semibold"><?= e($v['borrower_name'] ?: '-') ?></td>
                 <td class="small">
-                  <div class="fw-semibold"><?= e($v['borrower_name']) ?></div>
-                  <div class="text-muted" style="font-size:0.74rem;"><?= e($v['destination'] ?: '-') ?> &bull; <?= e(mb_substr((string) ($v['purpose'] ?? ''), 0, 50)) ?></div>
+                  <div class="fw-semibold"><?= e((string) ($v['purpose'] ?: '-')) ?></div>
+                  <div class="text-primary" style="font-size:0.74rem;"><i class="fa-solid fa-location-dot me-1"></i><?= e($v['destination'] ?: '-') ?></div>
                 </td>
                 <td class="small text-nowrap">
                   <?= e($v['start_datetime'] ?: '-') ?>
