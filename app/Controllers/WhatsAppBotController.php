@@ -444,6 +444,32 @@ final class WhatsAppBotController
             return $adminResult;
         }
 
+        // 2.6. LAYER 0.5 — Pembuatan Konten Humas via WA (Caption Medsos, Laporan Kegiatan, Rilis / Siaran Pers)
+        // Must run BEFORE table/UDD/BMKG/E-Office matchers so topics mentioning "donor darah", "gempa", "dinas luar", etc. aren't hijacked!
+        $earlyClean = $this->stripInvisibleAndPrefixes($content, $settings);
+        $contentIntent = WaContentGeneratorService::detectIntent($earlyClean !== '' ? $earlyClean : $content);
+        if ($contentIntent !== null) {
+            $agentEarly = !empty($settings['ai_agent_id'])
+                ? Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']])
+                : null;
+            $senderEmpEarly = $this->resolveSenderEmployee($senderPhone, $senderName, $data);
+            $genRes = WaContentGeneratorService::generate($contentIntent, $settings, $agentEarly, $senderEmpEarly, $senderName, $chatType, $data);
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $genRes['content'],
+                false,
+                $genRes['model_used'],
+                $genRes['success'] ? 'replied' : 'error',
+                'Humas WA Generator: ' . $genRes['label'] . (!empty($genRes['saved_id']) ? ' (Draft #' . $genRes['saved_id'] . ')' : '')
+            );
+            return $this->buildCommandResponse($chatType, $genRes['content'], $genRes['model_used']);
+        }
+
         // 3. LAYER 1 — Check Database Table Responses (wa_bot_responses) before AI
         $engineMode = (string) ($settings['reply_engine_mode'] ?? 'table_then_ai');
         if ($engineMode !== 'ai_only') {
@@ -631,26 +657,6 @@ final class WhatsAppBotController
                 );
                 return $this->buildCommandResponse($chatType, $eoReply, 'E-Office Surat, Presensi & Kendaraan');
             }
-        }
-
-        // 3.47. PEMBUATAN KONTEN HUMAS VIA WA (Caption Medsos, Laporan Kegiatan, Rilis Berita / Siaran Pers)
-        $contentIntent = WaContentGeneratorService::detectIntent($cleanQuestion);
-        if ($contentIntent !== null) {
-            $genRes = WaContentGeneratorService::generate($contentIntent, $settings, $agent, $senderEmployee, $senderName, $chatType, $data);
-            $this->logMessage(
-                $extMsgId,
-                $chatType,
-                $senderPhone,
-                $senderName,
-                $chatJid,
-                $content,
-                $genRes['content'],
-                false,
-                $genRes['model_used'],
-                $genRes['success'] ? 'replied' : 'error',
-                'Humas WA Generator: ' . $genRes['label'] . (!empty($genRes['saved_id']) ? ' (Draft #' . $genRes['saved_id'] . ')' : '')
-            );
-            return $this->buildCommandResponse($chatType, $genRes['content'], $genRes['model_used']);
         }
 
         // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)
