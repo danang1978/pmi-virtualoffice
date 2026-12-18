@@ -17,6 +17,7 @@ use App\Services\EofficeOpsService;
 use App\Services\MorningGreetingService;
 use App\Services\NewsSearchService;
 use App\Services\UddSyncService;
+use App\Services\WaContentGeneratorService;
 use App\Services\WeatherService;
 
 final class WhatsAppBotController
@@ -630,6 +631,26 @@ final class WhatsAppBotController
                 );
                 return $this->buildCommandResponse($chatType, $eoReply, 'E-Office Surat, Presensi & Kendaraan');
             }
+        }
+
+        // 3.47. PEMBUATAN KONTEN HUMAS VIA WA (Caption Medsos, Laporan Kegiatan, Rilis Berita / Siaran Pers)
+        $contentIntent = WaContentGeneratorService::detectIntent($cleanQuestion);
+        if ($contentIntent !== null) {
+            $genRes = WaContentGeneratorService::generate($contentIntent, $settings, $agent, $senderEmployee, $senderName, $chatType);
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $genRes['content'],
+                false,
+                $genRes['model_used'],
+                $genRes['success'] ? 'replied' : 'error',
+                'Humas WA Generator: ' . $genRes['label'] . (!empty($genRes['saved_id']) ? ' (Draft #' . $genRes['saved_id'] . ')' : '')
+            );
+            return $this->buildCommandResponse($chatType, $genRes['content'], $genRes['model_used']);
         }
 
         // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)
