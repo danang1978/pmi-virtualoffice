@@ -711,11 +711,18 @@ final class EofficeOpsService
             $dest = trim((string) ($r['destination'] ?? '-'));
             $purpose = trim((string) (($r['purpose'] ?? '') ?: ($r['description'] ?? '-')));
             $startDt = trim((string) ($r['log_date'] ?? '') . ' ' . substr((string) ($r['time_start'] ?? ''), 0, 5));
-            $endDt = !empty($r['time_end'])
-                ? trim((string) (($r['date_end'] ?? '') ?: ($r['log_date'] ?? '')) . ' ' . substr((string) $r['time_end'], 0, 5))
+            $rawTimeEnd = trim((string) ($r['time_end'] ?? ''));
+            $hasReturned = ($rawTimeEnd !== '' && $rawTimeEnd !== '00:00:00' && $rawTimeEnd !== '00:00');
+            $endDt = $hasReturned
+                ? trim((string) (($r['date_end'] ?? '') ?: ($r['log_date'] ?? '')) . ' ' . substr($rawTimeEnd, 0, 5))
                 : '';
             $kmInfo = ((int) ($r['total_km'] ?? 0)) > 0 ? ' (' . (int) $r['total_km'] . ' km)' : '';
-            $status = trim((string) ($r['status'] ?? 'berjalan')) . $kmInfo;
+            $rawStatus = strtolower(trim((string) ($r['status'] ?? '')));
+            if ($hasReturned || in_array($rawStatus, ['returned', 'completed', 'selesai', 'kembali'], true)) {
+                $status = 'Kembali' . $kmInfo;
+            } else {
+                $status = 'Sedang Digunakan';
+            }
 
             $existing = Database::fetch('SELECT * FROM eoffice_vehicle_alerts WHERE loan_id = ? LIMIT 1', [$logId]);
             if ($existing) {
@@ -994,32 +1001,28 @@ final class EofficeOpsService
             return $out . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
         }
 
-        // B. Penggunaan Kendaraan (Kendaraan, Digunakan Siapa, Acara/Keperluan, Tujuan, Waktu)
+        // B. Penggunaan Kendaraan (Hanya kendaraan yang sedang digunakan / belum kembali, kecuali diminta "riwayat")
         if (preg_match('/kendaraan|mobil\s+(dinas|dipakai|digunakan)/i', $low)) {
             self::pollVehicleUsage(false);
-            $askToday = str_contains($low, 'hari ini');
-            $todayDate = date('Y-m-d');
-            $rows = [];
-            $title = '🚗 *Penggunaan Kendaraan Terbaru — E-Office PMI Jateng*';
+            $askHistory = (bool) preg_match('/\b(riwayat|histori|history|semua\s+kendaraan)\b/i', $low);
 
-            if ($askToday) {
-                $rows = Database::fetchAll(
-                    'SELECT * FROM eoffice_vehicle_alerts WHERE start_datetime LIKE ? ORDER BY loan_id DESC LIMIT 15',
-                    [$todayDate . '%']
-                );
-                if (!empty($rows)) {
-                    $title = '🚗 *Kendaraan Digunakan Hari Ini (' . date('d M Y') . ' — ' . count($rows) . ' perjalanan)*';
-                }
-            }
-            if (empty($rows)) {
+            if ($askHistory) {
                 $rows = Database::fetchAll('SELECT * FROM eoffice_vehicle_alerts ORDER BY loan_id DESC LIMIT 10');
-                if ($askToday && !empty($rows)) {
-                    $title = '🚗 *Kendaraan Digunakan Hari Ini (' . date('d M Y') . "):* Belum ada catatan hari ini.\n\n*Catatan Penggunaan Kendaraan Terbaru:*";
-                }
+                $title = '🚗 *Riwayat Penggunaan Kendaraan Terbaru — E-Office PMI Jateng*';
+            } else {
+                $rows = Database::fetchAll(
+                    "SELECT * FROM eoffice_vehicle_alerts
+                     WHERE (end_datetime IS NULL OR end_datetime = '')
+                       AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%kembali%'
+                       AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%returned%'
+                       AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%selesai%'
+                     ORDER BY loan_id DESC LIMIT 15"
+                );
+                $title = '🚗 *Kendaraan Sedang Digunakan / Belum Kembali (' . count($rows) . ' unit)*';
             }
 
             if (empty($rows)) {
-                return "🚗 *Informasi Penggunaan Kendaraan (E-Office)*\n\nBelum ada catatan penggunaan kendaraan terbaru.\n🔗 " . self::EOFFICE_URL;
+                return "✅ *Status Kendaraan Dinas — E-Office PMI Jateng*\n\nSaat ini *tidak ada* kendaraan yang sedang digunakan / belum kembali (seluruh kendaraan berada di markas).\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
             $lines = [];
             foreach ($rows as $i => $r) {
@@ -1028,11 +1031,13 @@ final class EofficeOpsService
                 if (!empty($r['end_datetime'])) {
                     $waktu .= ' s/d ' . $r['end_datetime'];
                 }
+                $statusLabel = empty($r['end_datetime']) ? 'SEDANG DIGUNAKAN (BELUM KEMBALI)' : strtoupper((string) ($r['loan_status'] ?: 'KEMBALI'));
                 $lines[] = ($i + 1) . ". *{$r['vehicle_name']}*{$plate}\n"
                     . "   👤 *Digunakan oleh:* " . ($r['borrower_name'] ?: '-') . "\n"
                     . "   🎯 *Acara / Keperluan:* " . ($r['purpose'] ?: '-') . "\n"
                     . "   📍 *Tujuan:* " . ($r['destination'] ?: '-') . "\n"
-                    . "   🕒 *Waktu:* {$waktu} | Status: *" . strtoupper((string) ($r['loan_status'] ?: '-')) . "*";
+                    . "   🕒 *Berangkat:* {$waktu}\n"
+                    . "   📌 *Status:* *{$statusLabel}*";
             }
             return "{$title}\n\n" . implode("\n\n", $lines) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
         }

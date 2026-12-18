@@ -304,17 +304,17 @@
     </form>
   </div>
 
-  <!-- Riwayat Penggunaan Kendaraan -->
+  <!-- Kendaraan Sedang Digunakan / Belum Kembali -->
   <div class="col-lg-7">
     <div class="card-enterprise p-3 h-100">
       <div class="d-flex justify-content-between align-items-center mb-3">
-        <h6 class="fw-bold mb-0"><i class="fa-solid fa-car-side text-primary me-2"></i>Penggunaan Kendaraan Terbaru (E-Office)</h6>
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-car-side text-primary me-2"></i>Kendaraan Sedang Digunakan / Belum Kembali (<?= count($vehicles ?? []) ?>)</h6>
         <?php if (!empty($vehicleConfig['last_poll'])): ?>
           <span class="text-muted" style="font-size:0.72rem;">Cek terakhir: <?= e(format_date_id($vehicleConfig['last_poll'], true)) ?></span>
         <?php endif; ?>
       </div>
       <?php if (empty($vehicles)): ?>
-        <div class="empty-state py-4"><i class="fa-solid fa-car"></i><div class="small">Belum ada catatan penggunaan kendaraan dari E-Office.</div></div>
+        <div class="empty-state py-4 text-success"><i class="fa-solid fa-circle-check"></i><div class="small">Saat ini tidak ada kendaraan yang sedang digunakan / belum kembali (semua kendaraan di markas).</div></div>
       <?php else: ?>
         <div class="table-responsive">
           <table class="table table-sm table-hover align-middle mb-0">

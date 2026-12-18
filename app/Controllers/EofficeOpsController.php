@@ -26,7 +26,14 @@ final class EofficeOpsController
         $letters = EofficeOpsService::getTodayLetters();
         $attendance = EofficeOpsService::getTodayAttendance();
         $businessTrips = EofficeOpsService::getBusinessTrips('all', 30);
-        $vehicles = Database::fetchAll('SELECT * FROM eoffice_vehicle_alerts ORDER BY loan_id DESC LIMIT 30');
+        $vehicles = Database::fetchAll(
+            "SELECT * FROM eoffice_vehicle_alerts
+             WHERE (end_datetime IS NULL OR end_datetime = '')
+               AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%kembali%'
+               AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%returned%'
+               AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%selesai%'
+             ORDER BY loan_id DESC LIMIT 30"
+        );
 
         View::render('Administration/eoffice_ops', [
             'pageTitle' => 'Monitoring E-Office — Surat, Presensi, Dinas Luar & Kendaraan',
