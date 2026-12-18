@@ -392,7 +392,7 @@ final class EofficeOpsService
     }
 
     /**
-     * Poll E-Office vehicle_loans and send WhatsApp alerts to configured groups & numbers for new usage.
+     * Poll E-Office logbooks (pemakaian harian kendaraan) and send WhatsApp alerts to configured groups & numbers for new usage.
      */
     public static function pollVehicleUsage(bool $sendAlerts = true): array
     {
@@ -403,32 +403,21 @@ final class EofficeOpsService
         }
 
         $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
-        if (!isset($tables['vehicle_loans'])) {
-            return ['success' => false, 'message' => 'Tabel vehicle_loans tidak ditemukan di database E-Office.', 'new_count' => 0, 'alerts_sent' => 0];
+        if (!isset($tables['logbooks'])) {
+            return ['success' => false, 'message' => 'Tabel logbooks tidak ditemukan di database E-Office.', 'new_count' => 0, 'alerts_sent' => 0];
         }
 
-        $vlCols = array_flip($ePdo->query('SHOW COLUMNS FROM vehicle_loans')->fetchAll(PDO::FETCH_COLUMN));
-        $vCols = isset($tables['vehicles']) ? array_flip($ePdo->query('SHOW COLUMNS FROM vehicles')->fetchAll(PDO::FETCH_COLUMN)) : [];
-        $uCols = isset($tables['users']) ? array_flip($ePdo->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN)) : [];
-
-        $selects = ['vl.*'];
-        $joins = [];
-        if (!empty($vCols) && isset($vlCols['vehicle_id'])) {
-            $joins[] = 'LEFT JOIN vehicles v ON vl.vehicle_id = v.id';
-            $selects[] = (isset($vCols['name']) ? 'v.name' : "'Kendaraan'") . ' AS v_name';
-            $selects[] = (isset($vCols['license_plate']) ? 'v.license_plate' : "''") . ' AS v_plate';
-        } else {
-            $selects[] = "'Kendaraan' AS v_name, '' AS v_plate";
-        }
-        if (!empty($uCols) && isset($vlCols['user_id'])) {
-            $joins[] = 'LEFT JOIN users u ON vl.user_id = u.id';
-            $selects[] = (isset($uCols['fullname']) ? "COALESCE(NULLIF(u.fullname,''), u.username)" : 'u.username') . ' AS u_name';
-        } else {
-            $selects[] = "'' AS u_name";
-        }
-
-        $sql = 'SELECT ' . implode(', ', $selects) . ' FROM vehicle_loans vl ' . implode(' ', $joins) . ' ORDER BY vl.id DESC LIMIT 30';
+        $sql = 'SELECT id, vehicle_name, license_plate, driver_name, destination, purpose, description, log_date, date_end, time_start, time_end, total_km, status, created_at
+                FROM logbooks
+                ORDER BY id DESC LIMIT 30';
         $rows = $ePdo->query($sql)->fetchAll() ?: [];
+
+        // If previously seeded from old vehicle_loans (e.g. loan_id <= 20 while logbooks are > 100), clear stale rows once
+        $maxExistingId = (int) (Database::fetchColumn('SELECT COALESCE(MAX(loan_id), 0) FROM eoffice_vehicle_alerts') ?: 0);
+        $minFetchedId = !empty($rows) ? (int) min(array_column($rows, 'id')) : 0;
+        if ($maxExistingId > 0 && $minFetchedId > $maxExistingId) {
+            Database::execute('DELETE FROM eoffice_vehicle_alerts');
+        }
 
         $isFirstSeed = ((int) Database::fetchColumn('SELECT COUNT(*) FROM eoffice_vehicle_alerts')) === 0;
         $cfg = self::getVehicleAlertConfig();
@@ -438,27 +427,33 @@ final class EofficeOpsService
         $alertsSent = 0;
 
         foreach ($rows as $r) {
-            $loanId = (int) ($r['id'] ?? 0);
-            if ($loanId <= 0) {
+            $logId = (int) ($r['id'] ?? 0);
+            if ($logId <= 0) {
                 continue;
             }
 
-            $vName = trim((string) ($r['v_name'] ?? $r['vehicle_name'] ?? 'Kendaraan PMI'));
-            $vPlate = trim((string) ($r['v_plate'] ?? $r['license_plate'] ?? ''));
-            $borrower = trim((string) ($r['driver_name'] ?? $r['borrower_name'] ?? $r['u_name'] ?? 'Staf PMI'));
-            $dest = trim((string) ($r['destination'] ?? $r['tujuan'] ?? $r['location'] ?? '-'));
-            $purpose = trim((string) ($r['purpose'] ?? $r['keperluan'] ?? $r['description'] ?? $r['notes'] ?? '-'));
-            $startDt = trim((string) ($r['start_datetime'] ?? $r['start_date'] ?? $r['loan_date'] ?? $r['borrow_date'] ?? $r['created_at'] ?? ''));
-            $endDt = trim((string) ($r['end_datetime'] ?? $r['end_date'] ?? $r['return_date'] ?? ''));
-            $status = trim((string) ($r['status'] ?? 'digunakan'));
+            $vName = trim((string) ($r['vehicle_name'] ?? 'Kendaraan PMI'));
+            $vPlate = trim((string) ($r['license_plate'] ?? ''));
+            $driver = trim((string) ($r['driver_name'] ?? 'Staf PMI'));
+            $dest = trim((string) ($r['destination'] ?? '-'));
+            $purpose = trim((string) (($r['purpose'] ?? '') ?: ($r['description'] ?? '-')));
+            $startDt = trim((string) ($r['log_date'] ?? '') . ' ' . substr((string) ($r['time_start'] ?? ''), 0, 5));
+            $endDt = !empty($r['time_end'])
+                ? trim((string) (($r['date_end'] ?? '') ?: ($r['log_date'] ?? '')) . ' ' . substr((string) $r['time_end'], 0, 5))
+                : '';
+            $kmInfo = ((int) ($r['total_km'] ?? 0)) > 0 ? ' (' . (int) $r['total_km'] . ' km)' : '';
+            $status = trim((string) ($r['status'] ?? 'berjalan')) . $kmInfo;
 
-            $existing = Database::fetch('SELECT * FROM eoffice_vehicle_alerts WHERE loan_id = ? LIMIT 1', [$loanId]);
+            $existing = Database::fetch('SELECT * FROM eoffice_vehicle_alerts WHERE loan_id = ? LIMIT 1', [$logId]);
             if ($existing) {
-                if ($existing['loan_status'] !== $status) {
-                    Database::update('eoffice_vehicle_alerts', ['loan_status' => $status], 'id = ?', [(int) $existing['id']]);
+                if ($existing['loan_status'] !== $status || $existing['end_datetime'] !== ($endDt ?: null)) {
+                    Database::update('eoffice_vehicle_alerts', [
+                        'loan_status' => mb_substr($status, 0, 50),
+                        'end_datetime' => mb_substr($endDt, 0, 64) ?: null,
+                    ], 'id = ?', [(int) $existing['id']]);
                     $existing['loan_status'] = $status;
+                    $existing['end_datetime'] = $endDt;
                 }
-                // Retry if previously saved with alert_sent = 0 within last 24h!
                 if ($sendAlerts && $cfg['enabled'] && empty($existing['alert_sent'])) {
                     $createdTs = strtotime((string) ($existing['created_at'] ?? '')) ?: 0;
                     if ($createdTs === 0 || (time() - $createdTs) <= 86400) {
@@ -472,10 +467,10 @@ final class EofficeOpsService
             }
 
             $id = Database::insert('eoffice_vehicle_alerts', [
-                'loan_id' => $loanId,
+                'loan_id' => $logId,
                 'vehicle_name' => mb_substr($vName, 0, 180),
                 'license_plate' => mb_substr($vPlate, 0, 40) ?: null,
-                'borrower_name' => mb_substr($borrower, 0, 150),
+                'borrower_name' => mb_substr($driver, 0, 150),
                 'destination' => mb_substr($dest, 0, 250) ?: null,
                 'purpose' => $purpose ?: null,
                 'start_datetime' => mb_substr($startDt, 0, 64) ?: null,
@@ -500,7 +495,7 @@ final class EofficeOpsService
 
         return [
             'success' => true,
-            'message' => "Cek kendaraan E-Office selesai: {$newCount} penggunaan baru, {$alertsSent} notifikasi WA terkirim.",
+            'message' => "Cek logbook kendaraan E-Office selesai: {$newCount} pemakaian baru, {$alertsSent} notifikasi WA terkirim.",
             'new_count' => $newCount,
             'alerts_sent' => $alertsSent,
         ];
