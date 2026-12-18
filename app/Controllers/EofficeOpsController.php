@@ -19,21 +19,23 @@ final class EofficeOpsController
         $cfg = EofficeOpsService::getVehicleAlertConfig();
         $count = (int) Database::fetchColumn('SELECT COUNT(*) FROM eoffice_vehicle_alerts');
         if ($count === 0 || !$cfg['last_poll'] || (time() - strtotime($cfg['last_poll'])) > 180) {
-            EofficeOpsService::pollVehicleUsage(false);
+            EofficeOpsService::pollAllAlerts(true);
             $cfg = EofficeOpsService::getVehicleAlertConfig();
         }
 
         $letters = EofficeOpsService::getTodayLetters();
+        $attendance = EofficeOpsService::getTodayAttendance();
         $vehicles = Database::fetchAll('SELECT * FROM eoffice_vehicle_alerts ORDER BY loan_id DESC LIMIT 30');
 
         View::render('Administration/eoffice_ops', [
-            'pageTitle' => 'Monitoring E-Office — Surat Hari Ini & Notifikasi Kendaraan',
+            'pageTitle' => 'Monitoring E-Office — Surat, Presensi & Notifikasi Kendaraan',
             'activeMenu' => 'eoffice-ops',
             'breadcrumbs' => [
                 ['label' => 'Work Management', 'url' => url('/administration')],
                 ['label' => 'Monitoring E-Office', 'url' => url('/eoffice-ops')],
             ],
             'letters' => $letters,
+            'attendance' => $attendance,
             'vehicles' => $vehicles,
             'vehicleConfig' => $cfg,
             'waGroups' => WhatsAppBotController::getKnownGroups(),
@@ -45,6 +47,7 @@ final class EofficeOpsController
         $b = $request->body;
         $uid = Auth::id();
         $enabled = isset($b['vehicle_alert_enabled']) ? '1' : '0';
+        $letterEnabled = isset($b['letter_alert_enabled']) ? '1' : '0';
         $phones = trim((string) ($b['vehicle_alert_phones'] ?? ''));
 
         $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['vehicle_alert_group_jids'] ?? []))));
@@ -58,17 +61,18 @@ final class EofficeOpsController
         $selectedJids = array_values(array_unique($selectedJids));
 
         EofficeOpsService::upsertSetting('vehicle_alert_enabled', $enabled, $uid);
+        EofficeOpsService::upsertSetting('letter_alert_enabled', $letterEnabled, $uid);
         EofficeOpsService::upsertSetting('vehicle_alert_group_jids', json_encode($selectedJids), $uid);
         EofficeOpsService::upsertSetting('vehicle_alert_phones', $phones, $uid);
 
-        AuditLogger::log('vehicle_alert_config_updated', 'administration', 'settings', 'vehicle_alert', 'Memperbarui konfigurasi notifikasi WA kendaraan E-Office');
-        flash('success', 'Pengaturan notifikasi WA penggunaan kendaraan berhasil disimpan.');
+        AuditLogger::log('vehicle_alert_config_updated', 'administration', 'settings', 'vehicle_alert', 'Memperbarui konfigurasi notifikasi WA Surat & Kendaraan E-Office');
+        flash('success', 'Pengaturan notifikasi WA Surat Masuk/Keluar & Penggunaan Kendaraan berhasil disimpan.');
         Response::redirect('/eoffice-ops');
     }
 
     public function pollVehicles(Request $request): void
     {
-        $res = EofficeOpsService::pollVehicleUsage(true);
+        $res = EofficeOpsService::pollAllAlerts(true);
         flash($res['success'] ? 'success' : 'error', $res['message']);
         Response::redirect('/eoffice-ops');
     }

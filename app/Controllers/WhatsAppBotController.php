@@ -520,6 +520,28 @@ final class WhatsAppBotController
             $cleanQuestion = $content;
         }
 
+        // Resolve sender identity from employees table (matching WA phone number / push_name)
+        $senderEmployee = $this->resolveSenderEmployee($senderPhone, $senderName, $data);
+
+        // 3.2. WHO AM I ("siapa saya" / "saya siapa" / "profil saya" / "data saya")
+        if (preg_match('/^(siapa\s+saya|saya\s+siapa|cek\s+profil(\s+saya)?|profil\s+saya|data\s+saya|identitas\s+saya|kenal\s+saya\s+tidak|kamu\s+kenal\s+saya)\??$/iu', $cleanQuestion)) {
+            $whoReply = $this->formatSenderIdentityReply($senderEmployee, $senderPhone, $senderName, $data);
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $whoReply,
+                false,
+                'Tabel Pegawai (Identitas WA)',
+                'replied',
+                $senderEmployee ? 'Cocok pegawai #' . $senderEmployee['id'] . ': ' . $senderEmployee['name'] : 'Nomor WA belum terdaftar di tabel pegawai'
+            );
+            return $this->buildCommandResponse($chatType, $whoReply, 'Tabel Pegawai (Identitas WA)');
+        }
+
         // 3.3. LAYANAN MOBIL JENAZAH (MJ) — Kirim link form publik yang auto-share ke Grup Layanan MJ
         if (preg_match('/\b(mobil\s+jenazah|mobile\s+jenazah|layanan\s+mj|permintaan\s+mj|ambulan[cs]?e?\s+jenazah|pesan\s+mj|butuh\s+mj)\b/iu', $cleanQuestion)) {
             $formUrl = MjController::publicFormUrl();
@@ -589,9 +611,9 @@ final class WhatsAppBotController
             return $this->buildCommandResponse($chatType, $eqReply, 'BMKG TEWS Real-Time');
         }
 
-        // 3.46. SURAT MASUK / KELUAR HARI INI & PENGGUNAAN KENDARAAN E-OFFICE
+        // 3.46. SURAT MASUK / KELUAR HARI INI, PRESENSI & PENGGUNAAN KENDARAAN E-OFFICE
         if (EofficeOpsService::isLettersOrVehicleQuery($cleanQuestion)) {
-            $eoReply = EofficeOpsService::answerWhatsAppQuery($cleanQuestion);
+            $eoReply = EofficeOpsService::answerWhatsAppQuery($cleanQuestion, $senderEmployee);
             if ($eoReply !== null) {
                 $this->logMessage(
                     $extMsgId,
@@ -602,11 +624,11 @@ final class WhatsAppBotController
                     $content,
                     $eoReply,
                     false,
-                    'E-Office Surat & Kendaraan',
+                    'E-Office Surat, Presensi & Kendaraan',
                     'replied',
-                    'Informasi Surat/Kendaraan E-Office'
+                    'Informasi Surat/Presensi/Kendaraan E-Office'
                 );
-                return $this->buildCommandResponse($chatType, $eoReply, 'E-Office Surat & Kendaraan');
+                return $this->buildCommandResponse($chatType, $eoReply, 'E-Office Surat, Presensi & Kendaraan');
             }
         }
 
@@ -663,6 +685,15 @@ final class WhatsAppBotController
         }
         if (!empty($data['member_context'])) {
             $extraContext .= "\n" . (string) $data['member_context'];
+        }
+        if ($senderEmployee) {
+            $ubs = implode(' / ', array_filter([$senderEmployee['unit_name'] ?? '', $senderEmployee['bagian_name'] ?? '', $senderEmployee['seksi_name'] ?? '']));
+            $extraContext .= "\n\n=== IDENTITAS PENGIRIM PESAN WA (TERVERIFIKASI DARI DATABASE) ===\n"
+                . "Nama: {$senderEmployee['name']}\n"
+                . "Kategori: {$senderEmployee['person_type']}\n"
+                . "Jabatan: " . ($senderEmployee['position'] ?: '-') . "\n"
+                . ($ubs !== '' ? "Unit/Bagian/Seksi: {$ubs}\n" : '')
+                . "Status: " . (!empty($senderEmployee['is_active']) ? 'Aktif' : 'Nonaktif') . "\n";
         }
         if (!empty($settings['use_verified_info'])) {
             $verifiedInfos = Database::fetchAll(
@@ -875,6 +906,89 @@ final class WhatsAppBotController
             }
         }
         return trim((string) preg_replace('/\s+/u', ' ', $clean));
+    }
+
+    private function resolveSenderEmployee(string $senderPhone, string $senderName, array $data): ?array
+    {
+        $candidates = $this->extractSenderIdentifiers($senderPhone, $data);
+        // 1. Exact phone_wa match against employees table
+        foreach ($candidates as $cand) {
+            $row = Database::fetch(
+                'SELECT * FROM employees WHERE deleted_at IS NULL AND phone_wa = ? LIMIT 1',
+                [$cand]
+            );
+            if ($row) {
+                return $row;
+            }
+            // Suffix match on last 9 digits (handles 08xxx vs 628xxx)
+            if (strlen($cand) >= 9 && str_starts_with($cand, '62')) {
+                $suffix = substr($cand, -9);
+                $row2 = Database::fetch(
+                    'SELECT * FROM employees WHERE deleted_at IS NULL AND phone_wa LIKE ? LIMIT 1',
+                    ['%' . $suffix]
+                );
+                if ($row2) {
+                    return $row2;
+                }
+            }
+        }
+
+        // 2. Fallback for WhatsApp group LID (when WAGW sends LID instead of phone): match push_name if unique
+        $cleanName = trim($senderName);
+        if ($cleanName !== '' && !preg_match('/^\d+$/', $cleanName) && mb_strlen($cleanName) >= 4) {
+            $firstWord = preg_split('/\s+/u', $cleanName)[0] ?? '';
+            $matches = Database::fetchAll(
+                'SELECT * FROM employees WHERE deleted_at IS NULL AND (LOWER(name) = LOWER(?) OR name LIKE ?) LIMIT 3',
+                [$cleanName, '%' . $cleanName . '%']
+            );
+            if (count($matches) === 1) {
+                return $matches[0];
+            }
+            if (empty($matches) && mb_strlen($firstWord) >= 4) {
+                $matches2 = Database::fetchAll(
+                    'SELECT * FROM employees WHERE deleted_at IS NULL AND name LIKE ? LIMIT 3',
+                    [$firstWord . '%']
+                );
+                if (count($matches2) === 1) {
+                    return $matches2[0];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function formatSenderIdentityReply(?array $emp, string $senderPhone, string $senderName, array $data): string
+    {
+        if (!$emp) {
+            $ids = $this->extractSenderIdentifiers($senderPhone, $data);
+            $idStr = !empty($ids) ? implode(' / ', $ids) : ($senderPhone ?: '-');
+            return "👤 *Identitas Pengirim WhatsApp*\n\n"
+                . "Maaf, nomor/ID WhatsApp Anda (`{$idStr}`) belum terdaftar di database Pegawai/Pengurus PMI Provinsi Jawa Tengah.\n"
+                . "Silakan hubungi Admin untuk melengkapi Nomor WhatsApp Anda di menu *Data Pegawai & Pengurus*.";
+        }
+
+        $typeLbl = match ($emp['person_type'] ?? 'pegawai') {
+            'pengurus' => 'Pengurus',
+            'dewan_kehormatan' => 'Dewan Kehormatan',
+            'relawan' => 'Relawan (Posko)',
+            default => 'Staf / Pegawai',
+        };
+        $ubs = implode(' / ', array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']));
+        $statusLbl = !empty($emp['is_active']) ? 'Aktif ✅' : 'Nonaktif';
+
+        $msg = "👤 *Data Anda Terdaftar di Sistem PMI Provinsi Jawa Tengah:*\n\n"
+            . "• *Nama:* *{$emp['name']}*\n"
+            . "• *Kategori:* {$typeLbl}\n"
+            . "• *Jabatan:* " . ($emp['position'] ?: '-') . "\n";
+        if ($ubs !== '') {
+            $msg .= "• *Unit / Bagian / Seksi:* {$ubs}\n";
+        }
+        $msg .= "• *No. WhatsApp:* " . ($emp['phone_wa'] ?: '-') . "\n"
+            . (!empty($emp['birth_date']) ? "• *Tanggal Lahir:* " . format_date_id((string) $emp['birth_date']) . "\n" : '')
+            . "• *Status:* {$statusLbl}";
+
+        return $msg;
     }
 
     private function extractSenderIdentifiers(string $senderPhone, array $data): array

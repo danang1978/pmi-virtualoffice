@@ -30,17 +30,16 @@
   </div>
   <div class="col-6 col-md-3">
     <div class="card-enterprise p-3">
-      <div class="kpi-label">Penggunaan Kendaraan</div>
-      <div class="kpi-value text-success"><?= count($vehicles ?? []) ?></div>
+      <div class="kpi-label">Presensi Hadir Hari Ini</div>
+      <div class="kpi-value text-success"><?= count($attendance['rows'] ?? []) ?></div>
     </div>
   </div>
   <div class="col-6 col-md-3">
     <div class="card-enterprise p-3">
-      <div class="kpi-label">Notifikasi Kendaraan WA</div>
-      <div class="kpi-value fs-5 mt-1">
-        <span class="badge bg-<?= !empty($vehicleConfig['enabled']) ? 'success' : 'secondary' ?>">
-          <?= !empty($vehicleConfig['enabled']) ? 'AKTIF' : 'NONAKTIF' ?>
-        </span>
+      <div class="kpi-label">Notifikasi WA Otomatis</div>
+      <div class="kpi-value fs-6 mt-1">
+        <span class="badge bg-<?= !empty($vehicleConfig['enabled']) ? 'success' : 'secondary' ?>">Kendaraan: <?= !empty($vehicleConfig['enabled']) ? 'ON' : 'OFF' ?></span>
+        <span class="badge bg-<?= !empty($vehicleConfig['letter_enabled']) ? 'primary' : 'secondary' ?>">Surat: <?= !empty($vehicleConfig['letter_enabled']) ? 'ON' : 'OFF' ?></span>
       </div>
     </div>
   </div>
@@ -104,11 +103,17 @@
   <div class="col-lg-5">
     <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/config')) ?>" class="card-enterprise p-3 h-100">
       <?= csrf_field() ?>
-      <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-        <h6 class="fw-bold mb-0"><i class="fa-solid fa-car text-success me-2"></i>Notifikasi Otomatis Kendaraan</h6>
-        <div class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" name="vehicle_alert_enabled" id="vehEnabled" <?= !empty($vehicleConfig['enabled']) ? 'checked' : '' ?>>
-          <label class="form-check-label small fw-bold" for="vehEnabled">Aktifkan</label>
+      <div class="mb-3 pb-2 border-bottom">
+        <h6 class="fw-bold mb-2"><i class="fa-solid fa-bell text-success me-2"></i>Notifikasi WA Otomatis (Data Baru E-Office)</h6>
+        <div class="d-flex flex-wrap gap-3">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" name="vehicle_alert_enabled" id="vehEnabled" <?= !empty($vehicleConfig['enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-bold" for="vehEnabled">Pemakaian Kendaraan</label>
+          </div>
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" name="letter_alert_enabled" id="letEnabled" <?= !empty($vehicleConfig['letter_enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-bold" for="letEnabled">Surat Masuk &amp; Keluar Baru</label>
+          </div>
         </div>
       </div>
 
