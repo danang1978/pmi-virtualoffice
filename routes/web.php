@@ -58,17 +58,25 @@ $router->get('/ai/orchestrator', [AIController::class, 'orchestrator'], ['auth',
 $router->get('/newsroom', [NewsroomController::class, 'index'], ['auth', 'can:newsroom.view']);
 $router->post('/newsroom', [NewsroomController::class, 'store'], ['auth', 'csrf', 'can:newsroom.manage']);
 $router->post('/newsroom/press-release', [NewsroomController::class, 'storePressRelease'], ['auth', 'csrf', 'can:newsroom.manage']);
+$router->post('/newsroom/press-release/{id}/update', [NewsroomController::class, 'updatePressRelease'], ['auth', 'csrf', 'can:newsroom.manage']);
+$router->get('/newsroom/press-release/{id}/export-doc', [NewsroomController::class, 'exportPressReleaseDoc'], ['auth', 'can:newsroom.view']);
+$router->get('/newsroom/press-release/{id}/export-pdf', [NewsroomController::class, 'exportPressReleasePdf'], ['auth', 'can:newsroom.view']);
 $router->get('/newsroom/{id}', [NewsroomController::class, 'show'], ['auth', 'can:newsroom.view']);
 $router->post('/newsroom/{id}/update', [NewsroomController::class, 'update'], ['auth', 'csrf', 'can:newsroom.manage']);
 $router->post('/newsroom/{id}/workflow', [NewsroomController::class, 'workflow'], ['auth', 'csrf', 'can:newsroom.manage']);
 $router->get('/newsroom/{id}/export', [NewsroomController::class, 'exportArticle'], ['auth', 'can:newsroom.view']);
+$router->get('/newsroom/{id}/export-pdf', [NewsroomController::class, 'exportArticlePdf'], ['auth', 'can:newsroom.view']);
 $router->post('/newsroom/{id}/delete', [NewsroomController::class, 'delete'], ['auth', 'csrf', 'can:newsroom.manage']);
 
 // Social Media Center
 $router->get('/social-media', [SocialMediaController::class, 'index'], ['auth', 'can:social.view']);
 $router->post('/social-media', [SocialMediaController::class, 'store'], ['auth', 'csrf', 'can:social.manage']);
+$router->post('/social-media/auto-publish/config', [SocialMediaController::class, 'saveAutoPublishConfig'], ['auth', 'csrf', 'can:social.approve']);
+$router->post('/social-media/{id}/update', [SocialMediaController::class, 'update'], ['auth', 'csrf', 'can:social.manage']);
 $router->post('/social-media/{id}/status', [SocialMediaController::class, 'updateStatus'], ['auth', 'csrf', 'can:social.manage']);
 $router->post('/social-media/{id}/delete', [SocialMediaController::class, 'delete'], ['auth', 'csrf', 'can:social.manage']);
+$router->get('/social-media/{id}/export-doc', [SocialMediaController::class, 'exportDoc'], ['auth', 'can:social.view']);
+$router->get('/social-media/{id}/export-pdf', [SocialMediaController::class, 'exportPdf'], ['auth', 'can:social.view']);
 $router->get('/social-media/export', [SocialMediaController::class, 'exportCsv'], ['auth', 'can:social.view']);
 
 // Creative Studio
@@ -92,7 +100,10 @@ $router->get('/media-monitoring/export', [MediaMonitoringController::class, 'exp
 // Information Center, UDD PMI Jateng & Layanan Mobil Jenazah (MJ)
 $router->get('/information-center', [InformationCenterController::class, 'index'], ['auth', 'can:info.view']);
 $router->post('/information-center', [InformationCenterController::class, 'store'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/information-center/{id}/update', [InformationCenterController::class, 'update'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/information-center/{id}/verify', [InformationCenterController::class, 'verify'], ['auth', 'csrf', 'can:info.verify']);
+$router->get('/information-center/{id}/export-doc', [InformationCenterController::class, 'exportDoc'], ['auth', 'can:info.view']);
+$router->get('/information-center/{id}/export-pdf', [InformationCenterController::class, 'exportPdf'], ['auth', 'can:info.view']);
 $router->get('/udd-jateng', [UddController::class, 'index'], ['auth', 'can:info.view']);
 $router->post('/udd-jateng/sync', [UddController::class, 'sync'], ['auth', 'csrf', 'can:info.view']);
 $router->get('/layanan-mj', [MjController::class, 'index'], ['auth', 'can:info.view']);

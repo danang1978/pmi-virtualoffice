@@ -79,7 +79,8 @@ final class WaContentGeneratorService
         ?array $agent,
         ?array $senderEmployee,
         string $senderName,
-        string $chatType
+        string $chatType,
+        array $incomingData = []
     ): array {
         $type = (string) ($intent['type'] ?? 'caption_medsos');
         $brief = trim((string) ($intent['brief'] ?? ''));
@@ -134,11 +135,15 @@ final class WaContentGeneratorService
         }
 
         $generated = trim((string) $aiRes['content']);
-        $savedInfo = self::saveDraftToDatabase($type, $brief, $generated, $platform, $reporterName);
+        $attachedPhotos = self::captureIncomingPhoto($incomingData, $type);
+        $savedInfo = self::saveDraftToDatabase($type, $brief, $generated, $platform, $reporterName, $attachedPhotos);
 
         $footer = "\n\n---\n";
         if ($savedInfo['saved']) {
-            $footer .= "✅ _Draft tersimpan otomatis di *PMI Virtual Office* ({$savedInfo['menu_label']} #{$savedInfo['id']}) — " . url($savedInfo['path']) . "_";
+            $footer .= "✅ _Draft tersimpan otomatis di *PMI Virtual Office* ({$savedInfo['menu_label']} #{$savedInfo['id']})_\n"
+                . "🔗 Kelola / Lampirkan Foto: " . url($savedInfo['path']) . "\n"
+                . "📄 Download Word: " . url($savedInfo['doc_path']) . "\n"
+                . "🖨️ Download PDF: " . url($savedInfo['pdf_path']);
         } else {
             $footer .= "_Disusun otomatis oleh Asisten Humas {$orgName}._";
         }
@@ -244,14 +249,55 @@ final class WaContentGeneratorService
         return implode("\n\n", $parts);
     }
 
+    private static function captureIncomingPhoto(array $data, string $type): array
+    {
+        $mediaUrl = trim((string) ($data['media_url'] ?? $data['image_url'] ?? ($data['media']['url'] ?? '')));
+        if ($mediaUrl === '' || !preg_match('#^https?://#i', $mediaUrl)) {
+            return [];
+        }
+        $sub = match ($type) {
+            'caption_medsos' => 'social',
+            'press_release' => 'news',
+            default => 'info_reports',
+        };
+        try {
+            $ch = curl_init($mediaUrl);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_TIMEOUT => 12,
+                CURLOPT_USERAGENT => 'PMI-VirtualOffice/1.0',
+            ]);
+            $bin = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $ct = strtolower((string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
+            curl_close($ch);
+            if ($code >= 200 && $code < 300 && is_string($bin) && strlen($bin) > 100 && strlen($bin) <= 8 * 1024 * 1024) {
+                $ext = str_contains($ct, 'png') ? 'png' : (str_contains($ct, 'webp') ? 'webp' : 'jpg');
+                $dir = dirname(__DIR__, 2) . '/public/uploads/' . $sub;
+                if (!is_dir($dir)) {
+                    @mkdir($dir, 0775, true);
+                }
+                $fname = 'wa_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                if (@file_put_contents($dir . '/' . $fname, $bin) !== false) {
+                    return [$sub . '/' . $fname];
+                }
+            }
+        } catch (\Throwable) {
+        }
+        return [];
+    }
+
     private static function saveDraftToDatabase(
         string $type,
         string $brief,
         string $generated,
         string $platform,
-        string $reporterName
+        string $reporterName,
+        array $attachedPhotos = []
     ): array {
         $title = self::extractTitle($brief, $generated, $type);
+        $mediaJson = !empty($attachedPhotos) ? json_encode($attachedPhotos) : null;
         try {
             if ($type === 'caption_medsos') {
                 preg_match_all('/#[\p{L}\p{N}_]+/u', $generated, $hm);
@@ -262,27 +308,45 @@ final class WaContentGeneratorService
                     'title' => mb_substr($title, 0, 240),
                     'caption' => $generated,
                     'hashtags' => mb_substr($hashtags, 0, 500),
+                    'media_paths' => $mediaJson,
                     'status' => 'draft',
                 ]);
                 AuditLogger::log('wa_caption_generated', 'social_media', 'social_post', (string) $id, "Draft caption medsos dibuat via WA oleh {$reporterName}");
-                return ['saved' => true, 'id' => $id, 'menu_label' => 'Media Sosial', 'path' => '/social-media'];
+                return [
+                    'saved' => true,
+                    'id' => $id,
+                    'menu_label' => 'Media Sosial',
+                    'path' => '/social-media',
+                    'doc_path' => '/social-media/' . $id . '/export-doc',
+                    'pdf_path' => '/social-media/' . $id . '/export-pdf',
+                ];
             }
 
             if ($type === 'press_release') {
+                \App\Controllers\NewsroomController::ensurePressReleaseMediaColumn();
                 $relNo = 'PR/WA/' . date('Ymd') . '/' . str_pad((string) random_int(1, 999), 3, '0', STR_PAD_LEFT);
                 $id = Database::insert('press_releases', [
                     'release_number' => $relNo,
                     'title' => mb_substr($title, 0, 240),
                     'content' => $generated,
+                    'media_paths' => $mediaJson,
                     'contact_person' => mb_substr($reporterName, 0, 140),
                     'release_date' => date('Y-m-d'),
                     'status' => 'draft',
                 ]);
                 AuditLogger::log('wa_press_release_generated', 'news', 'press_release', (string) $id, "Draft siaran pers dibuat via WA oleh {$reporterName}");
-                return ['saved' => true, 'id' => $id, 'menu_label' => 'Berita & Siaran Pers', 'path' => '/news'];
+                return [
+                    'saved' => true,
+                    'id' => $id,
+                    'menu_label' => 'Newsroom / Siaran Pers',
+                    'path' => '/newsroom',
+                    'doc_path' => '/newsroom/press-release/' . $id . '/export-doc',
+                    'pdf_path' => '/newsroom/press-release/' . $id . '/export-pdf',
+                ];
             }
 
             // activity_report -> info_reports (sitrep draft)
+            \App\Controllers\InformationCenterController::ensureMediaColumn();
             $id = Database::insert('info_reports', [
                 'report_type' => 'sitrep',
                 'title' => mb_substr($title, 0, 240),
@@ -290,12 +354,20 @@ final class WaContentGeneratorService
                 'location' => 'PMI Provinsi Jawa Tengah',
                 'summary' => mb_substr(strip_tags(str_replace('*', '', $brief)), 0, 480),
                 'details' => $generated,
+                'media_paths' => $mediaJson,
                 'verification_status' => 'draft',
             ]);
             AuditLogger::log('wa_activity_report_generated', 'information_center', 'info_report', (string) $id, "Draft laporan kegiatan dibuat via WA oleh {$reporterName}");
-            return ['saved' => true, 'id' => $id, 'menu_label' => 'Pusat Informasi', 'path' => '/information-center'];
+            return [
+                'saved' => true,
+                'id' => $id,
+                'menu_label' => 'Pusat Informasi',
+                'path' => '/information-center',
+                'doc_path' => '/information-center/' . $id . '/export-doc',
+                'pdf_path' => '/information-center/' . $id . '/export-pdf',
+            ];
         } catch (\Throwable) {
-            return ['saved' => false, 'id' => null, 'menu_label' => '', 'path' => ''];
+            return ['saved' => false, 'id' => null, 'menu_label' => '', 'path' => '', 'doc_path' => '', 'pdf_path' => ''];
         }
     }
 

@@ -19,6 +19,7 @@ final class NewsroomController
 {
     public function index(Request $request): void
     {
+        self::ensurePressReleaseMediaColumn();
         $status = trim((string) $request->input('status', ''));
         $sql = 'SELECT n.*, c.name AS category_name FROM news n LEFT JOIN news_categories c ON c.id = n.category_id WHERE n.deleted_at IS NULL';
         $params = [];
@@ -250,24 +251,62 @@ final class NewsroomController
         if (!$article) {
             Response::redirect('/newsroom');
         }
-        $html = '<p><strong>Penulis:</strong> ' . e($article['author_name']) . ' | <strong>Lokasi:</strong> ' . e($article['event_location']) . ' | <strong>Tanggal:</strong> ' . e(format_date_id($article['event_date'])) . '</p>';
-        $html .= '<p><em>' . e($article['lead_paragraph']) . '</em></p>';
-        $html .= '<div style="white-space:pre-wrap;">' . e($article['content']) . '</div>';
+        $html = $this->buildArticleExportHtml($article, true);
         ExportService::sendDoc('berita-' . $article['slug'] . '.doc', $article['title'], $html);
+    }
+
+    public function exportArticlePdf(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $article = Database::fetch('SELECT * FROM news WHERE id = ? AND deleted_at IS NULL', [$id]);
+        if (!$article) {
+            Response::redirect('/newsroom');
+        }
+        $html = $this->buildArticleExportHtml($article, false);
+        ExportService::sendPrintablePdfView($article['title'], $html);
+    }
+
+    private function buildArticleExportHtml(array $article, bool $embedBase64): string
+    {
+        $html = '<p><strong>Penulis:</strong> ' . e((string) $article['author_name'])
+            . ' | <strong>Lokasi:</strong> ' . e((string) ($article['event_location'] ?: '-'))
+            . ' | <strong>Tanggal:</strong> ' . e(format_date_id($article['event_date'])) . '</p>';
+        if (!empty($article['lead_paragraph'])) {
+            $html .= '<p><em>' . e((string) $article['lead_paragraph']) . '</em></p>';
+        }
+        $html .= ExportService::formatTextToHtml((string) $article['content']);
+        if (!empty($article['featured_image'])) {
+            $html .= ExportService::renderPhotosHtml([(string) $article['featured_image']], $embedBase64);
+        }
+        return $html;
+    }
+
+    public static function ensurePressReleaseMediaColumn(): void
+    {
+        try {
+            $col = Database::fetch("SHOW COLUMNS FROM press_releases LIKE 'media_paths'");
+            if (!$col) {
+                Database::execute('ALTER TABLE press_releases ADD COLUMN media_paths TEXT NULL AFTER content');
+            }
+        } catch (\Throwable) {
+        }
     }
 
     public function storePressRelease(Request $request): void
     {
+        self::ensurePressReleaseMediaColumn();
         $title = trim((string) $request->input('title', ''));
         $content = trim((string) $request->input('content', ''));
         if ($title === '' || $content === '') {
             flash('error', 'Judul dan isi siaran pers wajib diisi.');
             Response::redirect('/newsroom');
         }
+        $photos = $this->uploadPressPhotos($request->files);
         $id = Database::insert('press_releases', [
             'release_number' => trim((string) $request->input('release_number', '')),
             'title' => $title,
             'content' => $content,
+            'media_paths' => !empty($photos) ? json_encode($photos) : null,
             'contact_person' => trim((string) $request->input('contact_person', 'Humas PMI Provinsi Jawa Tengah')),
             'release_date' => $request->input('release_date') ?: date('Y-m-d'),
             'status' => 'draft',
@@ -276,6 +315,95 @@ final class NewsroomController
         AuditLogger::log('press_release_created', 'newsroom', 'press_release', (string) $id, "Membuat Siaran Pers: {$title}");
         flash('success', 'Siaran pers berhasil disimpan.');
         Response::redirect('/newsroom');
+    }
+
+    public function updatePressRelease(Request $request): void
+    {
+        self::ensurePressReleaseMediaColumn();
+        $id = (int) $request->param('id');
+        $pr = Database::fetch('SELECT * FROM press_releases WHERE id = ? AND deleted_at IS NULL', [$id]);
+        if (!$pr) {
+            flash('error', 'Siaran pers tidak ditemukan.');
+            Response::redirect('/newsroom');
+        }
+        $existing = \App\Services\SocialPublisherService::decodeMediaPaths($pr['media_paths'] ?? null);
+        $added = $this->uploadPressPhotos($request->files);
+        $merged = array_values(array_unique(array_merge($existing, $added)));
+
+        Database::update('press_releases', [
+            'release_number' => trim((string) $request->input('release_number', (string) $pr['release_number'])),
+            'title' => trim((string) $request->input('title', (string) $pr['title'])),
+            'content' => trim((string) $request->input('content', (string) $pr['content'])),
+            'contact_person' => trim((string) $request->input('contact_person', (string) $pr['contact_person'])),
+            'release_date' => $request->input('release_date') ?: $pr['release_date'],
+            'status' => (string) $request->input('status', (string) $pr['status']),
+            'media_paths' => !empty($merged) ? json_encode($merged) : null,
+        ], 'id = ?', [$id]);
+
+        AuditLogger::log('press_release_updated', 'newsroom', 'press_release', (string) $id, "Memperbarui Siaran Pers #{$id}");
+        flash('success', 'Siaran pers & lampiran foto berhasil diperbarui.');
+        Response::redirect('/newsroom');
+    }
+
+    public function exportPressReleaseDoc(Request $request): void
+    {
+        $pr = $this->findPressReleaseOrRedirect((int) $request->param('id'));
+        $html = $this->buildPressReleaseExportHtml($pr, true);
+        ExportService::sendDoc('siaran-pers-' . $pr['id'] . '.doc', $pr['title'], $html);
+    }
+
+    public function exportPressReleasePdf(Request $request): void
+    {
+        $pr = $this->findPressReleaseOrRedirect((int) $request->param('id'));
+        $html = $this->buildPressReleaseExportHtml($pr, false);
+        ExportService::sendPrintablePdfView($pr['title'], $html);
+    }
+
+    private function findPressReleaseOrRedirect(int $id): array
+    {
+        $pr = Database::fetch('SELECT * FROM press_releases WHERE id = ? AND deleted_at IS NULL', [$id]);
+        if (!$pr) {
+            flash('error', 'Siaran pers tidak ditemukan.');
+            Response::redirect('/newsroom');
+        }
+        return $pr;
+    }
+
+    private function buildPressReleaseExportHtml(array $pr, bool $embedBase64): string
+    {
+        $photos = \App\Services\SocialPublisherService::decodeMediaPaths($pr['media_paths'] ?? null);
+        $html = '<p><strong>Nomor:</strong> ' . e((string) ($pr['release_number'] ?: '-'))
+            . ' | <strong>Tanggal:</strong> ' . e(format_date_id($pr['release_date']))
+            . ' | <strong>Narahubung:</strong> ' . e((string) ($pr['contact_person'] ?: 'Humas PMI Jateng')) . '</p>';
+        $html .= ExportService::formatTextToHtml((string) $pr['content']);
+        $html .= ExportService::renderPhotosHtml($photos, $embedBase64);
+        return $html;
+    }
+
+    private function uploadPressPhotos(array $files): array
+    {
+        $paths = [];
+        if (!empty($files['media_files']['name']) && is_array($files['media_files']['name'])) {
+            $cnt = count($files['media_files']['name']);
+            for ($i = 0; $i < $cnt; $i++) {
+                if (empty($files['media_files']['tmp_name'][$i])) {
+                    continue;
+                }
+                $one = [
+                    'name' => $files['media_files']['name'][$i],
+                    'type' => $files['media_files']['type'][$i] ?? '',
+                    'tmp_name' => $files['media_files']['tmp_name'][$i],
+                    'error' => $files['media_files']['error'][$i] ?? UPLOAD_ERR_OK,
+                    'size' => $files['media_files']['size'][$i] ?? 0,
+                ];
+                try {
+                    $up = Uploader::upload($one, 'news', 'images', true);
+                    $paths[] = $up['file_path'];
+                } catch (\Throwable) {
+                }
+            }
+        }
+        return $paths;
     }
 
     public function delete(Request $request): void

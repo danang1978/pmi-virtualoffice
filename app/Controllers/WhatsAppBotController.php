@@ -636,7 +636,7 @@ final class WhatsAppBotController
         // 3.47. PEMBUATAN KONTEN HUMAS VIA WA (Caption Medsos, Laporan Kegiatan, Rilis Berita / Siaran Pers)
         $contentIntent = WaContentGeneratorService::detectIntent($cleanQuestion);
         if ($contentIntent !== null) {
-            $genRes = WaContentGeneratorService::generate($contentIntent, $settings, $agent, $senderEmployee, $senderName, $chatType);
+            $genRes = WaContentGeneratorService::generate($contentIntent, $settings, $agent, $senderEmployee, $senderName, $chatType, $data);
             $this->logMessage(
                 $extMsgId,
                 $chatType,

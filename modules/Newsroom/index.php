@@ -38,9 +38,10 @@
             <td class="small"><?= e($n['author_name']) ?></td>
             <td class="small"><?= e(format_date_id($n['event_date'])) ?></td>
             <td><span class="badge bg-<?= match($n['status']) { 'published' => 'success', 'approved' => 'primary', 'review' => 'warning text-dark', 'revision' => 'danger', default => 'secondary' } ?> text-uppercase"><?= e($n['status']) ?></span></td>
-            <td class="text-end">
+            <td class="text-end text-nowrap">
               <a href="<?= e(url('/newsroom/' . $n['id'])) ?>" class="btn btn-outline-primary btn-sm">Buka</a>
-              <a href="<?= e(url('/newsroom/' . $n['id'] . '/export')) ?>" class="btn btn-outline-secondary btn-sm" title="Export Siap Website"><i class="fa-solid fa-file-word"></i></a>
+              <a href="<?= e(url('/newsroom/' . $n['id'] . '/export')) ?>" class="btn btn-outline-secondary btn-sm" title="Download Word (.doc)"><i class="fa-solid fa-file-word"></i></a>
+              <a href="<?= e(url('/newsroom/' . $n['id'] . '/export-pdf')) ?>" target="_blank" class="btn btn-outline-danger btn-sm" title="Cetak / Simpan PDF"><i class="fa-solid fa-file-pdf"></i></a>
             </td>
           </tr>
           <?php endforeach; ?>
@@ -58,12 +59,37 @@
   <?php else: ?>
     <div class="list-group list-group-flush">
       <?php foreach ($pressReleases as $pr): ?>
-        <div class="list-group-item px-0 bg-transparent d-flex justify-content-between align-items-start">
-          <div>
+        <?php $prPhotos = \App\Services\SocialPublisherService::decodeMediaPaths($pr['media_paths'] ?? null); ?>
+        <div class="list-group-item px-0 bg-transparent d-flex flex-wrap justify-content-between align-items-start gap-2">
+          <div style="max-width:640px;">
             <div class="fw-semibold small"><?= e($pr['title']) ?> <span class="text-muted fw-normal"><?= $pr['release_number'] ? '(' . e($pr['release_number']) . ')' : '' ?></span></div>
             <div class="small text-muted"><?= e(format_date_id($pr['release_date'])) ?> &bull; Kontak: <?= e($pr['contact_person']) ?></div>
+            <?php if (!empty($prPhotos)): ?>
+              <div class="d-flex flex-wrap gap-1 mt-1">
+                <?php foreach (array_slice($prPhotos, 0, 4) as $ph): ?>
+                  <a href="<?= e(\App\Services\SocialPublisherService::absoluteUploadUrl($ph)) ?>" target="_blank" rel="noopener">
+                    <img src="<?= e(\App\Services\SocialPublisherService::absoluteUploadUrl($ph)) ?>" alt="Foto Rilis" style="width:42px;height:42px;object-fit:cover;border-radius:4px;border:1px solid #ddd;">
+                  </a>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
           </div>
-          <span class="badge bg-secondary text-uppercase"><?= e($pr['status']) ?></span>
+          <div class="d-flex align-items-center gap-1">
+            <span class="badge bg-<?= match($pr['status']) { 'published' => 'success', 'approved' => 'primary', 'review' => 'warning text-dark', default => 'secondary' } ?> text-uppercase me-1"><?= e($pr['status']) ?></span>
+            <a href="<?= e(url('/newsroom/press-release/' . $pr['id'] . '/export-doc')) ?>" class="btn btn-outline-primary btn-sm" title="Download Word (.doc)"><i class="fa-solid fa-file-word"></i></a>
+            <a href="<?= e(url('/newsroom/press-release/' . $pr['id'] . '/export-pdf')) ?>" target="_blank" class="btn btn-outline-danger btn-sm" title="Cetak / Simpan PDF"><i class="fa-solid fa-file-pdf"></i></a>
+            <?php if (can('newsroom.manage')): ?>
+              <button type="button" class="btn btn-outline-dark btn-sm btn-edit-press"
+                data-id="<?= (int) $pr['id'] ?>"
+                data-number="<?= e((string) ($pr['release_number'] ?? '')) ?>"
+                data-date="<?= e((string) ($pr['release_date'] ?? date('Y-m-d'))) ?>"
+                data-contact="<?= e((string) ($pr['contact_person'] ?? '')) ?>"
+                data-title="<?= e((string) $pr['title']) ?>"
+                data-content="<?= e((string) $pr['content']) ?>"
+                data-status="<?= e((string) $pr['status']) ?>"
+                title="Edit &amp; Lampirkan Foto"><i class="fa-solid fa-pen-to-square"></i></button>
+            <?php endif; ?>
+          </div>
         </div>
       <?php endforeach; ?>
     </div>
@@ -110,7 +136,7 @@
 <!-- Modal Press Release -->
 <div class="modal fade" id="newPressModal" tabindex="-1">
   <div class="modal-dialog modal-lg">
-    <form method="POST" action="<?= e(url('/newsroom/press-release')) ?>" class="modal-content">
+    <form method="POST" action="<?= e(url('/newsroom/press-release')) ?>" enctype="multipart/form-data" class="modal-content">
       <?= csrf_field() ?>
       <div class="modal-header"><h6 class="modal-title fw-bold">Buat Siaran Pers Resmi</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body">
@@ -121,13 +147,52 @@
         </div>
         <div class="mb-2"><label class="form-label small fw-semibold">Judul Siaran Pers *</label><input type="text" name="title" class="form-control" required></div>
         <div class="mb-2"><label class="form-label small fw-semibold">Isi Siaran Pers *</label><textarea name="content" rows="7" class="form-control" required></textarea></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Lampiran Foto Dokumentasi (bisa pilih lebih dari 1)</label><input type="file" name="media_files[]" class="form-control form-control-sm" accept="image/*" multiple></div>
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan Siaran Pers</button></div>
     </form>
   </div>
 </div>
 
+<!-- Modal Edit & Lampirkan Foto Siaran Pers -->
+<div class="modal fade" id="editPressModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <form method="POST" id="editPressForm" action="" enctype="multipart/form-data" class="modal-content">
+      <?= csrf_field() ?>
+      <div class="modal-header"><h6 class="modal-title fw-bold">Edit Siaran Pers &amp; Lampirkan Foto</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-2 mb-2">
+          <div class="col-md-3"><label class="form-label small fw-semibold">Nomor</label><input type="text" name="release_number" id="editPrNumber" class="form-control form-control-sm"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Tanggal</label><input type="date" name="release_date" id="editPrDate" class="form-control form-control-sm"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Narahubung</label><input type="text" name="contact_person" id="editPrContact" class="form-control form-control-sm"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Status</label>
+            <select name="status" id="editPrStatus" class="form-select form-select-sm">
+              <option value="draft">Draft</option><option value="review">Review</option><option value="approved">Approved</option><option value="published">Published</option>
+            </select>
+          </div>
+        </div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Judul Siaran Pers *</label><input type="text" name="title" id="editPrTitle" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Isi Siaran Pers *</label><textarea name="content" id="editPrContent" rows="7" class="form-control" required></textarea></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Tambah Lampiran Foto Dokumentasi (bisa banyak)</label><input type="file" name="media_files[]" class="form-control form-control-sm" accept="image/*" multiple></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-pmi">Simpan Perubahan</button></div>
+    </form>
+  </div>
+</div>
+
 <script>
+document.querySelectorAll('.btn-edit-press').forEach(btn => {
+  btn.addEventListener('click', function () {
+    document.getElementById('editPressForm').action = '<?= e(url('/newsroom/press-release')) ?>/' + this.dataset.id + '/update';
+    document.getElementById('editPrNumber').value = this.dataset.number || '';
+    document.getElementById('editPrDate').value = this.dataset.date || '';
+    document.getElementById('editPrContact').value = this.dataset.contact || '';
+    document.getElementById('editPrTitle').value = this.dataset.title || '';
+    document.getElementById('editPrContent').value = this.dataset.content || '';
+    document.getElementById('editPrStatus').value = this.dataset.status || 'draft';
+    new bootstrap.Modal(document.getElementById('editPressModal')).show();
+  });
+});
 document.getElementById('btnGenNewsAi')?.addEventListener('click', async function () {
   const brief = document.getElementById('aiNewsBrief').value.trim();
   if (!brief) return PMI.toast('warning', 'Isi fakta kegiatan terlebih dahulu.');

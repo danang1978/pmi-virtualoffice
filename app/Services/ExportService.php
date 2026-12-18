@@ -46,8 +46,8 @@ final class ExportService
     {
         header('Content-Type: application/msword; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . basename($filename) . '"');
-        echo "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>" . e($title) . "</title>";
-        echo "<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.5;color:#111;}h1,h2{color:#D71920;}.meta{color:#555;font-size:9pt;border-bottom:2px solid #D71920;padding-bottom:8px;margin-bottom:16px;}</style></head><body>";
+        echo "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset=\"UTF-8\"><title>" . e($title) . "</title>";
+        echo "<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.55;color:#111;}h1,h2{color:#D71920;}.meta{color:#555;font-size:9pt;border-bottom:2px solid #D71920;padding-bottom:8px;margin-bottom:16px;}img{max-width:540px;height:auto;margin:8px 0;border:1px solid #ddd;}</style></head><body>";
         echo '<div class="meta"><strong>PALANG MERAH INDONESIA PROVINSI JAWA TENGAH</strong><br>Bagian Humas dan Infokom — PMI HUMAS AI OFFICE</div>';
         echo '<h2>' . e($title) . '</h2>';
         echo $htmlBody;
@@ -59,11 +59,59 @@ final class ExportService
     {
         header('Content-Type: text/html; charset=utf-8');
         echo "<!DOCTYPE html><html lang=\"id\"><head><meta charset=\"UTF-8\"><title>" . e($title) . "</title>";
-        echo "<style>body{font-family:'Inter',Arial,sans-serif;max-width:900px;margin:24px auto;color:#111;line-height:1.6;}@media print{.no-print{display:none!important;}}table{width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;}th{background:#D71920;color:#fff;text-align:left;padding:8px;border:1px solid #ddd;}td{padding:8px;border:1px solid #ddd;}.header{border-bottom:3px solid #D71920;padding-bottom:12px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;}.btn{background:#D71920;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-weight:600;}</style></head><body>";
-        echo '<div class="header"><div><strong style="font-size:16px;color:#D71920;">PMI PROVINSI JAWA TENGAH</strong><div style="font-size:12px;color:#555;">Bagian Humas dan Infokom — PMI HUMAS AI OFFICE</div></div><button class="btn no-print" onclick="window.print()">Cetak / Simpan PDF</button></div>';
+        echo "<style>body{font-family:'Inter',Arial,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#111;line-height:1.65;}@media print{.no-print{display:none!important;}body{margin:0;padding:0;}}table{width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;}th{background:#D71920;color:#fff;text-align:left;padding:8px;border:1px solid #ddd;}td{padding:8px;border:1px solid #ddd;}.header{border-bottom:3px solid #D71920;padding-bottom:12px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;}.btn{background:#D71920;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-weight:600;}.photo-grid{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;}.photo-grid img{max-width:100%;max-height:360px;border-radius:6px;border:1px solid #ddd;object-fit:contain;}</style></head><body>";
+        echo '<div class="header"><div><strong style="font-size:16px;color:#D71920;">PALANG MERAH INDONESIA PROVINSI JAWA TENGAH</strong><div style="font-size:12px;color:#555;">Bagian Humas dan Infokom — PMI HUMAS AI OFFICE</div></div><button class="btn no-print" onclick="window.print()">Cetak / Simpan PDF</button></div>';
         echo '<h2>' . e($title) . '</h2>';
         echo $htmlBody;
+        echo '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},350);});</script>';
         echo '</body></html>';
         exit;
+    }
+
+    /**
+     * Format plain text / WhatsApp markdown (*bold*, _italic_) into safe HTML paragraphs.
+     */
+    public static function formatTextToHtml(string $text): string
+    {
+        $escaped = e(trim($text));
+        $escaped = preg_replace('/\*([^*\n]+)\*/u', '<strong>$1</strong>', $escaped) ?? $escaped;
+        $escaped = preg_replace('/_([^_\n]+)_/u', '<em>$1</em>', $escaped) ?? $escaped;
+        return '<div style="white-space:pre-wrap;">' . $escaped . '</div>';
+    }
+
+    /**
+     * Render attached upload photos as HTML (base64-embedded for Word .doc, public URL for PDF print).
+     */
+    public static function renderPhotosHtml(array $paths, bool $embedBase64 = false): string
+    {
+        $imgs = [];
+        $baseDir = dirname(__DIR__, 2) . '/public/uploads/';
+        foreach ($paths as $p) {
+            $rel = ltrim(trim((string) $p), '/');
+            if ($rel === '') {
+                continue;
+            }
+            if ($embedBase64 && !preg_match('#^https?://#i', $rel)) {
+                $full = $baseDir . $rel;
+                if (is_file($full) && is_readable($full) && filesize($full) <= 4 * 1024 * 1024) {
+                    $ext = strtolower(pathinfo($full, PATHINFO_EXTENSION));
+                    $mime = match ($ext) {
+                        'png' => 'image/png',
+                        'gif' => 'image/gif',
+                        'webp' => 'image/webp',
+                        default => 'image/jpeg',
+                    };
+                    $b64 = base64_encode((string) file_get_contents($full));
+                    $imgs[] = '<p><img src="data:' . $mime . ';base64,' . $b64 . '" style="max-width:520px;height:auto;" alt="Dokumentasi"></p>';
+                    continue;
+                }
+            }
+            $src = preg_match('#^https?://#i', $rel) ? $rel : url('/uploads/' . $rel);
+            $imgs[] = '<img src="' . e($src) . '" alt="Dokumentasi">';
+        }
+        if (empty($imgs)) {
+            return '';
+        }
+        return '<h4 style="margin-top:18px;color:#333;">Lampiran Dokumentasi Foto</h4><div class="photo-grid">' . implode("\n", $imgs) . '</div>';
     }
 }
