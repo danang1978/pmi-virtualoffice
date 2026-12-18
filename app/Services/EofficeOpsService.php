@@ -374,8 +374,13 @@ final class EofficeOpsService
                 $params[] = '%' . trim($personName) . '%';
             }
             $sql = "SELECT {$nameCol} AS emp_name,
-                           MIN(CASE WHEN LOWER(a.type) IN ('masuk','in','check_in','datang') THEN a.log_time END) AS check_in,
+                           COALESCE(
+                               MIN(CASE WHEN LOWER(a.type) IN ('masuk','in','check_in','datang') THEN a.log_time END),
+                               MIN(CASE WHEN LOWER(a.type) NOT IN ('pulang','out','check_out','keluar') THEN a.log_time END)
+                           ) AS check_in,
                            MAX(CASE WHEN LOWER(a.type) IN ('pulang','out','check_out','keluar') THEN a.log_time END) AS check_out,
+                           GROUP_CONCAT(DISTINCT a.type SEPARATOR ',') AS types_raw,
+                           GROUP_CONCAT(DISTINCT a.status SEPARATOR ',') AS statuses_raw,
                            COALESCE(
                                MAX(CASE WHEN LOWER(a.type) IN ('masuk','in','check_in','datang') THEN NULLIF(a.status,'') END),
                                MAX(NULLIF(a.status,'')),
@@ -406,18 +411,30 @@ final class EofficeOpsService
         try {
             $stmt = $ePdo->prepare($sql);
             $stmt->execute($params);
-            $presentRows = $stmt->fetchAll() ?: [];
+            $rawPresent = $stmt->fetchAll() ?: [];
 
-            // Compute active Staf/Pegawai who have NOT checked in today (Tidak / Belum Presensi)
+            // Separate Dinas Luar (DL) from regular Hadir
+            $presentRows = [];
+            $dlRows = [];
+            $allAccountedNames = [];
+            foreach ($rawPresent as $pr) {
+                $k = mb_strtolower(trim((string) ($pr['emp_name'] ?? '')));
+                if ($k !== '') {
+                    $allAccountedNames[$k] = true;
+                }
+                $stStr = trim((string) ($pr['status'] ?? ''));
+                $combinedFlags = trim($stStr . ' ' . (string) ($pr['types_raw'] ?? '') . ' ' . (string) ($pr['statuses_raw'] ?? ''));
+                if (preg_match('/\b(dl|dinas[\s_\-]*luar)\b/i', $combinedFlags)) {
+                    $pr['status'] = 'Dinas Luar (DL)';
+                    $dlRows[] = $pr;
+                } else {
+                    $presentRows[] = $pr;
+                }
+            }
+
+            // Compute active Staf/Pegawai who have NOT checked in today (excluding both Hadir and DL)
             $absentRows = [];
             if ($personName === null) {
-                $presentMap = [];
-                foreach ($presentRows as $pr) {
-                    $k = mb_strtolower(trim((string) ($pr['emp_name'] ?? '')));
-                    if ($k !== '') {
-                        $presentMap[$k] = true;
-                    }
-                }
                 $activeStaff = Database::fetchAll(
                     "SELECT name, position, unit_name, bagian_name
                      FROM employees
@@ -426,15 +443,15 @@ final class EofficeOpsService
                 );
                 foreach ($activeStaff as $st) {
                     $k = mb_strtolower(trim((string) $st['name']));
-                    if (!isset($presentMap[$k])) {
+                    if (!isset($allAccountedNames[$k])) {
                         $absentRows[] = $st;
                     }
                 }
             }
 
-            return ['connected' => true, 'table' => $attTable, 'rows' => $presentRows, 'absent' => $absentRows];
+            return ['connected' => true, 'table' => $attTable, 'rows' => $presentRows, 'dl' => $dlRows, 'absent' => $absentRows];
         } catch (\Throwable) {
-            return ['connected' => true, 'table' => $attTable, 'rows' => [], 'absent' => []];
+            return ['connected' => true, 'table' => $attTable, 'rows' => [], 'dl' => [], 'absent' => []];
         }
     }
 
@@ -607,7 +624,7 @@ final class EofficeOpsService
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+dipakai|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+dinas|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+dipakai|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+dinas|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|\bdl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -619,16 +636,18 @@ final class EofficeOpsService
         }
         $low = mb_strtolower($query);
 
-        // A. Presensi / Absensi Hari Ini (Hadir + Jam Masuk/Pulang + Tidak Presensi)
-        if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir/i', $low)) {
+        // A. Presensi / Absensi Hari Ini (Hadir + Jam Masuk/Pulang + Dinas Luar (DL) + Tidak Presensi)
+        if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir|dinas\s+luar|\bdl\b/i', $low)) {
             $askSelf = (bool) preg_match('/\b(saya|aku|gue|pribadi)\b/i', $low);
             $askAbsentOnly = (bool) preg_match('/\b(tidak\s+presensi|belum\s+presensi|tidak\s+absen|belum\s+absen|tidak\s+hadir|belum\s+hadir|bolos|alpha)\b/i', $low);
+            $askDlOnly = (bool) preg_match('/\b(dinas\s+luar|yang\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/i', $low) && !preg_match('/presensi|absensi/i', $low);
             $filterName = ($askSelf && !empty($senderEmployee['name'])) ? (string) $senderEmployee['name'] : null;
             $att = self::getTodayAttendance($filterName);
             if (!$att['connected']) {
                 return 'Maaf, koneksi ke database E-Office belum dikonfigurasi.';
             }
             $rows = $att['rows'] ?? [];
+            $dlRows = $att['dl'] ?? [];
             $absent = $att['absent'] ?? [];
             $tgl = date('d M Y');
 
@@ -643,10 +662,25 @@ final class EofficeOpsService
                 return $s;
             };
 
-            // 1. Khusus daftar Tidak / Belum Presensi
+            // 1. Khusus daftar Dinas Luar (DL)
+            if ($askDlOnly && !$askSelf) {
+                if (empty($dlRows)) {
+                    return "🧳 *Dinas Luar (DL) Hari Ini ({$tgl}):*\n\nTidak ada pegawai yang tercatat Dinas Luar hari ini.";
+                }
+                $dLines = array_map(
+                    fn($d, $i) => ($i + 1) . ". *{$d['emp_name']}*" . ($fmtTime($d['check_in']) !== '-' ? " (Log: {$fmtTime($d['check_in'])})" : ''),
+                    $dlRows,
+                    array_keys($dlRows)
+                );
+                return "🧳 *Pegawai Dinas Luar (DL) Hari Ini ({$tgl} — " . count($dlRows) . " orang):*\n\n"
+                    . implode("\n", $dLines)
+                    . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+            }
+
+            // 2. Khusus daftar Tidak / Belum Presensi
             if ($askAbsentOnly && !$askSelf) {
                 if (empty($absent)) {
-                    return "✅ *Semua Pegawai Aktif Sudah Presensi Hari Ini ({$tgl})!*";
+                    return "✅ *Semua Pegawai Aktif Sudah Presensi / DL Hari Ini ({$tgl})!*";
                 }
                 $aLines = array_map(
                     fn($a, $i) => ($i + 1) . ". *{$a['name']}*" . (!empty($a['position']) ? " ({$a['position']})" : ''),
@@ -658,22 +692,22 @@ final class EofficeOpsService
                     . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
 
-            // 2. Presensi pribadi ("presensi saya")
+            // 3. Presensi pribadi ("presensi saya")
             if ($filterName !== null) {
-                if (empty($rows)) {
+                $selfRow = $rows[0] ?? ($dlRows[0] ?? null);
+                if (!$selfRow) {
                     return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\nBelum tercatat presensi masuk hari ini.\n🔗 " . self::EOFFICE_URL;
                 }
-                $r = $rows[0];
                 return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\n"
-                    . "• *Jam Masuk:* " . $fmtTime($r['check_in']) . " WIB\n"
-                    . "• *Jam Pulang:* " . ($fmtTime($r['check_out']) !== '-' ? $fmtTime($r['check_out']) . ' WIB' : 'Belum pulang') . "\n"
-                    . "• *Status:* " . ($r['status'] ?: 'Hadir') . "\n\n"
+                    . "• *Jam Masuk:* " . $fmtTime($selfRow['check_in']) . " WIB\n"
+                    . "• *Jam Pulang:* " . ($fmtTime($selfRow['check_out']) !== '-' ? $fmtTime($selfRow['check_out']) . ' WIB' : 'Belum pulang') . "\n"
+                    . "• *Status:* " . ($selfRow['status'] ?: 'Hadir') . "\n\n"
                     . "🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
 
-            // 3. Rekap Presensi Hari Ini (Hadir dengan Jam Masuk & Pulang + Tidak Presensi)
+            // 4. Rekap Presensi Hari Ini (Hadir + Dinas Luar (DL) + Tidak Presensi)
             $out = "🕒 *Rekap Presensi Pegawai Hari Ini ({$tgl})*\n"
-                . "✅ Hadir: *" . count($rows) . " orang* | ⚠️ Belum/Tidak Presensi: *" . count($absent) . " orang*\n\n";
+                . "✅ Hadir: *" . count($rows) . "* | 🧳 Dinas Luar (DL): *" . count($dlRows) . "* | ⚠️ Tidak Presensi: *" . count($absent) . "*\n\n";
 
             if (!empty($rows)) {
                 $pLines = [];
@@ -682,17 +716,26 @@ final class EofficeOpsService
                     $pu = $fmtTime($r['check_out']);
                     $pLines[] = ($i + 1) . ". *{$r['emp_name']}*\n   Masuk: *{$in}* | Pulang: *{$pu}* (" . ($r['status'] ?: 'Hadir') . ")";
                 }
-                $out .= "*Daftar Sudah Presensi:*\n" . implode("\n", $pLines);
+                $out .= "*Daftar Hadir di Kantor:*\n" . implode("\n", $pLines);
                 if (count($rows) > 30) {
                     $out .= "\n_(Menampilkan 30 dari " . count($rows) . " hadir)_";
                 }
             } else {
-                $out .= "_Belum ada pegawai yang tercatat presensi masuk hari ini._";
+                $out .= "_Belum ada pegawai yang tercatat hadir di kantor hari ini._";
+            }
+
+            if (!empty($dlRows)) {
+                $dLines = array_map(
+                    fn($d, $i) => ($i + 1) . ". *{$d['emp_name']}*" . ($fmtTime($d['check_in']) !== '-' ? " ({$fmtTime($d['check_in'])})" : ''),
+                    $dlRows,
+                    array_keys($dlRows)
+                );
+                $out .= "\n\n🧳 *Dinas Luar (DL) (" . count($dlRows) . " orang):*\n" . implode("\n", $dLines);
             }
 
             if (!empty($absent)) {
                 $aNames = array_map(fn($a, $i) => ($i + 1) . ". {$a['name']}", array_slice($absent, 0, 15), array_keys(array_slice($absent, 0, 15)));
-                $out .= "\n\n*Belum / Tidak Presensi (" . count($absent) . " orang):*\n" . implode("\n", $aNames);
+                $out .= "\n\n⚠️ *Belum / Tidak Presensi (" . count($absent) . " orang):*\n" . implode("\n", $aNames);
                 if (count($absent) > 15) {
                     $out .= "\n_(Ketik *PMI tidak presensi* untuk melihat daftar lengkap)_";
                 }

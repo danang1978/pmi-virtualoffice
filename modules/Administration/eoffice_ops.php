@@ -98,20 +98,20 @@
   </div>
 </div>
 
-<!-- Presensi Hari Ini (Sudah Presensi + Jam Masuk/Pulang & Belum Presensi) -->
+<!-- Presensi Hari Ini (Hadir di Kantor, Dinas Luar (DL), & Belum Presensi) -->
 <div class="row g-3 mb-4">
-  <div class="col-lg-7">
+  <div class="col-lg-5">
     <div class="card-enterprise p-3 h-100">
       <div class="d-flex justify-content-between align-items-center mb-3">
-        <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-success me-2"></i>Presensi Hadir Hari Ini (<?= count($attendance['rows'] ?? []) ?>)</h6>
-        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Detail E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-success me-2"></i>Hadir di Kantor (<?= count($attendance['rows'] ?? []) ?>)</h6>
+        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Detail <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
       </div>
       <?php if (empty($attendance['rows'])): ?>
-        <div class="small text-muted py-3 text-center">Belum ada pegawai yang tercatat presensi masuk hari ini.</div>
+        <div class="small text-muted py-3 text-center">Belum ada pegawai hadir di kantor hari ini.</div>
       <?php else: ?>
         <div class="table-responsive" style="max-height:260px;overflow:auto;">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>Nama Pegawai</th><th class="text-center">Jam Masuk</th><th class="text-center">Jam Pulang</th><th>Status</th></tr></thead>
+            <thead><tr><th>Nama</th><th class="text-center">Masuk</th><th class="text-center">Pulang</th><th>Status</th></tr></thead>
             <tbody>
               <?php foreach ($attendance['rows'] as $ar): ?>
               <?php
@@ -132,15 +132,39 @@
     </div>
   </div>
 
-  <div class="col-lg-5">
+  <div class="col-lg-3">
     <div class="card-enterprise p-3 h-100">
-      <h6 class="fw-bold mb-3"><i class="fa-solid fa-user-xmark text-warning me-2"></i>Belum / Tidak Presensi Hari Ini (<?= count($attendance['absent'] ?? []) ?>)</h6>
-      <?php if (empty($attendance['absent'])): ?>
-        <div class="small text-success py-3 text-center"><i class="fa-solid fa-circle-check me-1"></i>Semua pegawai aktif sudah presensi hari ini!</div>
+      <h6 class="fw-bold mb-3"><i class="fa-solid fa-briefcase text-info me-2"></i>Dinas Luar / DL (<?= count($attendance['dl'] ?? []) ?>)</h6>
+      <?php if (empty($attendance['dl'])): ?>
+        <div class="small text-muted py-3 text-center">Tidak ada Dinas Luar hari ini.</div>
       <?php else: ?>
         <div class="table-responsive" style="max-height:260px;overflow:auto;">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>Nama Pegawai</th><th>Jabatan / Bagian</th></tr></thead>
+            <thead><tr><th>Nama</th><th class="text-center">Waktu</th></tr></thead>
+            <tbody>
+              <?php foreach ($attendance['dl'] as $dl): ?>
+              <?php $jDl = preg_match('/(\d{2}:\d{2})/', (string) ($dl['check_in'] ?? ''), $m3) ? $m3[1] : '-'; ?>
+              <tr>
+                <td class="small fw-semibold"><?= e((string) ($dl['emp_name'] ?? '-')) ?></td>
+                <td class="small text-center"><span class="badge bg-info-subtle text-dark"><?= e($jDl) ?></span></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card-enterprise p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="fa-solid fa-user-xmark text-warning me-2"></i>Belum / Tidak Presensi (<?= count($attendance['absent'] ?? []) ?>)</h6>
+      <?php if (empty($attendance['absent'])): ?>
+        <div class="small text-success py-3 text-center"><i class="fa-solid fa-circle-check me-1"></i>Semua pegawai aktif sudah presensi / DL hari ini!</div>
+      <?php else: ?>
+        <div class="table-responsive" style="max-height:260px;overflow:auto;">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Nama Pegawai</th><th>Jabatan</th></tr></thead>
             <tbody>
               <?php foreach ($attendance['absent'] as $ab): ?>
               <tr>
