@@ -98,6 +98,64 @@
   </div>
 </div>
 
+<!-- Presensi Hari Ini (Sudah Presensi + Jam Masuk/Pulang & Belum Presensi) -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="card-enterprise p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-success me-2"></i>Presensi Hadir Hari Ini (<?= count($attendance['rows'] ?? []) ?>)</h6>
+        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Detail E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+      </div>
+      <?php if (empty($attendance['rows'])): ?>
+        <div class="small text-muted py-3 text-center">Belum ada pegawai yang tercatat presensi masuk hari ini.</div>
+      <?php else: ?>
+        <div class="table-responsive" style="max-height:260px;overflow:auto;">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Nama Pegawai</th><th class="text-center">Jam Masuk</th><th class="text-center">Jam Pulang</th><th>Status</th></tr></thead>
+            <tbody>
+              <?php foreach ($attendance['rows'] as $ar): ?>
+              <?php
+                $jIn = preg_match('/(\d{2}:\d{2})/', (string) ($ar['check_in'] ?? ''), $m1) ? $m1[1] : '-';
+                $jOut = preg_match('/(\d{2}:\d{2})/', (string) ($ar['check_out'] ?? ''), $m2) ? $m2[1] : '-';
+              ?>
+              <tr>
+                <td class="small fw-semibold"><?= e((string) ($ar['emp_name'] ?? '-')) ?></td>
+                <td class="small text-center"><span class="badge bg-success-subtle text-success"><?= e($jIn) ?></span></td>
+                <td class="small text-center"><span class="badge bg-<?= $jOut !== '-' ? 'primary-subtle text-primary' : 'light text-muted border' ?>"><?= e($jOut) ?></span></td>
+                <td class="small"><?= e((string) ($ar['status'] ?? 'Hadir')) ?></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card-enterprise p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="fa-solid fa-user-xmark text-warning me-2"></i>Belum / Tidak Presensi Hari Ini (<?= count($attendance['absent'] ?? []) ?>)</h6>
+      <?php if (empty($attendance['absent'])): ?>
+        <div class="small text-success py-3 text-center"><i class="fa-solid fa-circle-check me-1"></i>Semua pegawai aktif sudah presensi hari ini!</div>
+      <?php else: ?>
+        <div class="table-responsive" style="max-height:260px;overflow:auto;">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Nama Pegawai</th><th>Jabatan / Bagian</th></tr></thead>
+            <tbody>
+              <?php foreach ($attendance['absent'] as $ab): ?>
+              <tr>
+                <td class="small fw-semibold"><?= e((string) ($ab['name'] ?? '-')) ?></td>
+                <td class="small text-muted"><?= e((string) (($ab['position'] ?? '') ?: ($ab['bagian_name'] ?? '-'))) ?></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+</div>
+
 <!-- Pengaturan Notifikasi WA Penggunaan Kendaraan -->
 <div class="row g-3 mb-4">
   <div class="col-lg-5">

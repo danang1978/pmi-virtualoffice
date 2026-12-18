@@ -137,13 +137,12 @@
   <?php else: ?>
     <div class="table-responsive">
       <table class="table table-hover table-sm align-middle mb-0">
-        <thead><tr><th>Nama</th><th>Kategori</th><th>Unit / Bagian / Seksi</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Seksi</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
         <tbody>
           <?php foreach ($employees as $emp): ?>
           <tr class="<?= !$emp['is_active'] ? 'opacity-50' : '' ?>">
             <td>
               <div class="fw-semibold small"><?= e($emp['name']) ?></div>
-              <div class="text-muted" style="font-size:0.72rem;"><?= e($emp['position'] ?: '-') ?></div>
             </td>
             <td>
               <?php
@@ -162,10 +161,11 @@
               ?>
               <span class="badge <?= $badgeCls ?>"><?= $badgeLbl ?></span>
             </td>
+            <td class="small fw-semibold"><?= e($emp['position'] ?: '-') ?></td>
             <td class="small">
               <?php
                 if (in_array($emp['person_type'], ['pengurus', 'dewan_kehormatan', 'relawan'], true)) {
-                    echo '<span class="fw-semibold">' . e($emp['position'] ?: $badgeLbl) . '</span>';
+                    echo '<span class="text-muted">-</span>';
                 } else {
                     $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
                     echo !empty($ubs) ? e(implode(' / ', $ubs)) : '<span class="text-muted">-</span>';

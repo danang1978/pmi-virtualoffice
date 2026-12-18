@@ -1304,8 +1304,18 @@ final class WhatsAppBotController
                 );
                 $lines = array_map(
                     function ($e, $i) use ($targetType, $formatTypeLabel): string {
+                        $pos = trim((string) ($e['position'] ?? ''));
                         $ubs = array_filter([$e['unit_name'] ?? '', $e['bagian_name'] ?? '', $e['seksi_name'] ?? '']);
-                        $meta = !empty($ubs) ? ' — ' . implode(' / ', $ubs) : ($targetType === 'all' ? ' (' . $formatTypeLabel((string) $e['person_type']) . ')' : '');
+                        $metaParts = [];
+                        if ($pos !== '') {
+                            $metaParts[] = $pos;
+                        }
+                        if (!empty($ubs)) {
+                            $metaParts[] = implode(' / ', $ubs);
+                        } elseif ($targetType === 'all') {
+                            $metaParts[] = $formatTypeLabel((string) $e['person_type']);
+                        }
+                        $meta = !empty($metaParts) ? ' — ' . implode(' | ', $metaParts) : '';
                         return ($i + 1) . ". *{$e['name']}*{$meta}";
                     },
                     $emps,
