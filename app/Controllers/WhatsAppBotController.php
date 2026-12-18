@@ -912,7 +912,8 @@ final class WhatsAppBotController
     {
         $candidates = $this->extractSenderIdentifiers($senderPhone, $data);
         // 1. Exact phone_wa match against employees table
-        foreach ($candidates as $cand) {
+        foreach ($candidates as $candRaw) {
+            $cand = (string) $candRaw;
             $row = Database::fetch(
                 'SELECT * FROM employees WHERE deleted_at IS NULL AND phone_wa = ? LIMIT 1',
                 [$cand]
@@ -1016,7 +1017,7 @@ final class WhatsAppBotController
             $ids[$norm] = true;
             $ids[$digits] = true;
         }
-        return array_keys($ids);
+        return array_map('strval', array_keys($ids));
     }
 
     private function isAuthorizedAdminSender(array $senderCandidates): bool
