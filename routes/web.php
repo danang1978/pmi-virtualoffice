@@ -38,6 +38,7 @@ $router->post('/logout', [AuthController::class, 'logout'], ['auth', 'csrf']);
 // Dashboard & Global Search
 $router->get('/', [DashboardController::class, 'index'], ['auth', 'can:dashboard.view']);
 $router->post('/dashboard/auto-greetings', [DashboardController::class, 'saveAutoGreetings'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/dashboard/daily-agenda/send', [DashboardController::class, 'sendDailyAgendaNow'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->get('/virtual-office', [VirtualOfficeController::class, 'index'], ['auth', 'can:dashboard.view']);
 $router->get('/workspace', [DashboardController::class, 'workspace'], ['auth']);
 $router->get('/search', [DashboardController::class, 'search'], ['auth']);

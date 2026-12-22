@@ -178,43 +178,42 @@
     <?= csrf_field() ?>
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
       <div>
-        <h6 class="fw-bold mb-0"><i class="fa-brands fa-whatsapp text-success me-2"></i>Manajemen Ucapan Otomatis WhatsApp (Grup Tujuan &amp; Jam Kirim)</h6>
-        <div class="small text-muted">Atur ke grup mana ucapan otomatis dikirim dan jam berapa (WIB) tanpa perlu edit cron server</div>
+        <h6 class="fw-bold mb-0"><i class="fa-brands fa-whatsapp text-success me-2"></i>Manajemen Ucapan &amp; Agenda Otomatis WhatsApp (Grup Tujuan &amp; Jam Kirim)</h6>
+        <div class="small text-muted">Atur ke grup mana ucapan &amp; agenda harian dikirim dan jam berapa (WIB) tanpa perlu edit cron server</div>
       </div>
-      <div class="d-flex gap-2">
+      <div class="d-flex flex-wrap gap-2">
         <a href="<?= e(url('/employees')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-cake-candles me-1"></i>Template Ultah</a>
-        <a href="<?= e(url('/wa-chatbot')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-sun me-1"></i>Template Sapaan Pagi</a>
-        <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Jadwal &amp; Grup</button>
+        <a href="<?= e(url('/wa-chatbot')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-sun me-1"></i>Template Sapaan</a>
+        <button type="submit" formaction="<?= e(url('/dashboard/daily-agenda/send')) ?>" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-paper-plane me-1"></i>Tes Kirim Agenda</button>
+        <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Semua</button>
       </div>
     </div>
 
     <div class="row g-3">
       <!-- 1. Salam Sapaan Pagi -->
-      <div class="col-lg-6">
+      <div class="col-lg-4">
         <div class="border rounded p-3 h-100 bg-body-tertiary">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <div class="fw-bold"><i class="fa-solid fa-sun text-warning me-2"></i>Salam Sapaan Pagi &amp; Penyemangat</div>
+            <div class="fw-bold"><i class="fa-solid fa-sun text-warning me-2"></i>Salam Sapaan Pagi</div>
             <label class="form-check form-switch mb-0 small fw-semibold">
               <input class="form-check-input" type="checkbox" name="morning_greeting_enabled" <?= !empty($morningConfig['enabled']) ? 'checked' : '' ?>> Aktif
             </label>
           </div>
           <div class="row g-2 align-items-center mb-2">
-            <div class="col-sm-5">
+            <div class="col-6">
               <label class="form-label small fw-semibold mb-1">Jam Kirim (WIB)</label>
               <input type="time" name="morning_greeting_send_time" class="form-control form-control-sm" value="<?= e((string) ($morningConfig['send_time'] ?? '06:00')) ?>" required>
             </div>
-            <div class="col-sm-7">
-              <label class="form-label small fw-semibold mb-1">Status Terakhir</label>
-              <div class="small text-muted">
-                <?= !empty($morningConfig['last_sent_date']) ? 'Terkirim: <strong>' . e(format_date_id($morningConfig['last_sent_date'])) . '</strong>' : 'Belum pernah terkirim otomatis' ?>
-              </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Terakhir</label>
+              <div class="small text-muted"><?= !empty($morningConfig['last_sent_date']) ? e(format_date_id($morningConfig['last_sent_date'])) : 'Belum' ?></div>
             </div>
           </div>
-          <label class="form-label small fw-semibold mb-1">Dikirim ke Grup WA (bisa pilih &gt;1):</label>
+          <label class="form-label small fw-semibold mb-1">Grup WA Tujuan (&gt;1):</label>
           <div class="border rounded p-2 bg-white" style="max-height:140px;overflow:auto;">
             <?php $selM = $morningConfig['group_jids'] ?? []; ?>
             <?php if (empty($waGroups)): ?>
-              <div class="small text-muted">Belum ada daftar grup — klik Sync Grup WA di menu Pegawai / Chatbot WA.</div>
+              <div class="small text-muted">Klik Sync Grup WA dulu.</div>
             <?php else: ?>
               <?php foreach ($waGroups as $wg): ?>
                 <label class="form-check mb-1" style="cursor:pointer;">
@@ -227,30 +226,66 @@
         </div>
       </div>
 
-      <!-- 2. Ucapan Ulang Tahun -->
-      <div class="col-lg-6">
+      <!-- 2. Agenda Harian E-Office -->
+      <div class="col-lg-4">
         <div class="border rounded p-3 h-100 bg-body-tertiary">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <div class="fw-bold"><i class="fa-solid fa-cake-candles text-danger me-2"></i>Ucapan Ulang Tahun Pegawai &amp; Pengurus</div>
+            <div class="fw-bold"><i class="fa-solid fa-calendar-day text-primary me-2"></i>Agenda Kegiatan Harian</div>
+            <label class="form-check form-switch mb-0 small fw-semibold">
+              <input class="form-check-input" type="checkbox" name="daily_agenda_enabled" <?= !empty($dailyAgendaConfig['enabled']) ? 'checked' : '' ?>> Aktif
+            </label>
+          </div>
+          <div class="row g-2 align-items-center mb-2">
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Jam Kirim (WIB)</label>
+              <input type="time" name="daily_agenda_send_time" class="form-control form-control-sm" value="<?= e((string) ($dailyAgendaConfig['send_time'] ?? '06:30')) ?>" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Terakhir</label>
+              <div class="small text-muted"><?= !empty($dailyAgendaConfig['last_sent_date']) ? e(format_date_id($dailyAgendaConfig['last_sent_date'])) : 'Belum' ?></div>
+            </div>
+          </div>
+          <label class="form-label small fw-semibold mb-1">Grup WA Tujuan (&gt;1):</label>
+          <div class="border rounded p-2 bg-white" style="max-height:140px;overflow:auto;">
+            <?php $selA = $dailyAgendaConfig['group_jids'] ?? []; ?>
+            <?php if (empty($waGroups)): ?>
+              <div class="small text-muted">Klik Sync Grup WA dulu.</div>
+            <?php else: ?>
+              <?php foreach ($waGroups as $wg): ?>
+                <label class="form-check mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="daily_agenda_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selA, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Ucapan Ulang Tahun -->
+      <div class="col-lg-4">
+        <div class="border rounded p-3 h-100 bg-body-tertiary">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="fw-bold"><i class="fa-solid fa-cake-candles text-danger me-2"></i>Ucapan Ulang Tahun</div>
             <label class="form-check form-switch mb-0 small fw-semibold">
               <input class="form-check-input" type="checkbox" name="birthday_auto_enabled" <?= !empty($birthdayConfig['enabled']) ? 'checked' : '' ?>> Aktif
             </label>
           </div>
           <div class="row g-2 align-items-center mb-2">
-            <div class="col-sm-5">
+            <div class="col-6">
               <label class="form-label small fw-semibold mb-1">Jam Kirim (WIB)</label>
               <input type="time" name="birthday_send_time" class="form-control form-control-sm" value="<?= e((string) ($birthdayConfig['send_time'] ?? '07:00')) ?>" required>
             </div>
-            <div class="col-sm-7">
-              <label class="form-label small fw-semibold mb-1">Grup Per Orang</label>
-              <div class="small text-muted">Grup khusus per orang diatur langsung lewat checklist di <a href="<?= e(url('/employees')) ?>">Data Pegawai</a>.</div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Per Orang</label>
+              <div class="small text-muted"><a href="<?= e(url('/employees')) ?>">Checklist Tabel</a></div>
             </div>
           </div>
-          <label class="form-label small fw-semibold mb-1">Grup WA Default / Cadangan (jika grup per orang kosong, bisa &gt;1):</label>
+          <label class="form-label small fw-semibold mb-1">Grup WA Cadangan (&gt;1):</label>
           <div class="border rounded p-2 bg-white" style="max-height:140px;overflow:auto;">
             <?php $selB = $birthdayConfig['group_jids'] ?? []; ?>
             <?php if (empty($waGroups)): ?>
-              <div class="small text-muted">Belum ada daftar grup — klik Sync Grup WA di menu Pegawai / Chatbot WA.</div>
+              <div class="small text-muted">Klik Sync Grup WA dulu.</div>
             <?php else: ?>
               <?php foreach ($waGroups as $wg): ?>
                 <label class="form-check mb-1" style="cursor:pointer;">

@@ -9,6 +9,7 @@ use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
+use App\Services\DailyAgendaBroadcastService;
 use App\Services\MorningGreetingService;
 
 final class DashboardController
@@ -87,8 +88,9 @@ final class DashboardController
             [$userId]
         );
 
-        // Manajemen Ucapan Otomatis (Sapaan Pagi & Ulang Tahun)
+        // Manajemen Ucapan & Agenda Otomatis (Sapaan Pagi, Agenda Harian & Ulang Tahun)
         $morningConfig = MorningGreetingService::getConfig();
+        $dailyAgendaConfig = DailyAgendaBroadcastService::getConfig();
         $waBot = Database::fetch('SELECT birthday_auto_enabled, birthday_group_jid FROM wa_bot_settings WHERE id = 1') ?: [];
         $birthdayConfig = [
             'enabled' => !empty($waBot['birthday_auto_enabled']),
@@ -112,6 +114,7 @@ final class DashboardController
             'recentAiLogs' => $recentAiLogs,
             'notifications' => $notifications,
             'morningConfig' => $morningConfig,
+            'dailyAgendaConfig' => $dailyAgendaConfig,
             'birthdayConfig' => $birthdayConfig,
             'waGroups' => $waGroups,
         ]);
@@ -134,7 +137,19 @@ final class DashboardController
         MorningGreetingService::upsertSetting('morning_greeting_send_time', $mTime, $uid);
         MorningGreetingService::upsertSetting('morning_greeting_group_jids', json_encode($mGroups), $uid);
 
-        // 2. Ucapan Ulang Tahun
+        // 2. Agenda Harian E-Office
+        $aEnabled = isset($b['daily_agenda_enabled']) ? '1' : '0';
+        $aTime = trim((string) ($b['daily_agenda_send_time'] ?? '06:30'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $aTime)) {
+            $aTime = '06:30';
+        }
+        $aGroups = array_values(array_unique(array_filter(array_map('trim', (array) ($b['daily_agenda_group_jids'] ?? [])))));
+
+        MorningGreetingService::upsertSetting('daily_agenda_enabled', $aEnabled, $uid);
+        MorningGreetingService::upsertSetting('daily_agenda_send_time', $aTime, $uid);
+        MorningGreetingService::upsertSetting('daily_agenda_group_jids', json_encode($aGroups), $uid);
+
+        // 3. Ucapan Ulang Tahun
         $bEnabled = isset($b['birthday_auto_enabled']) ? 1 : 0;
         $bTime = trim((string) ($b['birthday_send_time'] ?? '07:00'));
         if (!preg_match('/^\d{2}:\d{2}$/', $bTime)) {
@@ -150,8 +165,15 @@ final class DashboardController
         ], 'id = ?', [1]);
         MorningGreetingService::upsertSetting('birthday_send_time', $bTime, $uid);
 
-        AuditLogger::log('auto_greetings_updated', 'dashboard', 'settings', 'auto_greetings', "Jadwal Ucapan Otomatis diperbarui — Sapaan Pagi {$mTime} (" . count($mGroups) . " grup), Ultah {$bTime} (" . count($bGroups) . " grup)");
-        flash('success', "Jadwal Ucapan Otomatis tersimpan! Sapaan Pagi: {$mTime} WIB (" . count($mGroups) . " grup) | Ucapan Ultah: {$bTime} WIB (" . count($bGroups) . " grup default).");
+        AuditLogger::log('auto_greetings_updated', 'dashboard', 'settings', 'auto_greetings', "Jadwal Otomatis diperbarui — Sapaan Pagi {$mTime}, Agenda {$aTime}, Ultah {$bTime}");
+        flash('success', "Jadwal Otomatis tersimpan! Sapaan Pagi: {$mTime} WIB | Agenda Harian: {$aTime} WIB | Ucapan Ultah: {$bTime} WIB.");
+        Response::redirect('/');
+    }
+
+    public function sendDailyAgendaNow(Request $request): void
+    {
+        $res = DailyAgendaBroadcastService::dispatch(true);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
         Response::redirect('/');
     }
 
