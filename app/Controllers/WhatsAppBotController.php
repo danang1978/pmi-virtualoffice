@@ -14,6 +14,7 @@ use App\Services\AIGatewayService;
 use App\Services\BmkgAlertService;
 use App\Services\DailyAgendaBroadcastService;
 use App\Services\EofficeAgendaSyncService;
+use App\Services\EofficeEmployeesSyncService;
 use App\Services\EofficeOpsService;
 use App\Services\MorningGreetingService;
 use App\Services\NewsSearchService;
@@ -573,6 +574,7 @@ final class WhatsAppBotController
             . "- Jika pengguna bertanya 'siapa kamu', 'kamu siapa', atau tentang identitas Anda, perkenalkan diri sebagai Asisten Virtual Resmi {$orgName} yang membantu informasi, data pegawai/pengurus, agenda, kehumasan, dan layanan {$orgName}.\n"
             . "- DILARANG KERAS menyebut diri Anda sebagai 'model bahasa besar', 'dikembangkan oleh Google', 'Gemini', 'OpenAI', 'ChatGPT', atau vendor AI pihak ketiga mana pun.\n"
             . "- ATURAN AKURASI: DILARANG KERAS mengarang data kejadian, korban, penyebab, jam, atau lokasi jika tidak ada di sumber berita/database. Jika data tidak ditemukan, sampaikan dengan jujur.\n"
+            . "- DILARANG MENGAKU SUDAH MENYINKRONKAN / MENGUBAH / MENGHAPUS DATA: Anda hanya menjawab teks; bila pengguna meminta sinkronisasi, arahkan mengetik perintah *sinkronkan data* (atau *sinkronkan agenda / pegawai / udd / bmkg*).\n"
             . "- FORMAT WHATSAPP: Jawab ringkas, rapi, tuntas dalam Bahasa Indonesia dengan poin (• atau 1.) dan *tebal*. DILARANG menggunakan tabel Markdown (|---|) atau tag HTML (<br>, <b>).\n\n"
             . "INSTRUKSI TAMBAHAN:\n";
 
@@ -944,6 +946,75 @@ final class WhatsAppBotController
             }
             $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Share', $sendRes['success'] ? 'replied' : 'error', 'Share ke ' . $targetGrp['name']);
             return $this->buildCommandResponse($chatType, $reply, 'Admin Share');
+        }
+
+        // 0.5. Sinkronisasi Data NYATA via Chat WA (khusus Admin WA)
+        // Contoh: "sinkronkan dulu datanya", "sinkronkan data", "sync agenda", "sync pegawai", "sync udd", "sync bmkg"
+        if (preg_match('/^(?:tolong\s+|mohon\s+)?(?:sinkron(?:kan|isasi)?|sync|perbarui|refresh|update)\s+(?:dulu\s+)?(?:semua\s+)?(?:data(?:nya)?|agenda|pegawai|pengurus|udd|darah|bmkg|gempa|e-?office|kendaraan|surat)(?:\s+.*)?$/iu', $clean)) {
+            $senderCandidates = $this->extractSenderIdentifiers($senderPhone, $data);
+            if (!$this->isAuthorizedAdminSender($senderCandidates)) {
+                $detected = !empty($senderCandidates) ? implode(' / ', $senderCandidates) : '(tidak terdeteksi)';
+                $reply = "🔒 *Akses Ditolak.*\nPerintah *sinkronisasi data* hanya dapat dijalankan oleh Nomor WA Admin yang terdaftar.\n\nID/Nomor pengirim Anda: `{$detected}`";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Sync (Blocked)', 'blocked', 'Bukan Admin WA');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Sync (Blocked)');
+            }
+
+            $lowSync = mb_strtolower($clean);
+            $onlyAgenda = str_contains($lowSync, 'agenda');
+            $onlyEmp = str_contains($lowSync, 'pegawai') || str_contains($lowSync, 'pengurus');
+            $onlyUdd = str_contains($lowSync, 'udd') || str_contains($lowSync, 'darah');
+            $onlyBmkg = str_contains($lowSync, 'bmkg') || str_contains($lowSync, 'gempa');
+            $onlyOps = str_contains($lowSync, 'kendaraan') || str_contains($lowSync, 'surat');
+            $runAll = !($onlyAgenda || $onlyEmp || $onlyUdd || $onlyBmkg || $onlyOps);
+
+            $results = [];
+            if ($runAll || $onlyAgenda) {
+                try {
+                    $r = EofficeAgendaSyncService::sync();
+                    $results[] = ($r['success'] ? '✅' : '⚠️') . ' *Agenda E-Office:* ' . ($r['message'] ?? 'Selesai');
+                } catch (\Throwable $e) {
+                    $results[] = '❌ *Agenda E-Office:* ' . $e->getMessage();
+                }
+            }
+            if ($runAll || $onlyEmp) {
+                try {
+                    $r = EofficeEmployeesSyncService::sync();
+                    $results[] = ($r['success'] ? '✅' : '⚠️') . ' *Pegawai & Pengurus:* ' . ($r['message'] ?? 'Selesai');
+                } catch (\Throwable $e) {
+                    $results[] = '❌ *Pegawai & Pengurus:* ' . $e->getMessage();
+                }
+            }
+            if ($runAll || $onlyOps) {
+                try {
+                    $r = EofficeOpsService::pollAllAlerts(false);
+                    $results[] = ($r['success'] ? '✅' : '⚠️') . ' *Kendaraan & Surat E-Office:* ' . ($r['message'] ?? 'Selesai');
+                } catch (\Throwable $e) {
+                    $results[] = '❌ *Kendaraan & Surat E-Office:* ' . $e->getMessage();
+                }
+            }
+            if ($runAll || $onlyUdd) {
+                try {
+                    $r = UddSyncService::syncAll();
+                    $results[] = ($r['success'] ? '✅' : '⚠️') . ' *UDD Se-Jateng:* ' . ($r['message'] ?? 'Selesai');
+                } catch (\Throwable $e) {
+                    $results[] = '❌ *UDD Se-Jateng:* ' . $e->getMessage();
+                }
+            }
+            if ($runAll || $onlyBmkg) {
+                try {
+                    $r = BmkgAlertService::pollAndAlert(false);
+                    $results[] = ($r['success'] ? '✅' : '⚠️') . ' *BMKG Gempa:* ' . ($r['message'] ?? 'Selesai');
+                } catch (\Throwable $e) {
+                    $results[] = '❌ *BMKG Gempa:* ' . $e->getMessage();
+                }
+            }
+
+            AuditLogger::log('wa_admin_sync', 'system', 'sync', date('Y-m-d'), "Sinkronisasi data dijalankan via WA oleh {$senderName}");
+            $reply = "🔄 *Sinkronisasi Data Sistem Selesai (" . date('d M Y H:i') . " WIB)*\n\n"
+                . implode("\n", $results)
+                . "\n\n_Data sudah diperbarui langsung dari server E-Office, UDD & BMKG. Silakan tanyakan kembali data yang dibutuhkan._";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Sync', 'replied', 'Sinkronisasi nyata berhasil');
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Sync');
         }
 
         // A. Koreksi / Ralat Pengetahuan Bot via WA (khusus Admin WA) -> tersimpan permanen di Knowledge Base
