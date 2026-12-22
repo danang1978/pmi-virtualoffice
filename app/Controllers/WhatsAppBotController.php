@@ -851,7 +851,7 @@ final class WhatsAppBotController
 
         // 0. Share / Kirim / Teruskan Pesan Terakhir (atau Pesan Khusus) ke Grup WA Tertentu (khusus Admin WA)
         // Contoh: "share agenda ini ke group kabag", "kirim ini ke grup pengurus", "teruskan ke grup pmi center"
-        if (preg_match('/^(?:tolong\s+|mohon\s+)?(?:share|kirim(?:kan)?|teruskan|bagikan|forward)\s+(?:(?:pesan|info|agenda|rilis|caption|laporan|hasil|draft)\s+)?(?:ini\s+|tadi\s+|terakhir\s+)?ke\s+(?:group|grup|wa\s+grup|wa\s+group)\s+([^:\n]+?)(?:\s*:\s*(.+))?$/isu', $clean, $sm)) {
+        if (preg_match('/^(?:tolong\s+|mohon\s+)?(?:share|kirim(?:kan)?|teruskan|bagikan|forward)\s+(?:(?:pesan|info|agenda|rilis|caption|laporan|pengumuman|undangan|hasil|draft)\s+)?(?:ini\s+|tadi\s+|terakhir\s+)?ke\s+(?:group|grup|wa\s+grup|wa\s+group)\s+([^:\n]+?)(?:\s*:\s*(.+))?$/isu', $clean, $sm)) {
             $groupQuery = trim((string) ($sm[1] ?? ''));
             $customBody = trim((string) ($sm[2] ?? ''));
 

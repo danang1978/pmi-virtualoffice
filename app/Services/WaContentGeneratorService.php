@@ -70,6 +70,38 @@ final class WaContentGeneratorService
             ];
         }
 
+        // 4. Pengumuman Resmi
+        if (preg_match('/^(?:tolong\s+|mohon\s+|bantu\s+)?(?:buat(?:kan)?|bikin(?:kan)?|tulis(?:kan)?|susun(?:kan)?|draft)\s+(?:kan\s+)?(?:pengumuman|pemberitahuan|edaran)[\s:\-,.]*(.*)$/isu', $clean, $m)) {
+            return [
+                'type' => 'announcement',
+                'platform' => null,
+                'brief' => trim((string) ($m[1] ?? '')),
+            ];
+        }
+        if (preg_match('/^(?:pengumuman|pemberitahuan)[\s:\-]+(.+)$/isu', $clean, $m)) {
+            return [
+                'type' => 'announcement',
+                'platform' => null,
+                'brief' => trim((string) ($m[1] ?? '')),
+            ];
+        }
+
+        // 5. Undangan Kegiatan / Rapat
+        if (preg_match('/^(?:tolong\s+|mohon\s+|bantu\s+)?(?:buat(?:kan)?|bikin(?:kan)?|tulis(?:kan)?|susun(?:kan)?|draft)\s+(?:kan\s+)?(?:undangan(?:\s+(?:rapat|kegiatan|acara|koordinasi|pertemuan))?)[\s:\-,.]*(.*)$/isu', $clean, $m)) {
+            return [
+                'type' => 'invitation',
+                'platform' => null,
+                'brief' => trim((string) ($m[1] ?? '')),
+            ];
+        }
+        if (preg_match('/^(?:undangan(?:\s+(?:rapat|kegiatan|acara|koordinasi|pertemuan))?)[\s:\-]+(.+)$/isu', $clean, $m)) {
+            return [
+                'type' => 'invitation',
+                'platform' => null,
+                'brief' => trim((string) ($m[1] ?? '')),
+            ];
+        }
+
         return null;
     }
 
@@ -118,6 +150,10 @@ final class WaContentGeneratorService
             $type = 'caption_medsos';
         } elseif (stripos($reason, 'Rilis') !== false) {
             $type = 'press_release';
+        } elseif (stripos($reason, 'Pengumuman') !== false) {
+            $type = 'announcement';
+        } elseif (stripos($reason, 'Undangan') !== false) {
+            $type = 'invitation';
         }
 
         // Load latest saved content from DB if available, otherwise from wa_messages
@@ -130,6 +166,11 @@ final class WaContentGeneratorService
                 }
             } elseif ($type === 'press_release') {
                 $row = Database::fetch('SELECT content FROM press_releases WHERE id = ? AND deleted_at IS NULL', [$draftId]);
+                if (!empty($row['content'])) {
+                    $currentText = (string) $row['content'];
+                }
+            } elseif (in_array($type, ['announcement', 'invitation'], true)) {
+                $row = Database::fetch('SELECT content FROM office_memos WHERE id = ?', [$draftId]);
                 if (!empty($row['content'])) {
                     $currentText = (string) $row['content'];
                 }
@@ -186,6 +227,9 @@ final class WaContentGeneratorService
                     $menuPath = '/newsroom';
                     $docPath = '/newsroom/press-release/' . $draftId . '/export-doc';
                     $pdfPath = '/newsroom/press-release/' . $draftId . '/export-pdf';
+                } elseif (in_array($type, ['announcement', 'invitation'], true)) {
+                    Database::update('office_memos', ['content' => $revised], 'id = ?', [$draftId]);
+                    $menuPath = '/administration';
                 } else {
                     Database::update('info_reports', ['details' => $revised], 'id = ?', [$draftId]);
                     $menuPath = '/information-center';
@@ -199,9 +243,10 @@ final class WaContentGeneratorService
 
         $footer = "\n\n---\n✅ _Revisi diterapkan & draft #{$draftId} diperbarui otomatis._";
         if ($menuPath !== '') {
-            $footer .= "\n🔗 Kelola / Foto: " . url($menuPath)
-                . "\n📄 Download Word: " . url($docPath)
-                . "\n🖨️ Download PDF: " . url($pdfPath);
+            $footer .= "\n🔗 Kelola di Virtual Office: " . url($menuPath);
+            if ($docPath !== '') {
+                $footer .= "\n📄 Download Word: " . url($docPath) . "\n🖨️ Download PDF: " . url($pdfPath);
+            }
         }
 
         return [
@@ -281,9 +326,12 @@ final class WaContentGeneratorService
         $footer = "\n\n---\n";
         if ($savedInfo['saved']) {
             $footer .= "✅ _Draft tersimpan otomatis di *PMI Virtual Office* ({$savedInfo['menu_label']} #{$savedInfo['id']})_\n"
-                . "🔗 Kelola / Lampirkan Foto: " . url($savedInfo['path']) . "\n"
-                . "📄 Download Word: " . url($savedInfo['doc_path']) . "\n"
-                . "🖨️ Download PDF: " . url($savedInfo['pdf_path']);
+                . "🔗 Kelola: " . url($savedInfo['path']);
+            if (!empty($savedInfo['doc_path'])) {
+                $footer .= "\n📄 Download Word: " . url($savedInfo['doc_path'])
+                    . "\n🖨️ Download PDF: " . url($savedInfo['pdf_path']);
+            }
+            $footer .= "\n💡 _Tip: Balas *revisi: ...* untuk mengubah, atau *share ini ke grup <nama grup>* untuk langsung meneruskan._";
         } else {
             $footer .= "_Disusun otomatis oleh Asisten Humas {$orgName}._";
         }
@@ -333,6 +381,34 @@ final class WaContentGeneratorService
                 . "4. *Tubuh Berita (Body)*: 2–3 paragraf pengembangan fakta, rangkaian kegiatan, dan dampak bagi masyarakat.\n"
                 . "5. *Penutup / Harapan*: pernyataan resmi organisasi.\n"
                 . "6. *Narahubung Humas*: Bagian Humas & Infokom PMI Provinsi Jawa Tengah.\n",
+
+            'announcement' => $common
+                . "TUGAS: Susun *Pengumuman Resmi* yang jelas, sopan, tegas, dan siap disebarkan ke grup WhatsApp.\n"
+                . "STRUKTUR WAJIB:\n"
+                . "1. Header:\n"
+                . "   📢 *PENGUMUMAN*\n"
+                . "   *PALANG MERAH INDONESIA PROVINSI JAWA TENGAH*\n"
+                . "2. Salam pembuka: _Assalamu'alaikum Wr. Wb. / Salam Kemanusiaan,_\n"
+                . "3. Isi pengumuman yang padat, mudah dibaca, disertai poin-poin penting (Tanggal/Waktu/Ketentuan jika ada).\n"
+                . "4. Penutup hormat & ucapan terima kasih.\n"
+                . "5. Pengirim: *{$orgName}* (atau bagian terkait jika disebutkan).\n",
+
+            'invitation' => $common
+                . "TUGAS: Susun *Undangan Rapat / Kegiatan* resmi PMI yang rapi, sopan, dan siap dikirim ke grup WhatsApp.\n"
+                . "STRUKTUR WAJIB:\n"
+                . "1. Header:\n"
+                . "   ✉️ *UNDANGAN*\n"
+                . "   *PALANG MERAH INDONESIA PROVINSI JAWA TENGAH*\n"
+                . "2. Kepada Yth. Bapak/Ibu [Penerima sesuai bahan]\n"
+                . "3. Salam pembuka: _Assalamu'alaikum Wr. Wb. / Salam Kemanusiaan,_\n"
+                . "4. Kalimat pengantar singkat mengharap kehadiran pada:\n"
+                . "   • 📅 *Hari / Tanggal:* ...\n"
+                . "   • 🕒 *Waktu:* ... WIB\n"
+                . "   • 📍 *Tempat:* ...\n"
+                . "   • 📋 *Acara / Agenda:* ...\n"
+                . "   • 👔 *Catatan / Pakaian:* (cantumkan bila disebutkan)\n"
+                . "5. Kalimat penutup hormat (mengingat pentingnya acara, mohon hadir tepat waktu) & Salam Kemanusiaan.\n"
+                . "6. Hormat kami, *{$orgName}*.\n",
 
             default => $common
                 . "TUGAS: Susun *Laporan Pelaksanaan Kegiatan* yang sistematis, ringkas, dan siap diteruskan ke pimpinan atau diarsipkan.\n"
@@ -485,6 +561,28 @@ final class WaContentGeneratorService
                 ];
             }
 
+            if (in_array($type, ['announcement', 'invitation'], true)) {
+                $prefixNo = $type === 'invitation' ? 'UND/WA/' : 'PGM/WA/';
+                $memoNo = $prefixNo . date('Ymd') . '/' . str_pad((string) random_int(1, 999), 3, '0', STR_PAD_LEFT);
+                $id = Database::insert('office_memos', [
+                    'memo_type' => 'nota_dinas',
+                    'memo_number' => $memoNo,
+                    'title' => mb_substr($title, 0, 240),
+                    'content' => $generated,
+                    'recipient' => 'Seluruh Unit / Grup WA PMI Jateng',
+                    'status' => 'draft',
+                ]);
+                AuditLogger::log('wa_' . $type . '_generated', 'administration', 'office_memo', (string) $id, "Draft " . self::typeLabel($type) . " dibuat via WA oleh {$reporterName}");
+                return [
+                    'saved' => true,
+                    'id' => $id,
+                    'menu_label' => 'Administrasi / ' . self::typeLabel($type),
+                    'path' => '/administration',
+                    'doc_path' => '',
+                    'pdf_path' => '',
+                ];
+            }
+
             // activity_report -> info_reports (sitrep draft)
             \App\Controllers\InformationCenterController::ensureMediaColumn();
             $id = Database::insert('info_reports', [
@@ -524,6 +622,8 @@ final class WaContentGeneratorService
         $prefix = match ($type) {
             'caption_medsos' => 'Caption Medsos: ',
             'press_release' => 'Rilis Berita: ',
+            'announcement' => 'Pengumuman: ',
+            'invitation' => 'Undangan: ',
             default => 'Laporan Kegiatan: ',
         };
         return $prefix . mb_strimwidth($cleanBrief, 0, 120, '...');
@@ -546,6 +646,8 @@ final class WaContentGeneratorService
         return match ($type) {
             'caption_medsos' => 'Caption Medsos',
             'press_release' => 'Rilis Berita / Siaran Pers',
+            'announcement' => 'Pengumuman Resmi',
+            'invitation' => 'Undangan Kegiatan / Rapat',
             default => 'Laporan Kegiatan',
         };
     }
@@ -562,7 +664,17 @@ final class WaContentGeneratorService
             'press_release' => "📰 *Cara Membuat Rilis Berita / Siaran Pers via WhatsApp*\n\n"
                 . "Ketik perintah diikuti data 5W+1H singkatnya:\n"
                 . "• _buatkan rilis Wakil Ketua PMI Jateng Bpk. Edy Soesanto menghadiri pembukaan Jumbara PMR Kab. Pemalang di PTPN Moga, diikuti 1.300 peserta Wira & Madya_\n\n"
-                . "_Draft Siaran Pers otomatis tersimpan di menu Berita & Siaran Pers PMI Virtual Office._",
+                . "_Draft Siaran Pers otomatis tersimpan di menu Newsroom PMI Virtual Office._",
+
+            'announcement' => "📢 *Cara Membuat Pengumuman via WhatsApp*\n\n"
+                . "Ketik perintah diikuti inti pengumumannya:\n"
+                . "• _buatkan pengumuman libur cuti bersama tanggal 25-26 Desember 2026, layanan Posko 24 jam tetap beroperasi normal_\n\n"
+                . "_Setelah jadi, Anda bisa langsung ketik *revisi: ...* atau *share pengumuman ini ke grup <nama grup>*._",
+
+            'invitation' => "✉️ *Cara Membuat Undangan Rapat / Kegiatan via WhatsApp*\n\n"
+                . "Ketik perintah diikuti hari, jam, tempat, peserta, dan acaranya:\n"
+                . "• _buatkan undangan rapat koordinasi seluruh Kabag besok Rabu 23 Des 2026 jam 09.00 WIB di Ruang Rapat Markas PMI Jateng membahas evaluasi program akhir tahun_\n\n"
+                . "_Setelah jadi, Anda bisa langsung ketik *revisi: ...* atau *share undangan ini ke grup <nama grup>*._",
 
             default => "📋 *Cara Membuat Laporan Kegiatan via WhatsApp*\n\n"
                 . "Ketik perintah diikuti poin pelaksanaan kegiatannya:\n"
