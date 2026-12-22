@@ -364,20 +364,33 @@ body {
   background-color: #EEF2F7;
   color: #334155;
   font-weight: 700;
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-size: 0.9rem;
   border-bottom: 2px solid #CBD5E1;
-  padding-top: 0.65rem;
-  padding-bottom: 0.65rem;
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
   white-space: nowrap;
 }
 
 .table > tbody > tr > td {
   border-bottom: 1px solid var(--border-color);
-  padding-top: 0.58rem;
-  padding-bottom: 0.58rem;
+  padding-top: 0.62rem;
+  padding-bottom: 0.62rem;
+  font-size: 0.94rem;
   transition: background-color 0.12s ease;
+}
+
+.table > tbody > tr > td.small,
+.table > tbody > tr > td .small {
+  font-size: 0.94rem !important;
+}
+
+.table > tbody > tr > td .badge {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.table > tbody > tr > td code {
+  font-size: 0.9rem;
 }
 
 .table > tbody > tr:nth-of-type(odd) > td {
