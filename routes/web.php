@@ -163,6 +163,7 @@ $router->post('/eoffice-ops/vehicles/config', [EofficeOpsController::class, 'sav
 $router->post('/eoffice-ops/vehicles/poll', [EofficeOpsController::class, 'pollVehicles'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/eoffice-ops/vehicles/{id}/send', [EofficeOpsController::class, 'sendVehicleAlert'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/update', [EmployeesController::class, 'update'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/api/employees/{id}/groups', [EmployeesController::class, 'updateGroups'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/toggle', [EmployeesController::class, 'toggleActive'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/delete', [EmployeesController::class, 'delete'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/birthday/config', [EmployeesController::class, 'saveBirthdayConfig'], ['auth', 'csrf', 'can:admin_office.manage']);

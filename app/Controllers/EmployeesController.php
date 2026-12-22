@@ -22,8 +22,34 @@ final class EmployeesController
             if (!$col) {
                 Database::execute('ALTER TABLE employees ADD COLUMN gender VARCHAR(10) NULL AFTER name');
             }
+            $grpCol = Database::fetch("SHOW COLUMNS FROM employees LIKE 'wa_group_jid'");
+            if ($grpCol && stripos((string) ($grpCol['Type'] ?? ''), 'text') === false) {
+                Database::execute('ALTER TABLE employees MODIFY COLUMN wa_group_jid TEXT NULL');
+            }
         } catch (\Throwable) {
         }
+    }
+
+    public static function parseGroupJids(?string $raw): array
+    {
+        $raw = trim((string) ($raw ?? ''));
+        if ($raw === '') {
+            return [];
+        }
+        if (str_starts_with($raw, '[')) {
+            $dec = json_decode($raw, true);
+            if (is_array($dec)) {
+                return array_values(array_unique(array_filter(array_map('trim', array_map('strval', $dec)))));
+            }
+        }
+        $parts = preg_split('/[\r\n,;]+/', $raw) ?: [];
+        return array_values(array_unique(array_filter(array_map('trim', $parts))));
+    }
+
+    public static function encodeGroupJids(array $jids): ?string
+    {
+        $clean = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $jids)))));
+        return !empty($clean) ? implode(',', $clean) : null;
     }
 
     public function index(Request $request): void
@@ -142,7 +168,9 @@ final class EmployeesController
             'position' => trim((string) $request->input('position', '')) ?: $defaultPos,
             'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap')),
             'phone_wa' => $phone,
-            'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
+            'wa_group_jid' => isset($request->body['wa_group_jids'])
+                ? self::encodeGroupJids((array) $request->body['wa_group_jids'])
+                : (trim((string) $request->input('wa_group_jid', '')) ?: null),
             'email' => trim((string) $request->input('email', '')) ?: null,
             'birth_date' => $request->input('birth_date') ?: null,
             'is_active' => isset($request->body['is_active']) ? 1 : 0,
@@ -179,7 +207,9 @@ final class EmployeesController
             'position' => trim((string) $request->input('position', '')) ?: null,
             'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap')),
             'phone_wa' => $phone,
-            'wa_group_jid' => trim((string) $request->input('wa_group_jid', '')) ?: null,
+            'wa_group_jid' => isset($request->body['wa_group_jids'])
+                ? self::encodeGroupJids((array) $request->body['wa_group_jids'])
+                : (trim((string) $request->input('wa_group_jid', '')) ?: null),
             'email' => trim((string) $request->input('email', '')) ?: null,
             'birth_date' => $request->input('birth_date') ?: null,
             'is_active' => isset($request->body['is_active']) ? 1 : 0,
@@ -188,6 +218,25 @@ final class EmployeesController
         AuditLogger::log('employee_updated', 'employees', 'employee', (string) $id, "Memperbarui data #{$id}");
         flash('success', 'Data berhasil diperbarui.');
         Response::redirect('/employees');
+    }
+
+    public function updateGroups(Request $request): void
+    {
+        self::ensureGenderColumn();
+        $id = (int) $request->param('id');
+        $emp = Database::fetch('SELECT id, name FROM employees WHERE id = ? AND deleted_at IS NULL', [$id]);
+        if (!$emp) {
+            Response::json(['success' => false, 'message' => 'Data pegawai/pengurus tidak ditemukan.'], 404);
+        }
+        $jids = is_array($request->body['group_jids'] ?? null) ? $request->body['group_jids'] : [];
+        $encoded = self::encodeGroupJids($jids);
+        Database::update('employees', ['wa_group_jid' => $encoded], 'id = ?', [$id]);
+        AuditLogger::log('employee_groups_updated', 'employees', 'employee', (string) $id, "Update grup WA ultah {$emp['name']}: " . ($encoded ?: 'Hanya Japri'));
+        Response::json([
+            'success' => true,
+            'groups' => self::parseGroupJids($encoded),
+            'message' => 'Grup WA ultah ' . $emp['name'] . ' tersimpan.',
+        ]);
     }
 
     public function toggleActive(Request $request): void
@@ -423,12 +472,15 @@ final class EmployeesController
             $sentGroup = 0;
             $sentPrivate = 0;
 
-            // 1. Send to Person's own WA Group JID (or fallback to global birthday_group_jid)
-            $targetGroup = trim((string) ($emp['wa_group_jid'] ?: ($wa['birthday_group_jid'] ?? '')));
-            if ($targetGroup !== '') {
+            // 1. Send to ALL selected WA Groups for this person (or fallback to global birthday_group_jid)
+            $targetGroups = self::parseGroupJids((string) ($emp['wa_group_jid'] ?? ''));
+            if (empty($targetGroups) && !empty($wa['birthday_group_jid'])) {
+                $targetGroups = self::parseGroupJids((string) $wa['birthday_group_jid']);
+            }
+            foreach ($targetGroups as $targetGroup) {
                 $gRes = WhatsAppBotController::sendWagwStatic($wa, $targetGroup, $groupMsg);
                 if ($gRes['success']) {
-                    $sentGroup = 1;
+                    $sentGroup++;
                 } else {
                     $errors[] = "Grup ({$emp['name']}): {$gRes['error']}";
                 }
@@ -439,8 +491,8 @@ final class EmployeesController
                     'incoming_text' => '[Auto Ucapan Ulang Tahun Grup: ' . $emp['name'] . ']',
                     'reply_text' => $groupMsg,
                     'model_used' => 'Birthday Automation',
-                    'status' => $sentGroup ? 'outbound_manual' : 'error',
-                    'reason' => $sentGroup ? 'Terkirim ke Grup' : ($gRes['error'] ?? 'Gagal'),
+                    'status' => $gRes['success'] ? 'outbound_manual' : 'error',
+                    'reason' => $gRes['success'] ? 'Terkirim ke Grup' : ($gRes['error'] ?? 'Gagal'),
                 ]);
             }
 

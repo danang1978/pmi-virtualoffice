@@ -192,18 +192,39 @@
               ?>
             </td>
             <td class="small"><code><?= e($emp['phone_wa'] ?: '-') ?></code></td>
-            <td class="small">
+            <td style="min-width:210px;">
               <?php
-                $empGrpJid = trim((string) ($emp['wa_group_jid'] ?? ''));
-                if ($empGrpJid !== ''):
-                  $empGrpName = $groupNameByJid[$empGrpJid] ?? $empGrpJid;
+                $empGrpJids = \App\Controllers\EmployeesController::parseGroupJids((string) ($emp['wa_group_jid'] ?? ''));
               ?>
-                <span class="badge bg-success-subtle text-success" title="<?= e($empGrpJid) ?>"><i class="fa-brands fa-whatsapp me-1"></i><?= e($empGrpName) ?></span>
-              <?php elseif ($fallbackGroupName !== ''): ?>
-                <span class="badge bg-light text-dark border" title="Menggunakan Grup WA Cadangan (<?= e($fallbackGroupJid) ?>)">Cadangan: <?= e($fallbackGroupName) ?></span>
-              <?php else: ?>
-                <span class="badge bg-secondary-subtle text-secondary">Hanya Japri</span>
-              <?php endif; ?>
+              <div class="dropdown emp-group-dropdown" data-emp-id="<?= (int) $emp['id'] ?>" data-fallback-name="<?= e($fallbackGroupName) ?>">
+                <button type="button" class="btn btn-light btn-sm border text-start w-100 d-flex justify-content-between align-items-center gap-1 dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">
+                  <span class="emp-group-badges d-flex flex-wrap gap-1">
+                    <?php if (!empty($empGrpJids)): ?>
+                      <?php foreach ($empGrpJids as $gj): ?>
+                        <span class="badge bg-success-subtle text-success"><i class="fa-brands fa-whatsapp me-1"></i><?= e($groupNameByJid[$gj] ?? $gj) ?></span>
+                      <?php endforeach; ?>
+                    <?php elseif ($fallbackGroupName !== ''): ?>
+                      <span class="badge bg-light text-dark border">Cadangan: <?= e($fallbackGroupName) ?></span>
+                    <?php else: ?>
+                      <span class="badge bg-secondary-subtle text-secondary">Hanya Japri</span>
+                    <?php endif; ?>
+                  </span>
+                </button>
+                <div class="dropdown-menu p-2 shadow-sm" style="min-width:260px;max-height:240px;overflow:auto;">
+                  <div class="small fw-bold text-muted mb-1 px-1">Pilih Grup WA Ultah (bisa &gt;1):</div>
+                  <?php if (empty($waGroups)): ?>
+                    <div class="small text-muted px-1">Klik "Sync Grup WA Bot" dulu.</div>
+                  <?php else: ?>
+                    <?php foreach ($waGroups as $wg): ?>
+                      <?php $isChecked = in_array((string) $wg['jid'], $empGrpJids, true); ?>
+                      <label class="form-check dropdown-item rounded py-1 px-2 mb-0 d-flex align-items-center gap-2" style="cursor:pointer;">
+                        <input class="form-check-input m-0 emp-group-chk" type="checkbox" value="<?= e($wg['jid']) ?>" data-name="<?= e($wg['name']) ?>" <?= $isChecked ? 'checked' : '' ?>>
+                        <span class="text-wrap"><?= e($wg['name']) ?></span>
+                      </label>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </div>
+              </div>
             </td>
             <td class="small text-nowrap"><?= e(format_date_id($emp['birth_date'])) ?></td>
             <td>
@@ -303,13 +324,16 @@
           <div class="col-md-4"><label class="form-label small fw-semibold">Tanggal Lahir</label><input type="date" name="birth_date" id="editBirthDate" class="form-control form-control-sm"></div>
         </div>
         <div class="mb-2">
-          <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
-          <select name="wa_group_jid" id="editWaGroup" class="form-select form-select-sm">
-            <option value="">-- Tanpa Grup WA (Hanya Japri) --</option>
+          <label class="form-label small fw-semibold">Grup WhatsApp Tujuan Ultah (bisa pilih lebih dari 1)</label>
+          <div class="border rounded p-2 bg-body-tertiary" id="editWaGroupList" style="max-height:130px;overflow:auto;">
             <?php foreach (($waGroups ?? []) as $wg): ?>
-              <option value="<?= e($wg['jid']) ?>"><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
+              <label class="form-check small mb-1">
+                <input class="form-check-input edit-wa-grp-chk" type="checkbox" name="wa_group_jids[]" value="<?= e($wg['jid']) ?>">
+                <span><?= e($wg['name']) ?></span>
+              </label>
             <?php endforeach; ?>
-          </select>
+          </div>
+          <input type="hidden" name="wa_group_jids[]" value="">
         </div>
         <label class="form-check small mt-2">
           <input class="form-check-input" type="checkbox" name="is_active" id="editIsActive">
@@ -369,13 +393,15 @@
           <div class="col-md-4"><label class="form-label small fw-semibold">Tanggal Lahir *</label><input type="date" name="birth_date" class="form-control form-control-sm" required></div>
         </div>
         <div class="mb-2">
-          <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
-          <select name="wa_group_jid" class="form-select form-select-sm">
-            <option value="">-- Tanpa Grup WA (Hanya Japri) --</option>
+          <label class="form-label small fw-semibold">Grup WhatsApp Tujuan Ultah (bisa pilih lebih dari 1)</label>
+          <div class="border rounded p-2 bg-body-tertiary" style="max-height:130px;overflow:auto;">
             <?php foreach (($waGroups ?? []) as $wg): ?>
-              <option value="<?= e($wg['jid']) ?>"><?= e($wg['name']) ?> (<?= e($wg['jid']) ?>)</option>
+              <label class="form-check small mb-1">
+                <input class="form-check-input" type="checkbox" name="wa_group_jids[]" value="<?= e($wg['jid']) ?>">
+                <span><?= e($wg['name']) ?></span>
+              </label>
             <?php endforeach; ?>
-          </select>
+          </div>
         </div>
         <label class="form-check small mt-2"><input class="form-check-input" type="checkbox" name="is_active" checked> Status Aktif (masuk hitungan data Staf/Pengurus)</label>
       </div>
@@ -473,18 +499,48 @@ document.querySelectorAll('.btn-edit-emp').forEach(btn => {
     document.getElementById('editBirthDate').value = d.birthDate || '';
     document.getElementById('editIsActive').checked = d.isActive === '1';
 
-    const grpSel = document.getElementById('editWaGroup');
-    const jid = d.waGroup || '';
-    let exists = Array.from(grpSel.options).some(opt => opt.value === jid);
-    if (jid !== '' && !exists) {
-      const opt = document.createElement('option');
-      opt.value = jid;
-      opt.textContent = jid;
-      grpSel.appendChild(opt);
-    }
-    grpSel.value = jid;
+    const selectedJids = (d.waGroup || '').split(',').map(s => s.trim()).filter(Boolean);
+    document.querySelectorAll('#editWaGroupList .edit-wa-grp-chk').forEach(chk => {
+      chk.checked = selectedJids.includes(chk.value);
+    });
 
     bootstrap.Modal.getOrCreateInstance(document.getElementById('editEmpModal')).show();
+  });
+});
+
+// Inline checklist Grup WA Ultah langsung di tabel (auto-save AJAX, mendukung >1 grup)
+document.querySelectorAll('.emp-group-dropdown').forEach(dd => {
+  const empId = dd.dataset.empId;
+  const fallbackName = dd.dataset.fallbackName || '';
+  const badgesBox = dd.querySelector('.emp-group-badges');
+  dd.querySelectorAll('.emp-group-chk').forEach(chk => {
+    chk.addEventListener('change', async function () {
+      const checked = Array.from(dd.querySelectorAll('.emp-group-chk:checked'));
+      const jids = checked.map(c => c.value);
+      const res = await PMI.api('/api/employees/' + empId + '/groups', {
+        method: 'POST',
+        body: { group_jids: jids }
+      });
+      if (res.success) {
+        if (checked.length > 0) {
+          badgesBox.innerHTML = checked.map(c =>
+            '<span class="badge bg-success-subtle text-success"><i class="fa-brands fa-whatsapp me-1"></i>' +
+            c.dataset.name.replace(/</g, '&lt;') + '</span>'
+          ).join(' ');
+        } else if (fallbackName) {
+          badgesBox.innerHTML = '<span class="badge bg-light text-dark border">Cadangan: ' + fallbackName.replace(/</g, '&lt;') + '</span>';
+        } else {
+          badgesBox.innerHTML = '<span class="badge bg-secondary-subtle text-secondary">Hanya Japri</span>';
+        }
+        // Keep Edit button data-wa-group in sync too
+        const editBtn = dd.closest('tr')?.querySelector('.btn-edit-emp');
+        if (editBtn) editBtn.dataset.waGroup = jids.join(',');
+        PMI.toast('success', res.message || 'Grup WA tersimpan.');
+      } else {
+        chk.checked = !chk.checked;
+        PMI.toast('error', res.message || 'Gagal menyimpan grup WA.');
+      }
+    });
   });
 });
 
