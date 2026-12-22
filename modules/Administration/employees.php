@@ -137,12 +137,21 @@
   <?php else: ?>
     <div class="table-responsive">
       <table class="table table-hover table-sm align-middle mb-0">
-        <thead><tr><th>Nama</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Bidang</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
+        <thead><tr><th>Nama</th><th>JK</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Bidang</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
         <tbody>
           <?php foreach ($employees as $emp): ?>
           <tr class="<?= !$emp['is_active'] ? 'opacity-50' : '' ?>">
             <td>
               <div class="fw-semibold small"><?= e($emp['name']) ?></div>
+            </td>
+            <td class="text-nowrap">
+              <?php if (($emp['gender'] ?? '') === 'L'): ?>
+                <span class="badge bg-info-subtle text-primary">L (Bapak)</span>
+              <?php elseif (($emp['gender'] ?? '') === 'P'): ?>
+                <span class="badge bg-danger-subtle text-danger">P (Ibu)</span>
+              <?php else: ?>
+                <span class="badge bg-warning-subtle text-dark">Belum Diisi</span>
+              <?php endif; ?>
             </td>
             <td>
               <?php
