@@ -135,9 +135,17 @@
   <?php if (empty($employees)): ?>
     <div class="empty-state py-4"><i class="fa-solid fa-users"></i><h6>Belum ada data Pegawai / Pengurus</h6><p class="small mb-0">Klik <strong>Import CSV</strong> atau <strong>Tambah Data</strong> untuk mengisi database.</p></div>
   <?php else: ?>
+    <?php
+      $groupNameByJid = [];
+      foreach (($waGroups ?? []) as $wg) {
+          $groupNameByJid[(string) ($wg['jid'] ?? '')] = (string) ($wg['name'] ?? $wg['jid'] ?? '');
+      }
+      $fallbackGroupJid = trim((string) ($waSettings['birthday_group_jid'] ?? ''));
+      $fallbackGroupName = $fallbackGroupJid !== '' ? ($groupNameByJid[$fallbackGroupJid] ?? $fallbackGroupJid) : '';
+    ?>
     <div class="table-responsive">
       <table class="table table-hover table-sm align-middle mb-0">
-        <thead><tr><th>Nama</th><th>JK</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Bidang</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
+        <thead><tr><th>Nama</th><th>JK</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Bidang</th><th>No. WhatsApp</th><th>Grup WA Ultah</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
         <tbody>
           <?php foreach ($employees as $emp): ?>
           <tr class="<?= !$emp['is_active'] ? 'opacity-50' : '' ?>">
@@ -184,6 +192,19 @@
               ?>
             </td>
             <td class="small"><code><?= e($emp['phone_wa'] ?: '-') ?></code></td>
+            <td class="small">
+              <?php
+                $empGrpJid = trim((string) ($emp['wa_group_jid'] ?? ''));
+                if ($empGrpJid !== ''):
+                  $empGrpName = $groupNameByJid[$empGrpJid] ?? $empGrpJid;
+              ?>
+                <span class="badge bg-success-subtle text-success" title="<?= e($empGrpJid) ?>"><i class="fa-brands fa-whatsapp me-1"></i><?= e($empGrpName) ?></span>
+              <?php elseif ($fallbackGroupName !== ''): ?>
+                <span class="badge bg-light text-dark border" title="Menggunakan Grup WA Cadangan (<?= e($fallbackGroupJid) ?>)">Cadangan: <?= e($fallbackGroupName) ?></span>
+              <?php else: ?>
+                <span class="badge bg-secondary-subtle text-secondary">Hanya Japri</span>
+              <?php endif; ?>
+            </td>
             <td class="small text-nowrap"><?= e(format_date_id($emp['birth_date'])) ?></td>
             <td>
               <?php if ($emp['is_active']): ?>
