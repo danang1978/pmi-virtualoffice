@@ -147,8 +147,23 @@ final class EofficeEmployeesSyncService
 
             // Jenis Kelamin (master_jenis_kelamin)
             if (isset($tables['master_jenis_kelamin']) && isset($empCols['jenis_kelamin_id'])) {
-                $jkCols = array_flip($ePdo->query('SHOW COLUMNS FROM master_jenis_kelamin')->fetchAll(PDO::FETCH_COLUMN));
-                $jkCol = isset($jkCols['nama']) ? 'mjk.nama' : (isset($jkCols['name']) ? 'mjk.name' : (isset($jkCols['kode']) ? 'mjk.kode' : 'NULL'));
+                $jkColList = $ePdo->query('SHOW COLUMNS FROM master_jenis_kelamin')->fetchAll(PDO::FETCH_COLUMN);
+                $jkCols = array_flip($jkColList);
+                $jkCol = 'NULL';
+                foreach (['nama', 'name', 'jenis_kelamin', 'nama_jenis_kelamin', 'label', 'keterangan', 'kode'] as $cand) {
+                    if (isset($jkCols[$cand])) {
+                        $jkCol = "mjk.`{$cand}`";
+                        break;
+                    }
+                }
+                if ($jkCol === 'NULL') {
+                    foreach ($jkColList as $c) {
+                        if (!in_array(strtolower((string) $c), ['id', 'created_at', 'updated_at', 'is_active'], true)) {
+                            $jkCol = "mjk.`{$c}`";
+                            break;
+                        }
+                    }
+                }
                 $joins[] = 'LEFT JOIN master_jenis_kelamin mjk ON e.jenis_kelamin_id = mjk.id';
                 $selects[] = "{$jkCol} AS gender_name";
             } else {
