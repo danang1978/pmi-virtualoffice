@@ -73,6 +73,146 @@ final class WaContentGeneratorService
         return null;
     }
 
+    public static function detectRevisionIntent(string $text): ?string
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return null;
+        }
+        if (preg_match('/^(?:tolong\s+|mohon\s+|bantu\s+)?(?:revisi(?:\s+draft)?|perbaiki\s+draft|ubah\s+draft|edit\s+draft|ganti\s+draft)[\s:\-]+(.+)$/isu', $clean, $m)) {
+            $inst = trim((string) ($m[1] ?? ''));
+            return mb_strlen($inst) >= 3 ? $inst : null;
+        }
+        return null;
+    }
+
+    public static function reviseLastDraft(
+        string $instruction,
+        string $chatJid,
+        array $settings,
+        ?array $agent,
+        ?array $senderEmployee,
+        string $senderName
+    ): array {
+        $last = Database::fetch(
+            "SELECT reply_text, reason, created_at
+             FROM wa_messages
+             WHERE chat_jid = ? AND reason LIKE 'Humas WA Generator:%'
+             ORDER BY id DESC LIMIT 1",
+            [$chatJid]
+        );
+        if (!$last) {
+            return [
+                'success' => true,
+                'content' => "⚠️ Belum ada draft konten Humas (Caption Medsos / Rilis / Laporan Kegiatan) terbaru di chat ini yang bisa direvisi.\n\nSilakan buat draft terlebih dahulu, misalnya:\n• _buatkan caption medsos ..._\n• _buatkan rilis ..._\n• _buatkan laporan kegiatan ..._",
+                'model_used' => 'Humas Content Assistant',
+                'label' => 'Revisi Draft',
+                'saved_id' => null,
+            ];
+        }
+
+        $reason = (string) ($last['reason'] ?? '');
+        $draftId = preg_match('/Draft #(\d+)/', $reason, $dm) ? (int) $dm[1] : 0;
+        $type = 'activity_report';
+        if (stripos($reason, 'Caption Medsos') !== false) {
+            $type = 'caption_medsos';
+        } elseif (stripos($reason, 'Rilis') !== false) {
+            $type = 'press_release';
+        }
+
+        // Load latest saved content from DB if available, otherwise from wa_messages
+        $currentText = (string) ($last['reply_text'] ?? '');
+        if ($draftId > 0) {
+            if ($type === 'caption_medsos') {
+                $row = Database::fetch('SELECT caption FROM social_posts WHERE id = ? AND deleted_at IS NULL', [$draftId]);
+                if (!empty($row['caption'])) {
+                    $currentText = (string) $row['caption'];
+                }
+            } elseif ($type === 'press_release') {
+                $row = Database::fetch('SELECT content FROM press_releases WHERE id = ? AND deleted_at IS NULL', [$draftId]);
+                if (!empty($row['content'])) {
+                    $currentText = (string) $row['content'];
+                }
+            } else {
+                $row = Database::fetch('SELECT details FROM info_reports WHERE id = ? AND deleted_at IS NULL', [$draftId]);
+                if (!empty($row['details'])) {
+                    $currentText = (string) $row['details'];
+                }
+            }
+        }
+
+        $orgName = (string) (View::loadSettings()['organization_name'] ?? 'Palang Merah Indonesia Provinsi Jawa Tengah');
+        $editorName = !empty($senderEmployee['name']) ? (string) $senderEmployee['name'] : ($senderName ?: 'Tim Humas');
+        $sysPrompt = "Anda adalah Editor Humas Resmi {$orgName}. "
+            . "Tugas Anda adalah merevisi naskah berikut PERSIS sesuai permintaan perubahan pengguna, tanpa menghapus fakta penting lain yang tidak diminta diubah. "
+            . "Gunakan format WhatsApp rapi (*tebal*, poin •/1., tanpa tabel Markdown/HTML). Langsung tulis hasil revisi lengkapnya.";
+
+        $prompt = "=== NASKAH SEBELUMNYA ===\n{$currentText}\n\n=== PERMINTAAN PERUBAHAN / REVISI DARI {$editorName} ===\n{$instruction}\n\nTulis ulang naskah lengkap yang sudah diperbaiki:";
+
+        $virtualAgent = [
+            'id' => $agent['id'] ?? null,
+            'model_id' => $agent['model_id'] ?? null,
+            'temperature' => 0.3,
+            'max_tokens' => max(1100, (int) ($settings['max_tokens'] ?? 900)),
+            'system_prompt' => $sysPrompt,
+        ];
+
+        $aiRes = AIGatewayService::chat($prompt, $virtualAgent, [], ['action_type' => 'wa_content_revision']);
+        if (empty($aiRes['success']) || empty($aiRes['content'])) {
+            return [
+                'success' => false,
+                'content' => 'Maaf, layanan AI sedang mengalami gangguan saat merevisi draft. Silakan coba lagi.',
+                'model_used' => $aiRes['model_used'] ?? 'AI Gateway',
+                'label' => 'Revisi Draft',
+                'saved_id' => $draftId ?: null,
+            ];
+        }
+
+        $revised = trim((string) $aiRes['content']);
+        $docPath = '';
+        $pdfPath = '';
+        $menuPath = '';
+        $menuLabel = self::typeLabel($type);
+
+        if ($draftId > 0) {
+            try {
+                if ($type === 'caption_medsos') {
+                    Database::update('social_posts', ['caption' => $revised], 'id = ?', [$draftId]);
+                    $menuPath = '/social-media';
+                    $docPath = '/social-media/' . $draftId . '/export-doc';
+                    $pdfPath = '/social-media/' . $draftId . '/export-pdf';
+                } elseif ($type === 'press_release') {
+                    Database::update('press_releases', ['content' => $revised], 'id = ?', [$draftId]);
+                    $menuPath = '/newsroom';
+                    $docPath = '/newsroom/press-release/' . $draftId . '/export-doc';
+                    $pdfPath = '/newsroom/press-release/' . $draftId . '/export-pdf';
+                } else {
+                    Database::update('info_reports', ['details' => $revised], 'id = ?', [$draftId]);
+                    $menuPath = '/information-center';
+                    $docPath = '/information-center/' . $draftId . '/export-doc';
+                    $pdfPath = '/information-center/' . $draftId . '/export-pdf';
+                }
+                AuditLogger::log('wa_draft_revised', 'wa_chatbot', $type, (string) $draftId, "Revisi {$menuLabel} #{$draftId} via WA oleh {$editorName}");
+            } catch (\Throwable) {
+            }
+        }
+
+        $footer = "\n\n---\n✅ _Revisi diterapkan & draft #{$draftId} diperbarui otomatis._";
+        if ($menuPath !== '') {
+            $footer .= "\n🔗 Kelola / Foto: " . url($menuPath)
+                . "\n📄 Download Word: " . url($docPath)
+                . "\n🖨️ Download PDF: " . url($pdfPath);
+        }
+
+        return [
+            'success' => true,
+            'content' => $revised . $footer,
+            'model_used' => (string) ($aiRes['model_used'] ?? 'AI Gateway'),
+            'label' => $menuLabel,
+            'saved_id' => $draftId ?: null,
+        ];
+    }
+
     public static function generate(
         array $intent,
         array $settings,

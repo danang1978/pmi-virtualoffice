@@ -456,10 +456,34 @@ final class WhatsAppBotController
             return $adminResult;
         }
 
-        // 2.6. LAYER 0.5 — Pembuatan Konten Humas via WA (Caption Medsos, Laporan Kegiatan, Rilis / Siaran Pers)
+        // 2.6. LAYER 0.5 — Pembuatan & Revisi Konten Humas via WA (Caption Medsos, Laporan Kegiatan, Rilis / Siaran Pers)
         // Must run BEFORE table/UDD/BMKG/E-Office matchers so topics mentioning "donor darah", "gempa", "dinas luar", etc. aren't hijacked!
         $earlyClean = $this->stripInvisibleAndPrefixes($content, $settings);
-        $contentIntent = WaContentGeneratorService::detectIntent($earlyClean !== '' ? $earlyClean : $content);
+        $earlyText = $earlyClean !== '' ? $earlyClean : $content;
+        $revisionInst = WaContentGeneratorService::detectRevisionIntent($earlyText);
+        if ($revisionInst !== null) {
+            $agentEarly = !empty($settings['ai_agent_id'])
+                ? Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']])
+                : null;
+            $senderEmpEarly = $this->resolveSenderEmployee($senderPhone, $senderName, $data);
+            $revRes = WaContentGeneratorService::reviseLastDraft($revisionInst, $chatJid, $settings, $agentEarly, $senderEmpEarly, $senderName);
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $revRes['content'],
+                false,
+                $revRes['model_used'],
+                $revRes['success'] ? 'replied' : 'error',
+                'Humas WA Generator: ' . $revRes['label'] . (!empty($revRes['saved_id']) ? ' (Draft #' . $revRes['saved_id'] . ')' : '')
+            );
+            return $this->buildCommandResponse($chatType, $revRes['content'], $revRes['model_used']);
+        }
+
+        $contentIntent = WaContentGeneratorService::detectIntent($earlyText);
         if ($contentIntent !== null) {
             $agentEarly = !empty($settings['ai_agent_id'])
                 ? Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']])
@@ -748,6 +772,22 @@ final class WhatsAppBotController
             }
         }
 
+        // Inject Admin WA verified corrections (koreksi/ralat) so AI never repeats corrected mistakes
+        try {
+            $adminCorrections = Database::fetchAll(
+                "SELECT content, created_at FROM knowledge_base
+                 WHERE deleted_at IS NULL AND category = 'Koreksi Admin WA'
+                 ORDER BY id DESC LIMIT 15"
+            );
+            if (!empty($adminCorrections)) {
+                $extraContext .= "\n\n=== KOREKSI & ATURAN RESMI DARI ADMIN PMI (WAJIB DIIKUTI & DIUTAMAKAN) ===\n";
+                foreach ($adminCorrections as $ac) {
+                    $extraContext .= "- " . trim((string) $ac['content']) . "\n";
+                }
+            }
+        } catch (\Throwable) {
+        }
+
         $virtualAgent = [
             'id' => $agent['id'] ?? null,
             'model_id' => $agent['model_id'] ?? null,
@@ -807,7 +847,96 @@ final class WhatsAppBotController
     ): ?array {
         $clean = $this->stripInvisibleAndPrefixes($content, $settings);
 
-        // Match: hapus data <nama> | hapus pegawai <nama> | hapus pengurus <nama>
+        // A. Koreksi / Ralat Pengetahuan Bot via WA (khusus Admin WA) -> tersimpan permanen di Knowledge Base
+        if (preg_match('/^(?:koreksi|ralat|perbaiki\s+info|perbaiki\s+jawaban|catat\s+koreksi|ingat\s+info)[\s:\-]+(.+)$/isu', $clean, $km)) {
+            $fact = trim((string) ($km[1] ?? ''));
+            $senderCandidates = $this->extractSenderIdentifiers($senderPhone, $data);
+            if (!$this->isAuthorizedAdminSender($senderCandidates)) {
+                $detected = !empty($senderCandidates) ? implode(' / ', $senderCandidates) : '(tidak terdeteksi)';
+                $reply = "🔒 *Akses Ditolak.*\nPerintah *koreksi/ralat* hanya dapat dijalankan oleh Nomor WA Admin yang terdaftar.\n\nID/Nomor pengirim Anda: `{$detected}`";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command (Blocked)', 'blocked', 'Bukan Admin WA');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Command (Blocked)');
+            }
+            if (mb_strlen($fact) < 5) {
+                $reply = "⚠️ Mohon sertakan isi koreksi yang jelas.\nContoh: *koreksi: Alamat Markas PMI Jateng di Jl. Imam Bonjol No. 122 Semarang*";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Correction', 'replied', 'Isi koreksi terlalu pendek');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Correction');
+            }
+            $kbId = Database::insert('knowledge_base', [
+                'category' => 'Koreksi Admin WA',
+                'title' => mb_substr('Koreksi: ' . $fact, 0, 240),
+                'summary' => mb_substr($fact, 0, 500),
+                'content' => $fact,
+                'version' => '1.0',
+                'is_indexed' => 1,
+            ]);
+            AuditLogger::log('wa_admin_correction', 'knowledge_base', 'knowledge_base', (string) $kbId, "Koreksi Admin WA oleh {$senderName}: " . mb_substr($fact, 0, 140));
+            $reply = "✅ *Koreksi Berhasil Dicatat & Langsung Aktif!*\n\n"
+                . "📌 *Catatan:* {$fact}\n"
+                . "🆔 Knowledge Base #{$kbId}\n\n"
+                . "_Mulai sekarang Asisten Virtual PMI Jateng akan selalu mengutamakan koreksi ini. Anda juga bisa mengelola/menghapusnya di menu Knowledge Base._";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Correction', 'replied', "Koreksi KB #{$kbId}");
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Correction');
+        }
+
+        // B. Ubah Data Pegawai / Pengurus langsung via WA (khusus Admin WA)
+        if (preg_match('/^(?:ubah|ganti|update|perbaiki)\s+(jabatan|bidang|unit|bagian|seksi|wa|whatsapp|no\s*wa|nomor\s*wa)\s+(.+?)\s+(?:menjadi|jadi|ke|=)\s+(.+)$/iu', $clean, $um)) {
+            $fieldKey = mb_strtolower(preg_replace('/\s+/', '', (string) $um[1]) ?? '');
+            $targetName = trim((string) $um[2]);
+            $newVal = trim((string) $um[3]);
+
+            $senderCandidates = $this->extractSenderIdentifiers($senderPhone, $data);
+            if (!$this->isAuthorizedAdminSender($senderCandidates)) {
+                $detected = !empty($senderCandidates) ? implode(' / ', $senderCandidates) : '(tidak terdeteksi)';
+                $reply = "🔒 *Akses Ditolak.*\nPerintah *ubah data* hanya dapat dijalankan oleh Nomor WA Admin yang terdaftar.\n\nID/Nomor pengirim Anda: `{$detected}`";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Command (Blocked)', 'blocked', 'Bukan Admin WA');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Command (Blocked)');
+            }
+
+            $matches = $this->findEmployeesByName($targetName, '');
+            if (empty($matches)) {
+                $reply = "❌ Data dengan nama *{$targetName}* tidak ditemukan di database aktif.";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Update', 'replied', "Tidak ditemukan: {$targetName}");
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Update');
+            }
+            if (count($matches) > 1) {
+                $names = array_map(fn($r, $i) => ($i + 1) . ". *{$r['name']}* ({$r['position']})", $matches, array_keys($matches));
+                $reply = "⚠️ Ditemukan lebih dari 1 nama cocok. Sebutkan nama lebih spesifik:\n\n" . implode("\n", $names);
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Update', 'replied', 'Nama ambigu');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Update');
+            }
+
+            $emp = $matches[0];
+            $colMap = [
+                'jabatan' => ['col' => 'position', 'label' => 'Jabatan'],
+                'bidang' => ['col' => 'bagian_name', 'label' => 'Bidang'],
+                'bagian' => ['col' => 'bagian_name', 'label' => 'Bagian'],
+                'unit' => ['col' => 'unit_name', 'label' => 'Unit'],
+                'seksi' => ['col' => 'seksi_name', 'label' => 'Seksi'],
+                'wa' => ['col' => 'phone_wa', 'label' => 'No. WhatsApp'],
+                'whatsapp' => ['col' => 'phone_wa', 'label' => 'No. WhatsApp'],
+                'nowa' => ['col' => 'phone_wa', 'label' => 'No. WhatsApp'],
+                'nomorwa' => ['col' => 'phone_wa', 'label' => 'No. WhatsApp'],
+            ];
+            $meta = $colMap[$fieldKey] ?? ['col' => 'position', 'label' => 'Jabatan'];
+            $valToSave = $newVal;
+            if ($meta['col'] === 'phone_wa') {
+                $valToSave = EmployeesController::normalizeWaPhone($newVal) ?? $newVal;
+            } elseif ($fieldKey === 'bidang' && ($emp['person_type'] ?? '') === 'pengurus' && stripos($newVal, 'bidang') !== 0) {
+                $valToSave = 'Bidang ' . $newVal;
+            }
+            $oldVal = (string) ($emp[$meta['col']] ?? '-');
+            Database::update('employees', [$meta['col'] => $valToSave], 'id = ?', [(int) $emp['id']]);
+            AuditLogger::log('wa_admin_update_employee', 'employees', 'employee', (string) $emp['id'], "Admin WA mengubah {$meta['label']} {$emp['name']}: {$oldVal} -> {$valToSave}");
+            $reply = "✅ *Data Berhasil Diperbarui!*\n\n"
+                . "• *Nama:* {$emp['name']}\n"
+                . "• *{$meta['label']} Lama:* " . ($oldVal ?: '-') . "\n"
+                . "• *{$meta['label']} Baru:* *{$valToSave}*";
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Update', 'replied', "Update {$meta['label']} #{$emp['id']}");
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Update');
+        }
+
+        // C. Match: hapus data <nama> | hapus pegawai <nama> | hapus pengurus <nama>
         // Also: nonaktifkan data <nama> | aktifkan data <nama>
         if (!preg_match('/^(hapus|delete|nonaktifkan|non-?aktif|matikan|aktifkan|aktif)\s+(?:data\s+)?(?:(pegawai|pengurus)\s+)?(.+)$/iu', $clean, $m)) {
             return null;
