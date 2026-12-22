@@ -145,6 +145,16 @@ final class EofficeEmployeesSyncService
                 $selects[] = 'NULL AS seksi_name';
             }
 
+            // Jenis Kelamin (master_jenis_kelamin)
+            if (isset($tables['master_jenis_kelamin']) && isset($empCols['jenis_kelamin_id'])) {
+                $jkCols = array_flip($ePdo->query('SHOW COLUMNS FROM master_jenis_kelamin')->fetchAll(PDO::FETCH_COLUMN));
+                $jkCol = isset($jkCols['nama']) ? 'mjk.nama' : (isset($jkCols['name']) ? 'mjk.name' : (isset($jkCols['kode']) ? 'mjk.kode' : 'NULL'));
+                $joins[] = 'LEFT JOIN master_jenis_kelamin mjk ON e.jenis_kelamin_id = mjk.id';
+                $selects[] = "{$jkCol} AS gender_name";
+            } else {
+                $selects[] = 'NULL AS gender_name';
+            }
+
             // Bidang Pengurus (dari employees.bidang_id ATAU master_bidang.ketua_bidang_user_id)
             if (isset($tables['master_bidang'])) {
                 $bidangCols = array_flip($ePdo->query('SHOW COLUMNS FROM master_bidang')->fetchAll(PDO::FETCH_COLUMN));
@@ -165,8 +175,10 @@ final class EofficeEmployeesSyncService
                 $selects[] = 'NULL AS bidang_name, NULL AS is_ketua_bidang_id';
             }
         } else {
-            $selects[] = 'NULL AS nip, NULL AS e_phone, NULL AS raw_birth_date, NULL AS jabatan_name, NULL AS unit_name, NULL AS bagian_name, NULL AS seksi_name, NULL AS bidang_name, NULL AS is_ketua_bidang_id';
+            $selects[] = 'NULL AS nip, NULL AS e_phone, NULL AS raw_birth_date, NULL AS jabatan_name, NULL AS unit_name, NULL AS bagian_name, NULL AS seksi_name, NULL AS gender_name, NULL AS bidang_name, NULL AS is_ketua_bidang_id';
         }
+
+        EmployeesController::ensureGenderColumn();
 
         $sql = 'SELECT ' . implode(', ', $selects) . ' FROM users u ' . implode(' ', $joins) . ' ORDER BY u.id ASC';
         $rows = $ePdo->query($sql)->fetchAll();
@@ -231,6 +243,16 @@ final class EofficeEmployeesSyncService
                 $resolvedPosition = 'Ketua Bidang';
             }
 
+            $rawGenderName = strtolower(trim((string) ($r['gender_name'] ?? '')));
+            $syncedGender = null;
+            if ($rawGenderName !== '') {
+                if (str_starts_with($rawGenderName, 'l') || str_contains($rawGenderName, 'pria') || str_contains($rawGenderName, 'male')) {
+                    $syncedGender = 'L';
+                } elseif (str_starts_with($rawGenderName, 'p') || str_contains($rawGenderName, 'wanita') || str_contains($rawGenderName, 'female')) {
+                    $syncedGender = 'P';
+                }
+            }
+
             $payload = [
                 'external_eoffice_user_id' => $eoUid,
                 'person_type' => $personType,
@@ -241,6 +263,7 @@ final class EofficeEmployeesSyncService
                 'seksi_name' => $personType === 'pegawai' ? (trim((string) ($r['seksi_name'] ?? '')) ?: ($existing['seksi_name'] ?? null)) : null,
                 'nip' => trim((string) ($r['nip'] ?? '')) ?: ($existing['nip'] ?? null),
                 'name' => $name,
+                'gender' => $syncedGender ?: ($existing['gender'] ?? null),
                 'position' => $resolvedPosition ?: ($existing['position'] ?? $defaultPos),
                 'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : 'tetap'),
                 'phone_wa' => $phone ?: ($existing['phone_wa'] ?? null),

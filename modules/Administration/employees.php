@@ -195,6 +195,7 @@
                 data-action="<?= e(url('/employees/' . $emp['id'] . '/update')) ?>"
                 data-person-type="<?= e($emp['person_type'] ?? 'pegawai') ?>"
                 data-name="<?= e($emp['name'] ?? '') ?>"
+                data-gender="<?= e($emp['gender'] ?? '') ?>"
                 data-unit="<?= e($emp['unit_name'] ?? '') ?>"
                 data-bagian="<?= e($emp['bagian_name'] ?? '') ?>"
                 data-seksi="<?= e($emp['seksi_name'] ?? '') ?>"
@@ -261,8 +262,15 @@
           </div>
         </div>
         <div class="row g-2 mb-2">
-          <div class="col-md-6"><label class="form-label small fw-semibold">No. WhatsApp (628...)</label><input type="text" name="phone_wa" id="editPhone" class="form-control form-control-sm"></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">Tanggal Lahir</label><input type="date" name="birth_date" id="editBirthDate" class="form-control form-control-sm"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Jenis Kelamin</label>
+            <select name="gender" id="editGender" class="form-select form-select-sm">
+              <option value="">-- Pilih --</option>
+              <option value="L">Laki-laki (Bapak)</option>
+              <option value="P">Perempuan (Ibu)</option>
+            </select>
+          </div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">No. WhatsApp (628...)</label><input type="text" name="phone_wa" id="editPhone" class="form-control form-control-sm"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Tanggal Lahir</label><input type="date" name="birth_date" id="editBirthDate" class="form-control form-control-sm"></div>
         </div>
         <div class="mb-2">
           <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
@@ -320,8 +328,15 @@
           </div>
         </div>
         <div class="row g-2 mb-2">
-          <div class="col-md-6"><label class="form-label small fw-semibold">No. WhatsApp</label><input type="text" name="phone_wa" class="form-control form-control-sm" placeholder="0812xxx / 62812xxx"></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">Tanggal Lahir *</label><input type="date" name="birth_date" class="form-control form-control-sm" required></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Jenis Kelamin</label>
+            <select name="gender" class="form-select form-select-sm">
+              <option value="">-- Pilih --</option>
+              <option value="L">Laki-laki (Bapak)</option>
+              <option value="P">Perempuan (Ibu)</option>
+            </select>
+          </div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">No. WhatsApp</label><input type="text" name="phone_wa" class="form-control form-control-sm" placeholder="0812xxx / 62812xxx"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Tanggal Lahir *</label><input type="date" name="birth_date" class="form-control form-control-sm" required></div>
         </div>
         <div class="mb-2">
           <label class="form-label small fw-semibold">Grup WhatsApp Tujuan (diikuti bot)</label>
@@ -417,6 +432,7 @@ document.querySelectorAll('.btn-edit-emp').forEach(btn => {
     togglePegawaiFields(typeSel);
 
     document.getElementById('editName').value = d.name || '';
+    document.getElementById('editGender').value = d.gender || '';
     document.getElementById('editUnit').value = d.unit || '';
     document.getElementById('editBagian').value = d.bagian || '';
     document.getElementById('editBidang').value = d.bagian || '';

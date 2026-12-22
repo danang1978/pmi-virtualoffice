@@ -15,8 +15,20 @@ use App\Services\ExportService;
 
 final class EmployeesController
 {
+    public static function ensureGenderColumn(): void
+    {
+        try {
+            $col = Database::fetch("SHOW COLUMNS FROM employees LIKE 'gender'");
+            if (!$col) {
+                Database::execute('ALTER TABLE employees ADD COLUMN gender VARCHAR(10) NULL AFTER name');
+            }
+        } catch (\Throwable) {
+        }
+    }
+
     public function index(Request $request): void
     {
+        self::ensureGenderColumn();
         $deptId = (int) $request->input('department_id', 0);
         $typeFilter = trim((string) $request->input('type', ''));
         $statusFilter = trim((string) $request->input('status', ''));
@@ -112,6 +124,9 @@ final class EmployeesController
             default => 'Staf / Pegawai',
         };
 
+        self::ensureGenderColumn();
+        $rawGender = strtoupper(trim((string) $request->input('gender', '')));
+        $gender = in_array($rawGender, ['L', 'P'], true) ? $rawGender : null;
         $bidangVal = trim((string) ($request->input('bidang_name', '') ?: $request->input('bagian_name', '')));
         $id = Database::insert('employees', [
             'department_id' => $personType === 'pegawai' ? ((int) $request->input('department_id', 1) ?: null) : null,
@@ -123,6 +138,7 @@ final class EmployeesController
             'seksi_name' => $personType === 'pegawai' ? (trim((string) $request->input('seksi_name', '')) ?: null) : null,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => $name,
+            'gender' => $gender,
             'position' => trim((string) $request->input('position', '')) ?: $defaultPos,
             'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap')),
             'phone_wa' => $phone,
@@ -145,6 +161,9 @@ final class EmployeesController
         $personType = in_array($rawType, ['pegawai', 'pengurus', 'dewan_kehormatan', 'relawan'], true) ? $rawType : 'pegawai';
         $phone = self::normalizeWaPhone((string) $request->input('phone_wa', ''));
 
+        self::ensureGenderColumn();
+        $rawGender = strtoupper(trim((string) $request->input('gender', '')));
+        $gender = in_array($rawGender, ['L', 'P'], true) ? $rawGender : null;
         $bidangVal = trim((string) ($request->input('bidang_name', '') ?: $request->input('bagian_name', '')));
         Database::update('employees', [
             'department_id' => $personType === 'pegawai' ? ((int) $request->input('department_id', 1) ?: null) : null,
@@ -156,6 +175,7 @@ final class EmployeesController
             'seksi_name' => $personType === 'pegawai' ? (trim((string) $request->input('seksi_name', '')) ?: null) : null,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => trim((string) $request->input('name', '')),
+            'gender' => $gender,
             'position' => trim((string) $request->input('position', '')) ?: null,
             'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : (in_array($request->input('employment_status'), ['tetap', 'kontrak', 'relawan', 'pengurus', 'magang'], true) ? $request->input('employment_status') : 'tetap')),
             'phone_wa' => $phone,
@@ -379,8 +399,15 @@ final class EmployeesController
                 $seksiLbl = trim((string) ($emp['seksi_name'] ?? '')) ?: '-';
             }
 
+            $rawName = trim((string) ($emp['name'] ?? ''));
+            $gCode = strtoupper(trim((string) ($emp['gender'] ?? '')));
+            $sapaan = $gCode === 'L' ? 'Bapak' : ($gCode === 'P' ? 'Ibu' : '');
+            $hasHonorific = (bool) preg_match('/^(bapak|bpk\.?|bp\.?|ibu)\s+/iu', $rawName);
+            $namaDenganSapaan = ($sapaan !== '' && !$hasHonorific) ? ($sapaan . ' ' . $rawName) : $rawName;
+
             $vars = [
-                '{nama}' => $emp['name'],
+                '{nama}' => $namaDenganSapaan,
+                '{sapaan}' => $sapaan,
                 '{jabatan}' => $jabatanLbl,
                 '{bidang}' => $pType === 'pengurus' ? ($bidangPengurus !== '' ? $bidangPengurus : '-') : $bagianLbl,
                 '{unit}' => $unitLbl,
