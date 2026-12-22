@@ -24,7 +24,7 @@
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaResponses" type="button"><i class="fa-solid fa-table-list me-1"></i>Tabel Jawaban &amp; Data DB (<?= count($responses ?? []) ?>)</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaRules" type="button"><i class="fa-solid fa-filter me-1"></i>Whitelist / Blacklist (<?= count($rules) ?>)</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaLogs" type="button"><i class="fa-solid fa-comments me-1"></i>Log Percakapan (<?= count($messages) ?>)</button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaMorning" type="button"><i class="fa-solid fa-sun text-warning me-1"></i>Sapaan Pagi (06:00)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaMorning" type="button"><i class="fa-solid fa-clock text-warning me-1"></i>Ucapan &amp; Agenda Otomatis</button></li>
   <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabWaConnect" type="button"><i class="fa-solid fa-plug me-1"></i>Koneksi n8n &amp; WAGW</button></li>
 </ul>
 
@@ -413,45 +413,60 @@
 
   <!-- TAB 4: SAPAAN PAGI OTOMATIS (06:00 WIB) -->
   <div class="tab-pane fade" id="tabWaMorning">
-    <?php $mc = $morningConfig ?? []; ?>
-    <div class="row g-3">
-      <div class="col-lg-7">
-        <form method="POST" action="<?= e(url('/wa-chatbot/morning/config')) ?>" class="card-enterprise p-4">
+    <?php
+      $mc = $morningConfig ?? [];
+      $ac = $dailyAgendaConfig ?? [];
+      $bc = $birthdayConfig ?? [];
+    ?>
+    <div class="row g-3 mb-3">
+      <!-- 1. Salam Sapaan Pagi -->
+      <div class="col-lg-6">
+        <form method="POST" action="<?= e(url('/wa-chatbot/morning/config')) ?>" class="card-enterprise p-4 h-100">
           <?= csrf_field() ?>
           <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-            <h6 class="fw-bold mb-0"><i class="fa-solid fa-sun text-warning me-2"></i>Salam Sapaan &amp; Penyemangat Pagi (06:00 WIB)</h6>
+            <h6 class="fw-bold mb-0"><i class="fa-solid fa-sun text-warning me-2"></i>1. Salam Sapaan &amp; Penyemangat Pagi</h6>
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" name="morning_greeting_enabled" id="morningEnabled" <?= !empty($mc['enabled']) ? 'checked' : '' ?>>
-              <label class="form-check-label small fw-bold" for="morningEnabled">Aktifkan</label>
+              <label class="form-check-label small fw-bold" for="morningEnabled">Aktif</label>
+            </div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-sm-5">
+              <label class="form-label small fw-semibold mb-1">Jam Kirim (WIB)</label>
+              <input type="time" name="morning_greeting_send_time" class="form-control form-control-sm" value="<?= e((string) ($mc['send_time'] ?? '06:00')) ?>" required>
+            </div>
+            <div class="col-sm-7 d-flex align-items-end">
+              <span class="small text-muted">Terkirim terakhir: <strong><?= e(!empty($mc['last_sent_date']) ? $mc['last_sent_date'] : 'Belum pernah') ?></strong></span>
             </div>
           </div>
 
           <div class="mb-3">
-            <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Pilih Grup WhatsApp Tujuan (bisa lebih dari 1)</label>
-            <div class="border rounded p-2 bg-body-tertiary" style="max-height:160px;overflow:auto;">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Pilih Grup WA Khusus Sapaan Pagi (bisa &gt;1)</label>
+            <div class="border rounded p-2 bg-body-tertiary" style="max-height:150px;overflow:auto;">
               <?php $selMorn = $mc['group_jids'] ?? []; ?>
               <?php foreach (($waGroups ?? []) as $wg): ?>
-                <label class="form-check small mb-1">
+                <label class="form-check small mb-1" style="cursor:pointer;">
                   <input class="form-check-input" type="checkbox" name="morning_greeting_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selMorn, true) ? 'checked' : '' ?>>
-                  <span class="fw-semibold"><?= e($wg['name']) ?></span> <code style="font-size:0.72rem;"><?= e($wg['jid']) ?></code>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
                 </label>
               <?php endforeach; ?>
             </div>
           </div>
 
-          <div class="mb-3">
-            <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional, pisahkan koma)</label>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
             <input type="text" name="morning_greeting_group_jids_manual" class="form-control form-control-sm" placeholder="cth: 120363xxxx@g.us">
           </div>
 
           <div class="form-check form-switch mb-2">
             <input class="form-check-input" type="checkbox" name="morning_greeting_use_ai" id="morningUseAi" <?= !empty($mc['use_ai']) ? 'checked' : '' ?>>
-            <label class="form-check-label small fw-semibold" for="morningUseAi">Buat kalimat penyemangat segar &amp; berbeda tiap hari menggunakan AI (otomatis fallback ke koleksi kutipan PMI jika AI sibuk)</label>
+            <label class="form-check-label small fw-semibold" for="morningUseAi">Buat kalimat penyemangat segar tiap hari dengan AI</label>
           </div>
 
-          <div class="form-check form-switch mb-3">
+          <div class="form-check form-switch mb-2">
             <input class="form-check-input" type="checkbox" name="morning_greeting_include_summary" id="morningSummary" <?= !empty($mc['include_summary']) ? 'checked' : '' ?>>
-            <label class="form-check-label small fw-semibold" for="morningSummary">Sertakan ringkasan Agenda Hari Ini &amp; Ulang Tahun Hari Ini (jika ada)</label>
+            <label class="form-check-label small fw-semibold" for="morningSummary">Sertakan ringkasan Agenda &amp; Ultah di dalam Sapaan Pagi</label>
           </div>
 
           <div class="mb-3">
@@ -459,29 +474,89 @@
             <input type="text" name="morning_greeting_custom_note" class="form-control form-control-sm" value="<?= e($mc['custom_note'] ?? 'Siamo Tutti Fratelli — Bersama Bantu Sesama!') ?>">
           </div>
 
-          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span class="small text-muted">Terkirim terakhir: <strong><?= e(!empty($mc['last_sent_date']) ? $mc['last_sent_date'] : 'Belum pernah') ?></strong></span>
-            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Sapaan Pagi</button>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Sapaan Pagi</button>
+            <button type="submit" formaction="<?= e(url('/wa-chatbot/morning/send-now')) ?>" class="btn btn-outline-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Tes Kirim Sapaan</button>
           </div>
         </form>
       </div>
 
-      <div class="col-lg-5">
-        <div class="card-enterprise p-4 h-100">
-          <h6 class="fw-bold mb-2"><i class="fa-solid fa-paper-plane text-success me-2"></i>Uji Kirim &amp; Jadwal Cron 06:00 WIB</h6>
-          <p class="small text-muted mb-3">Anda bisa langsung menguji pengiriman Salam Sapaan Pagi ke grup-grup yang sudah dipilih tanpa menunggu jam 06:00.</p>
-          <form method="POST" action="<?= e(url('/wa-chatbot/morning/send-now')) ?>" class="mb-3">
-            <?= csrf_field() ?>
-            <button type="submit" class="btn btn-success btn-sm w-100"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Tes Sapaan Pagi Sekarang</button>
-          </form>
-          <div class="alert alert-light border small mb-0">
-            <strong>Jadwal Cron aaPanel (Setiap Hari Jam 06:00):</strong><br>
-            <code class="d-block mt-1">php /www/wwwroot/virtualoffice.pmi-jateng.or.id/cron/morning_greeting.php</code>
-            <div class="text-muted mt-2" style="font-size:0.75rem;">
-              Di aaPanel → <strong>Cron</strong> → Type: <em>Shell Script</em> → Execution Cycle: <strong>Every Day</strong>, Hour: <strong>06</strong>, Minute: <strong>00</strong>.
+      <!-- 2 & 3. Agenda Kegiatan Harian & Ucapan Ulang Tahun (Grup & Jam terpisah) -->
+      <div class="col-lg-6">
+        <form method="POST" action="<?= e(url('/dashboard/auto-greetings')) ?>" class="card-enterprise p-4 h-100">
+          <?= csrf_field() ?>
+          <!-- Keep Sapaan Pagi settings intact when saving this right-side form -->
+          <?php if (!empty($mc['enabled'])): ?><input type="hidden" name="morning_greeting_enabled" value="1"><?php endif; ?>
+          <input type="hidden" name="morning_greeting_send_time" value="<?= e((string) ($mc['send_time'] ?? '06:00')) ?>">
+          <?php foreach (($mc['group_jids'] ?? []) as $mg): ?>
+            <input type="hidden" name="morning_greeting_group_jids[]" value="<?= e($mg) ?>">
+          <?php endforeach; ?>
+
+          <!-- Agenda Kegiatan Harian -->
+          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+            <h6 class="fw-bold mb-0"><i class="fa-solid fa-calendar-day text-primary me-2"></i>2. Agenda Kegiatan Harian (E-Office)</h6>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" name="daily_agenda_enabled" id="agendaAutoEn" <?= !empty($ac['enabled']) ? 'checked' : '' ?>>
+              <label class="form-check-label small fw-bold" for="agendaAutoEn">Aktif</label>
             </div>
           </div>
-        </div>
+          <div class="row g-2 mb-2">
+            <div class="col-sm-5">
+              <label class="form-label small fw-semibold mb-1">Jam Kirim (WIB)</label>
+              <input type="time" name="daily_agenda_send_time" class="form-control form-control-sm" value="<?= e((string) ($ac['send_time'] ?? '06:30')) ?>" required>
+            </div>
+            <div class="col-sm-7 d-flex align-items-end">
+              <span class="small text-muted">Terakhir: <strong><?= e(!empty($ac['last_sent_date']) ? $ac['last_sent_date'] : 'Belum pernah') ?></strong></span>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">Pilih Grup WA Khusus Agenda Harian (bisa beda dari Sapaan Pagi):</label>
+            <div class="border rounded p-2 bg-body-tertiary" style="max-height:115px;overflow:auto;">
+              <?php $selAg = $ac['group_jids'] ?? []; ?>
+              <?php foreach (($waGroups ?? []) as $wg): ?>
+                <label class="form-check small mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="daily_agenda_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selAg, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+
+          <!-- Ucapan Ulang Tahun -->
+          <div class="d-flex justify-content-between align-items-center mb-2 pt-2 border-top">
+            <h6 class="fw-bold mb-0"><i class="fa-solid fa-cake-candles text-danger me-2"></i>3. Ucapan Ulang Tahun Otomatis</h6>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" name="birthday_auto_enabled" id="bdayAutoEn" <?= !empty($bc['enabled']) ? 'checked' : '' ?>>
+              <label class="form-check-label small fw-bold" for="bdayAutoEn">Aktif</label>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-sm-5">
+              <label class="form-label small fw-semibold mb-1">Jam Kirim (WIB)</label>
+              <input type="time" name="birthday_send_time" class="form-control form-control-sm" value="<?= e((string) ($bc['send_time'] ?? '07:00')) ?>" required>
+            </div>
+            <div class="col-sm-7 d-flex align-items-end">
+              <span class="small text-muted">Grup per orang diatur di <a href="<?= e(url('/employees')) ?>">Data Pegawai</a>.</span>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">Grup WA Cadangan Ultah (jika grup per orang kosong):</label>
+            <div class="border rounded p-2 bg-body-tertiary" style="max-height:115px;overflow:auto;">
+              <?php $selBd = $bc['group_jids'] ?? []; ?>
+              <?php foreach (($waGroups ?? []) as $wg): ?>
+                <label class="form-check small mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="birthday_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selBd, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Agenda &amp; Ultah</button>
+            <button type="submit" formaction="<?= e(url('/dashboard/daily-agenda/send')) ?>" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-paper-plane me-1"></i>Tes Kirim Agenda</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>
