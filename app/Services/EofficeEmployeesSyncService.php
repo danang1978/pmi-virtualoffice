@@ -144,8 +144,28 @@ final class EofficeEmployeesSyncService
             } else {
                 $selects[] = 'NULL AS seksi_name';
             }
+
+            // Bidang Pengurus (dari employees.bidang_id ATAU master_bidang.ketua_bidang_user_id)
+            if (isset($tables['master_bidang'])) {
+                $bidangCols = array_flip($ePdo->query('SHOW COLUMNS FROM master_bidang')->fetchAll(PDO::FETCH_COLUMN));
+                if (isset($empCols['bidang_id'])) {
+                    $joins[] = 'LEFT JOIN master_bidang mbd ON e.bidang_id = mbd.id';
+                }
+                if (isset($bidangCols['ketua_bidang_user_id'])) {
+                    $joins[] = 'LEFT JOIN master_bidang mbd_k ON mbd_k.ketua_bidang_user_id = u.id';
+                    $selects[] = isset($empCols['bidang_id'])
+                        ? 'COALESCE(NULLIF(mbd.nama, ""), NULLIF(mbd_k.nama, "")) AS bidang_name'
+                        : 'mbd_k.nama AS bidang_name';
+                    $selects[] = 'mbd_k.id AS is_ketua_bidang_id';
+                } else {
+                    $selects[] = isset($empCols['bidang_id']) ? 'mbd.nama AS bidang_name' : 'NULL AS bidang_name';
+                    $selects[] = 'NULL AS is_ketua_bidang_id';
+                }
+            } else {
+                $selects[] = 'NULL AS bidang_name, NULL AS is_ketua_bidang_id';
+            }
         } else {
-            $selects[] = 'NULL AS nip, NULL AS e_phone, NULL AS raw_birth_date, NULL AS jabatan_name, NULL AS unit_name, NULL AS bagian_name, NULL AS seksi_name';
+            $selects[] = 'NULL AS nip, NULL AS e_phone, NULL AS raw_birth_date, NULL AS jabatan_name, NULL AS unit_name, NULL AS bagian_name, NULL AS seksi_name, NULL AS bidang_name, NULL AS is_ketua_bidang_id';
         }
 
         $sql = 'SELECT ' . implode(', ', $selects) . ' FROM users u ' . implode(' ', $joins) . ' ORDER BY u.id ASC';
@@ -202,15 +222,26 @@ final class EofficeEmployeesSyncService
                 $existing = Database::fetch('SELECT * FROM employees WHERE phone_wa = ? AND deleted_at IS NULL LIMIT 1', [$phone]);
             }
 
+            $rawBidang = trim((string) ($r['bidang_name'] ?? ''));
+            $bidangFormatted = $rawBidang !== ''
+                ? (stripos($rawBidang, 'bidang') === 0 ? $rawBidang : 'Bidang ' . $rawBidang)
+                : '';
+            $resolvedPosition = $jabatan;
+            if ($resolvedPosition === '' && $personType === 'pengurus' && !empty($r['is_ketua_bidang_id'])) {
+                $resolvedPosition = 'Ketua Bidang';
+            }
+
             $payload = [
                 'external_eoffice_user_id' => $eoUid,
                 'person_type' => $personType,
                 'unit_name' => $personType === 'pegawai' ? (trim((string) ($r['unit_name'] ?? '')) ?: ($existing['unit_name'] ?? null)) : null,
-                'bagian_name' => in_array($personType, ['pegawai', 'pengurus'], true) ? (trim((string) ($r['bagian_name'] ?? '')) ?: ($existing['bagian_name'] ?? null)) : null,
+                'bagian_name' => $personType === 'pegawai'
+                    ? (trim((string) ($r['bagian_name'] ?? '')) ?: ($existing['bagian_name'] ?? null))
+                    : ($personType === 'pengurus' ? ($bidangFormatted ?: ($existing['bagian_name'] ?? null)) : null),
                 'seksi_name' => $personType === 'pegawai' ? (trim((string) ($r['seksi_name'] ?? '')) ?: ($existing['seksi_name'] ?? null)) : null,
                 'nip' => trim((string) ($r['nip'] ?? '')) ?: ($existing['nip'] ?? null),
                 'name' => $name,
-                'position' => $jabatan ?: ($existing['position'] ?? $defaultPos),
+                'position' => $resolvedPosition ?: ($existing['position'] ?? $defaultPos),
                 'employment_status' => $personType === 'relawan' ? 'relawan' : (in_array($personType, ['pengurus', 'dewan_kehormatan'], true) ? 'pengurus' : 'tetap'),
                 'phone_wa' => $phone ?: ($existing['phone_wa'] ?? null),
                 'email' => trim((string) ($r['email'] ?? '')) ?: ($existing['email'] ?? null),
