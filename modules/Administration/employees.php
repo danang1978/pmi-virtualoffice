@@ -88,7 +88,7 @@
           </select>
         </div>
         <div class="col-md-6 d-flex align-items-end">
-          <div class="small text-muted">Variabel: <code>{nama}</code> <code>{jabatan}</code> <code>{unit}</code> <code>{bagian}</code> <code>{seksi}</code> <code>{usia}</code> <code>{organisasi}</code></div>
+          <div class="small text-muted">Variabel: <code>{nama}</code> <code>{jabatan}</code> <code>{bidang}</code> <code>{unit}</code> <code>{bagian}</code> <code>{seksi}</code> <code>{usia}</code> <code>{organisasi}</code></div>
         </div>
       </div>
       <div class="row g-2 mb-2">
@@ -137,7 +137,7 @@
   <?php else: ?>
     <div class="table-responsive">
       <table class="table table-hover table-sm align-middle mb-0">
-        <thead><tr><th>Nama</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Seksi</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Kategori</th><th>Jabatan</th><th>Unit / Bagian / Bidang</th><th>No. WhatsApp</th><th>Tgl Lahir</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
         <tbody>
           <?php foreach ($employees as $emp): ?>
           <tr class="<?= !$emp['is_active'] ? 'opacity-50' : '' ?>">
@@ -164,7 +164,9 @@
             <td class="small fw-semibold"><?= e($emp['position'] ?: '-') ?></td>
             <td class="small">
               <?php
-                if (in_array($emp['person_type'], ['pengurus', 'dewan_kehormatan', 'relawan'], true)) {
+                if ($emp['person_type'] === 'pengurus') {
+                    echo !empty($emp['bagian_name']) ? '<span class="badge bg-danger-subtle text-danger">' . e((string) $emp['bagian_name']) . '</span>' : '<span class="text-muted">-</span>';
+                } elseif (in_array($emp['person_type'], ['dewan_kehormatan', 'relawan'], true)) {
                     echo '<span class="text-muted">-</span>';
                 } else {
                     $ubs = array_filter([$emp['unit_name'] ?? '', $emp['bagian_name'] ?? '', $emp['seksi_name'] ?? '']);
@@ -247,7 +249,11 @@
         </div>
         <div class="row g-2 mb-2">
           <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" id="editPosition" list="jabatanPengurusList" class="form-control form-control-sm" placeholder="Ketua / Wakil Ketua / Bendahara / Staf"></div>
-          <div class="col-md-6">
+          <div class="col-md-6 emp-pengurus-only d-none">
+            <label class="form-label small fw-semibold">Bidang (Pengurus)</label>
+            <input type="text" name="bidang_name" id="editBidang" list="bidangPengurusList" class="form-control form-control-sm" placeholder="cth: Bidang Organisasi / Bidang Diklat">
+          </div>
+          <div class="col-md-6 emp-pegawai-dept">
             <label class="form-label small fw-semibold">Departemen Sistem</label>
             <select name="department_id" id="editDepartmentId" class="form-select form-select-sm">
               <?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>"><?= e($d['name']) ?></option><?php endforeach; ?>
@@ -305,7 +311,11 @@
         </div>
         <div class="row g-2 mb-2">
           <div class="col-md-6"><label class="form-label small fw-semibold">Jabatan</label><input type="text" name="position" list="jabatanPengurusList" class="form-control form-control-sm" placeholder="Ketua / Wakil Ketua / Bendahara / Staf"></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">Departemen Sistem</label>
+          <div class="col-md-6 emp-pengurus-only d-none">
+            <label class="form-label small fw-semibold">Bidang (Pengurus)</label>
+            <input type="text" name="bidang_name" list="bidangPengurusList" class="form-control form-control-sm" placeholder="cth: Bidang Organisasi / Bidang Diklat">
+          </div>
+          <div class="col-md-6 emp-pegawai-dept"><label class="form-label small fw-semibold">Departemen Sistem</label>
             <select name="department_id" class="form-select form-select-sm"><?php foreach ($departments as $d): ?><option value="<?= (int) $d['id'] ?>"><?= e($d['name']) ?></option><?php endforeach; ?></select>
           </div>
         </div>
@@ -355,19 +365,37 @@
   <option value="Dewan Kehormatan">
 </datalist>
 
+<datalist id="bidangPengurusList">
+  <option value="Bidang Organisasi">
+  <option value="Bidang Penanggulangan Bencana">
+  <option value="Bidang Pelayanan Kesehatan dan Sosial">
+  <option value="Bidang Unit Donor Darah (UDD)">
+  <option value="Bidang PMR dan Relawan">
+  <option value="Bidang Pendidikan dan Pelatihan (Diklat)">
+  <option value="Bidang Informasi dan Komunikasi (Infokom)">
+  <option value="Bidang Pengembangan Sumber Daya (PSD)">
+  <option value="Bidang Kerja Sama dan Kemitraan">
+</datalist>
+
 <script>
 function togglePegawaiFields(selectEl) {
   const form = selectEl.closest('form');
   const row = form?.querySelector('.emp-pegawai-only');
-  const isNonPegawai = ['pengurus', 'dewan_kehormatan', 'relawan'].includes(selectEl.value);
-  if (row) row.classList.toggle('d-none', isNonPegawai);
+  const deptCol = form?.querySelector('.emp-pegawai-dept');
+  const bidangCol = form?.querySelector('.emp-pengurus-only');
+  const val = selectEl.value;
+  const isPegawai = val === 'pegawai';
+  const isPengurus = val === 'pengurus';
+  if (row) row.classList.toggle('d-none', !isPegawai);
+  if (deptCol) deptCol.classList.toggle('d-none', !isPegawai);
+  if (bidangCol) bidangCol.classList.toggle('d-none', !isPengurus);
   const posInput = form?.querySelector('input[name="position"]');
   if (posInput) {
-    if (selectEl.value === 'pengurus') {
-      posInput.placeholder = 'Ketua / Wakil Ketua / Sekretaris / Bendahara';
-    } else if (selectEl.value === 'dewan_kehormatan') {
+    if (isPengurus) {
+      posInput.placeholder = 'Ketua / Wakil Ketua / Sekretaris / Bendahara / Ketua Bidang';
+    } else if (val === 'dewan_kehormatan') {
       posInput.placeholder = 'Ketua / Anggota Dewan Kehormatan';
-    } else if (selectEl.value === 'relawan') {
+    } else if (val === 'relawan') {
       posInput.placeholder = 'Relawan Posko / KSR / TSR / Driver MJ';
     } else {
       posInput.placeholder = 'Staf / Pelaksana / Kepala Bagian';
@@ -391,6 +419,7 @@ document.querySelectorAll('.btn-edit-emp').forEach(btn => {
     document.getElementById('editName').value = d.name || '';
     document.getElementById('editUnit').value = d.unit || '';
     document.getElementById('editBagian').value = d.bagian || '';
+    document.getElementById('editBidang').value = d.bagian || '';
     document.getElementById('editSeksi').value = d.seksi || '';
     document.getElementById('editPosition').value = d.position || '';
     document.getElementById('editDepartmentId').value = d.departmentId || '1';

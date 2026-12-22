@@ -112,11 +112,14 @@ final class EmployeesController
             default => 'Staf / Pegawai',
         };
 
+        $bidangVal = trim((string) ($request->input('bidang_name', '') ?: $request->input('bagian_name', '')));
         $id = Database::insert('employees', [
-            'department_id' => (int) $request->input('department_id', 1) ?: null,
+            'department_id' => $personType === 'pegawai' ? ((int) $request->input('department_id', 1) ?: null) : null,
             'person_type' => $personType,
             'unit_name' => $personType === 'pegawai' ? (trim((string) $request->input('unit_name', '')) ?: null) : null,
-            'bagian_name' => $personType === 'pegawai' ? (trim((string) $request->input('bagian_name', '')) ?: null) : null,
+            'bagian_name' => $personType === 'pegawai'
+                ? (trim((string) $request->input('bagian_name', '')) ?: null)
+                : ($personType === 'pengurus' ? ($bidangVal ?: null) : null),
             'seksi_name' => $personType === 'pegawai' ? (trim((string) $request->input('seksi_name', '')) ?: null) : null,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => $name,
@@ -142,11 +145,14 @@ final class EmployeesController
         $personType = in_array($rawType, ['pegawai', 'pengurus', 'dewan_kehormatan', 'relawan'], true) ? $rawType : 'pegawai';
         $phone = self::normalizeWaPhone((string) $request->input('phone_wa', ''));
 
+        $bidangVal = trim((string) ($request->input('bidang_name', '') ?: $request->input('bagian_name', '')));
         Database::update('employees', [
-            'department_id' => (int) $request->input('department_id', 1) ?: null,
+            'department_id' => $personType === 'pegawai' ? ((int) $request->input('department_id', 1) ?: null) : null,
             'person_type' => $personType,
             'unit_name' => $personType === 'pegawai' ? (trim((string) $request->input('unit_name', '')) ?: null) : null,
-            'bagian_name' => $personType === 'pegawai' ? (trim((string) $request->input('bagian_name', '')) ?: null) : null,
+            'bagian_name' => $personType === 'pegawai'
+                ? (trim((string) $request->input('bagian_name', '')) ?: null)
+                : ($personType === 'pengurus' ? ($bidangVal ?: null) : null),
             'seksi_name' => $personType === 'pegawai' ? (trim((string) $request->input('seksi_name', '')) ?: null) : null,
             'nip' => trim((string) $request->input('nip', '')) ?: null,
             'name' => trim((string) $request->input('name', '')),
@@ -349,12 +355,37 @@ final class EmployeesController
             }
 
             $age = max(1, $year - (int) date('Y', strtotime((string) $emp['birth_date'])));
+            $pType = (string) ($emp['person_type'] ?? 'pegawai');
+            $bidangPengurus = trim((string) ($emp['bagian_name'] ?? ''));
+            if ($pType === 'pengurus') {
+                $jabatanLbl = trim((string) ($emp['position'] ?? '')) ?: 'Pengurus';
+                $unitLbl = $bidangPengurus !== '' ? $bidangPengurus : 'Pengurus';
+                $bagianLbl = $bidangPengurus !== '' ? $bidangPengurus : '-';
+                $seksiLbl = '-';
+            } elseif ($pType === 'dewan_kehormatan') {
+                $jabatanLbl = trim((string) ($emp['position'] ?? '')) ?: 'Dewan Kehormatan';
+                $unitLbl = 'Dewan Kehormatan';
+                $bagianLbl = 'Dewan Kehormatan';
+                $seksiLbl = '-';
+            } elseif ($pType === 'relawan') {
+                $jabatanLbl = trim((string) ($emp['position'] ?? '')) ?: 'Relawan Posko';
+                $unitLbl = 'Relawan Posko';
+                $bagianLbl = 'Posko';
+                $seksiLbl = '-';
+            } else {
+                $jabatanLbl = trim((string) ($emp['position'] ?? '')) ?: 'Staf / Pegawai';
+                $unitLbl = trim((string) ($emp['unit_name'] ?? '')) ?: ($emp['department_name'] ?: 'Markas');
+                $bagianLbl = trim((string) ($emp['bagian_name'] ?? '')) ?: '-';
+                $seksiLbl = trim((string) ($emp['seksi_name'] ?? '')) ?: '-';
+            }
+
             $vars = [
                 '{nama}' => $emp['name'],
-                '{jabatan}' => $emp['position'] ?: ucfirst((string) $emp['person_type']),
-                '{unit}' => $emp['unit_name'] ?: ($emp['department_name'] ?: 'Kantor'),
-                '{bagian}' => $emp['bagian_name'] ?: '-',
-                '{seksi}' => $emp['seksi_name'] ?: '-',
+                '{jabatan}' => $jabatanLbl,
+                '{bidang}' => $pType === 'pengurus' ? ($bidangPengurus !== '' ? $bidangPengurus : '-') : $bagianLbl,
+                '{unit}' => $unitLbl,
+                '{bagian}' => $bagianLbl,
+                '{seksi}' => $seksiLbl,
                 '{organisasi}' => $orgName,
                 '{usia}' => (string) $age,
             ];

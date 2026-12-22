@@ -206,7 +206,7 @@ final class EofficeEmployeesSyncService
                 'external_eoffice_user_id' => $eoUid,
                 'person_type' => $personType,
                 'unit_name' => $personType === 'pegawai' ? (trim((string) ($r['unit_name'] ?? '')) ?: ($existing['unit_name'] ?? null)) : null,
-                'bagian_name' => $personType === 'pegawai' ? (trim((string) ($r['bagian_name'] ?? '')) ?: ($existing['bagian_name'] ?? null)) : null,
+                'bagian_name' => in_array($personType, ['pegawai', 'pengurus'], true) ? (trim((string) ($r['bagian_name'] ?? '')) ?: ($existing['bagian_name'] ?? null)) : null,
                 'seksi_name' => $personType === 'pegawai' ? (trim((string) ($r['seksi_name'] ?? '')) ?: ($existing['seksi_name'] ?? null)) : null,
                 'nip' => trim((string) ($r['nip'] ?? '')) ?: ($existing['nip'] ?? null),
                 'name' => $name,
@@ -220,10 +220,13 @@ final class EofficeEmployeesSyncService
             ];
 
             if ($existing) {
+                if ($personType !== 'pegawai') {
+                    $payload['department_id'] = null;
+                }
                 Database::update('employees', $payload, 'id = ?', [(int) $existing['id']]);
                 $updated++;
             } else {
-                $payload['department_id'] = 1;
+                $payload['department_id'] = $personType === 'pegawai' ? 1 : null;
                 Database::insert('employees', $payload);
                 $inserted++;
             }
