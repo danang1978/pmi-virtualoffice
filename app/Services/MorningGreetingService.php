@@ -29,6 +29,10 @@ final class MorningGreetingService
 
         $customNote = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'morning_greeting_custom_note' LIMIT 1") ?: 'Siamo Tutti Fratelli — Bersama Bantu Sesama!'));
         $lastSent = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'morning_greeting_last_sent_date' LIMIT 1") ?: '');
+        $sendTime = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'morning_greeting_send_time' LIMIT 1") ?: '06:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $sendTime)) {
+            $sendTime = '06:00';
+        }
 
         return [
             'enabled' => $enabled === 1,
@@ -36,6 +40,7 @@ final class MorningGreetingService
             'use_ai' => $useAi === 1,
             'include_summary' => $includeSummary === 1,
             'custom_note' => $customNote,
+            'send_time' => $sendTime,
             'last_sent_date' => $lastSent,
         ];
     }
@@ -53,6 +58,9 @@ final class MorningGreetingService
         $today = date('Y-m-d');
         if (!$force && $cfg['last_sent_date'] === $today) {
             return ['success' => true, 'sent' => 0, 'message' => "Sapaan pagi untuk hari ini ({$today}) sudah terkirim sebelumnya."];
+        }
+        if (!$force && date('H:i') < $cfg['send_time']) {
+            return ['success' => true, 'sent' => 0, 'message' => "Belum masuk jadwal sapaan pagi ({$cfg['send_time']} WIB, sekarang " . date('H:i') . ' WIB).'];
         }
 
         $message = self::composeMessage($cfg);

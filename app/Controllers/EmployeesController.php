@@ -391,11 +391,22 @@ final class EmployeesController
         Response::redirect('/employees');
     }
 
+    public static function getBirthdaySendTime(): string
+    {
+        $t = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'birthday_send_time' LIMIT 1") ?: '07:00'));
+        return preg_match('/^\d{2}:\d{2}$/', $t) ? $t : '07:00';
+    }
+
     public static function dispatchBirthdayGreetings(bool $force = false): array
     {
         $wa = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1');
         if (!$wa || empty($wa['birthday_auto_enabled'])) {
             return ['sent_count' => 0, 'message' => 'Otomasi ucapan ulang tahun sedang nonaktif.'];
+        }
+
+        $sendTime = self::getBirthdaySendTime();
+        if (!$force && date('H:i') < $sendTime) {
+            return ['sent_count' => 0, 'message' => "Belum masuk jadwal ucapan ulang tahun ({$sendTime} WIB, sekarang " . date('H:i') . ' WIB).'];
         }
 
         $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');

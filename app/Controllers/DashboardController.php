@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\AuditLogger;
 use App\Core\Auth;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
+use App\Services\MorningGreetingService;
 
 final class DashboardController
 {
@@ -85,6 +87,16 @@ final class DashboardController
             [$userId]
         );
 
+        // Manajemen Ucapan Otomatis (Sapaan Pagi & Ulang Tahun)
+        $morningConfig = MorningGreetingService::getConfig();
+        $waBot = Database::fetch('SELECT birthday_auto_enabled, birthday_group_jid FROM wa_bot_settings WHERE id = 1') ?: [];
+        $birthdayConfig = [
+            'enabled' => !empty($waBot['birthday_auto_enabled']),
+            'send_time' => EmployeesController::getBirthdaySendTime(),
+            'group_jids' => EmployeesController::parseGroupJids((string) ($waBot['birthday_group_jid'] ?? '')),
+        ];
+        $waGroups = WhatsAppBotController::getKnownGroups();
+
         View::render('Dashboard/command_center', [
             'pageTitle' => 'Command Center',
             'activeMenu' => 'dashboard',
@@ -99,7 +111,48 @@ final class DashboardController
             'recentAudits' => $recentAudits,
             'recentAiLogs' => $recentAiLogs,
             'notifications' => $notifications,
+            'morningConfig' => $morningConfig,
+            'birthdayConfig' => $birthdayConfig,
+            'waGroups' => $waGroups,
         ]);
+    }
+
+    public function saveAutoGreetings(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+
+        // 1. Sapaan Pagi
+        $mEnabled = isset($b['morning_greeting_enabled']) ? '1' : '0';
+        $mTime = trim((string) ($b['morning_greeting_send_time'] ?? '06:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $mTime)) {
+            $mTime = '06:00';
+        }
+        $mGroups = array_values(array_unique(array_filter(array_map('trim', (array) ($b['morning_greeting_group_jids'] ?? [])))));
+
+        MorningGreetingService::upsertSetting('morning_greeting_enabled', $mEnabled, $uid);
+        MorningGreetingService::upsertSetting('morning_greeting_send_time', $mTime, $uid);
+        MorningGreetingService::upsertSetting('morning_greeting_group_jids', json_encode($mGroups), $uid);
+
+        // 2. Ucapan Ulang Tahun
+        $bEnabled = isset($b['birthday_auto_enabled']) ? 1 : 0;
+        $bTime = trim((string) ($b['birthday_send_time'] ?? '07:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $bTime)) {
+            $bTime = '07:00';
+        }
+        $bGroups = array_values(array_unique(array_filter(array_map('trim', (array) ($b['birthday_group_jids'] ?? [])))));
+        $bGroupsEncoded = EmployeesController::encodeGroupJids($bGroups);
+
+        Database::update('wa_bot_settings', [
+            'birthday_auto_enabled' => $bEnabled,
+            'birthday_group_jid' => $bGroupsEncoded,
+            'updated_by' => $uid,
+        ], 'id = ?', [1]);
+        MorningGreetingService::upsertSetting('birthday_send_time', $bTime, $uid);
+
+        AuditLogger::log('auto_greetings_updated', 'dashboard', 'settings', 'auto_greetings', "Jadwal Ucapan Otomatis diperbarui — Sapaan Pagi {$mTime} (" . count($mGroups) . " grup), Ultah {$bTime} (" . count($bGroups) . " grup)");
+        flash('success', "Jadwal Ucapan Otomatis tersimpan! Sapaan Pagi: {$mTime} WIB (" . count($mGroups) . " grup) | Ucapan Ultah: {$bTime} WIB (" . count($bGroups) . " grup default).");
+        Response::redirect('/');
     }
 
     public function workspace(Request $request): void
