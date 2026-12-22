@@ -847,6 +847,105 @@ final class WhatsAppBotController
     ): ?array {
         $clean = $this->stripInvisibleAndPrefixes($content, $settings);
 
+        // 0. Share / Kirim / Teruskan Pesan Terakhir (atau Pesan Khusus) ke Grup WA Tertentu (khusus Admin WA)
+        // Contoh: "share agenda ini ke group kabag", "kirim ini ke grup pengurus", "teruskan ke grup pmi center"
+        if (preg_match('/^(?:tolong\s+|mohon\s+)?(?:share|kirim(?:kan)?|teruskan|bagikan|forward)\s+(?:(?:pesan|info|agenda|rilis|caption|laporan|hasil|draft)\s+)?(?:ini\s+|tadi\s+|terakhir\s+)?ke\s+(?:group|grup|wa\s+grup|wa\s+group)\s+([^:\n]+?)(?:\s*:\s*(.+))?$/isu', $clean, $sm)) {
+            $groupQuery = trim((string) ($sm[1] ?? ''));
+            $customBody = trim((string) ($sm[2] ?? ''));
+
+            $senderCandidates = $this->extractSenderIdentifiers($senderPhone, $data);
+            if (!$this->isAuthorizedAdminSender($senderCandidates)) {
+                $detected = !empty($senderCandidates) ? implode(' / ', $senderCandidates) : '(tidak terdeteksi)';
+                $reply = "🔒 *Akses Ditolak.*\nPerintah *share/kirim ke grup WA* hanya dapat dijalankan oleh Nomor WA Admin yang terdaftar.\n\nID/Nomor pengirim Anda: `{$detected}`";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Share (Blocked)', 'blocked', 'Bukan Admin WA');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Share (Blocked)');
+            }
+
+            $knownGroups = self::getKnownGroups();
+            $qLow = mb_strtolower($groupQuery);
+            $qWords = array_values(array_filter(preg_split('/\s+/u', $qLow) ?: []));
+            $matchedGroups = [];
+            foreach ($knownGroups as $kg) {
+                $gNameLow = mb_strtolower((string) ($kg['name'] ?? ''));
+                $gJidLow = mb_strtolower((string) ($kg['jid'] ?? ''));
+                if ($gNameLow === $qLow || $gJidLow === $qLow) {
+                    $matchedGroups = [$kg];
+                    break;
+                }
+                $allWordsHit = !empty($qWords);
+                foreach ($qWords as $w) {
+                    if (!str_contains($gNameLow, $w) && !str_contains($gJidLow, $w)) {
+                        $allWordsHit = false;
+                        break;
+                    }
+                }
+                if ($allWordsHit) {
+                    $matchedGroups[] = $kg;
+                }
+            }
+
+            if (empty($matchedGroups)) {
+                $avail = array_map(fn($g, $i) => ($i + 1) . '. ' . $g['name'], array_slice($knownGroups, 0, 15), array_keys(array_slice($knownGroups, 0, 15)));
+                $reply = "❌ Grup WA dengan nama *{$groupQuery}* tidak ditemukan.\n\n*Daftar Grup WA yang tersedia:*\n"
+                    . (!empty($avail) ? implode("\n", $avail) : '_Belum ada grup tersinkronisasi — klik Sync Grup WA di Virtual Office._');
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Share', 'replied', "Grup tidak ditemukan: {$groupQuery}");
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Share');
+            }
+
+            if (count($matchedGroups) > 1) {
+                $opts = array_map(fn($g, $i) => ($i + 1) . '. *' . $g['name'] . '*', $matchedGroups, array_keys($matchedGroups));
+                $reply = "⚠️ Ditemukan lebih dari 1 grup yang cocok dengan *{$groupQuery}*. Sebutkan nama grup lebih spesifik:\n\n" . implode("\n", $opts);
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Share', 'replied', "Grup ambigu: {$groupQuery}");
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Share');
+            }
+
+            $targetGrp = $matchedGroups[0];
+            $msgToSend = $customBody;
+            if ($msgToSend === '') {
+                $lastMsg = Database::fetch(
+                    "SELECT reply_text FROM wa_messages
+                     WHERE chat_jid = ? AND status = 'replied' AND reply_text IS NOT NULL AND reply_text != ''
+                       AND COALESCE(model_used, '') NOT LIKE 'Admin Share%'
+                     ORDER BY id DESC LIMIT 1",
+                    [$chatJid]
+                );
+                $msgToSend = trim((string) ($lastMsg['reply_text'] ?? ''));
+            }
+            if ($msgToSend === '' && stripos($clean, 'agenda') !== false) {
+                $msgToSend = DailyAgendaBroadcastService::composeMessage();
+            }
+
+            if ($msgToSend === '') {
+                $reply = "⚠️ Tidak ada pesan terakhir yang bisa dibagikan. Silakan minta infonya dulu atau ketik: *share ke grup {$targetGrp['name']}: isi pesan Anda*";
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Share', 'replied', 'Pesan kosong');
+                return $this->buildCommandResponse($chatType, $reply, 'Admin Share');
+            }
+
+            $sendRes = $this->sendViaWagw($settings, (string) $targetGrp['jid'], $msgToSend);
+            Database::insert('wa_messages', [
+                'chat_type' => 'group',
+                'chat_jid' => (string) $targetGrp['jid'],
+                'sender_name' => 'Share Admin WA (' . $senderName . ')',
+                'incoming_text' => '[Diteruskan via WA oleh ' . $senderName . ']',
+                'reply_text' => $msgToSend,
+                'model_used' => 'Admin Share to Group',
+                'status' => $sendRes['success'] ? 'outbound_manual' : 'error',
+                'reason' => $sendRes['success'] ? 'Berhasil diteruskan ke ' . $targetGrp['name'] : ($sendRes['error'] ?? 'Gagal'),
+            ]);
+            AuditLogger::log('wa_admin_share_group', 'wa_chatbot', 'wa_messages', (string) $targetGrp['jid'], "Admin WA ({$senderName}) meneruskan pesan ke grup {$targetGrp['name']}");
+
+            if ($sendRes['success']) {
+                $preview = mb_strimwidth(preg_replace('/\s+/', ' ', $msgToSend) ?? $msgToSend, 0, 120, '...');
+                $reply = "✅ *Berhasil dikirim ke Grup WA!*\n\n"
+                    . "• *Grup Tujuan:* *{$targetGrp['name']}*\n"
+                    . "• *Ringkasan Pesan:* _{$preview}_";
+            } else {
+                $reply = "❌ Gagal mengirim ke grup *{$targetGrp['name']}*: " . ($sendRes['error'] ?? 'Kesalahan WAGW');
+            }
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $reply, false, 'Admin Share', $sendRes['success'] ? 'replied' : 'error', 'Share ke ' . $targetGrp['name']);
+            return $this->buildCommandResponse($chatType, $reply, 'Admin Share');
+        }
+
         // A. Koreksi / Ralat Pengetahuan Bot via WA (khusus Admin WA) -> tersimpan permanen di Knowledge Base
         if (preg_match('/^(?:koreksi|ralat|perbaiki\s+info|perbaiki\s+jawaban|catat\s+koreksi|ingat\s+info)[\s:\-]+(.+)$/isu', $clean, $km)) {
             $fact = trim((string) ($km[1] ?? ''));
