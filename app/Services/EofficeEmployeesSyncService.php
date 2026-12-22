@@ -268,13 +268,18 @@ final class EofficeEmployeesSyncService
                 }
             }
 
+            $existingBagian = trim((string) ($existing['bagian_name'] ?? ''));
+            $pengurusBidang = $bidangFormatted !== ''
+                ? $bidangFormatted
+                : (stripos($existingBagian, 'bidang') === 0 ? $existingBagian : null);
+
             $payload = [
                 'external_eoffice_user_id' => $eoUid,
                 'person_type' => $personType,
                 'unit_name' => $personType === 'pegawai' ? (trim((string) ($r['unit_name'] ?? '')) ?: ($existing['unit_name'] ?? null)) : null,
                 'bagian_name' => $personType === 'pegawai'
                     ? (trim((string) ($r['bagian_name'] ?? '')) ?: ($existing['bagian_name'] ?? null))
-                    : ($personType === 'pengurus' ? ($bidangFormatted ?: ($existing['bagian_name'] ?? null)) : null),
+                    : ($personType === 'pengurus' ? $pengurusBidang : null),
                 'seksi_name' => $personType === 'pegawai' ? (trim((string) ($r['seksi_name'] ?? '')) ?: ($existing['seksi_name'] ?? null)) : null,
                 'nip' => trim((string) ($r['nip'] ?? '')) ?: ($existing['nip'] ?? null),
                 'name' => $name,
