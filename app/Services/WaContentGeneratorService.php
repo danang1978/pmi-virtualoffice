@@ -70,7 +70,10 @@ final class WaContentGeneratorService
             ];
         }
 
-        // 4. Pengumuman Resmi
+        // 4. Pengumuman Resmi (termasuk perintah "template pengumuman")
+        if (preg_match('/^(?:template|format|contoh)\s+(?:pengumuman|pemberitahuan)$/isu', $clean)) {
+            return ['type' => 'announcement', 'platform' => null, 'brief' => ''];
+        }
         if (preg_match('/^(?:tolong\s+|mohon\s+|bantu\s+)?(?:buat(?:kan)?|bikin(?:kan)?|tulis(?:kan)?|susun(?:kan)?|draft)\s+(?:kan\s+)?(?:pengumuman|pemberitahuan|edaran)[\s:\-,.]*(.*)$/isu', $clean, $m)) {
             return [
                 'type' => 'announcement',
@@ -86,7 +89,10 @@ final class WaContentGeneratorService
             ];
         }
 
-        // 5. Undangan Kegiatan / Rapat
+        // 5. Undangan Kegiatan / Rapat (termasuk perintah "template undangan")
+        if (preg_match('/^(?:template|format|contoh)\s+undangan(?:\s+(?:rapat|kegiatan|acara))?$/isu', $clean)) {
+            return ['type' => 'invitation', 'platform' => null, 'brief' => ''];
+        }
         if (preg_match('/^(?:tolong\s+|mohon\s+|bantu\s+)?(?:buat(?:kan)?|bikin(?:kan)?|tulis(?:kan)?|susun(?:kan)?|draft)\s+(?:kan\s+)?(?:undangan(?:\s+(?:rapat|kegiatan|acara|koordinasi|pertemuan))?)[\s:\-,.]*(.*)$/isu', $clean, $m)) {
             return [
                 'type' => 'invitation',
@@ -286,6 +292,31 @@ final class WaContentGeneratorService
         $orgName = (string) ($appSettings['organization_name'] ?? 'Palang Merah Indonesia Provinsi Jawa Tengah');
         $reporterName = !empty($senderEmployee['name']) ? (string) $senderEmployee['name'] : ($senderName ?: 'Tim Humas PMI Jateng');
         $reporterPos = !empty($senderEmployee['position']) ? (string) $senderEmployee['position'] : 'Humas & Infokom';
+
+        // Deterministic template rendering (0% hallucination) when user fills structured template fields for Undangan / Pengumuman
+        if (in_array($type, ['invitation', 'announcement'], true)) {
+            $fields = self::parseStructuredFields($brief);
+            if (count($fields) >= 2) {
+                $generated = $type === 'invitation'
+                    ? self::renderStructuredInvitation($fields, $orgName)
+                    : self::renderStructuredAnnouncement($fields, $orgName);
+                $attachedPhotos = self::captureIncomingPhoto($incomingData, $type);
+                $savedInfo = self::saveDraftToDatabase($type, $brief, $generated, $platform, $reporterName, $attachedPhotos);
+                $footer = "\n\n---\n";
+                if ($savedInfo['saved']) {
+                    $footer .= "✅ _Draft tersimpan otomatis di *PMI Virtual Office* ({$savedInfo['menu_label']} #{$savedInfo['id']})_\n"
+                        . "🔗 Kelola: " . url($savedInfo['path'])
+                        . "\n💡 _Tip: Balas *revisi: ...* untuk mengubah, atau *share ini ke grup <nama grup>* untuk langsung meneruskan._";
+                }
+                return [
+                    'success' => true,
+                    'content' => $generated . $footer,
+                    'model_used' => 'Template Resmi PMI (Akurat 100%)',
+                    'label' => self::typeLabel($type),
+                    'saved_id' => $savedInfo['id'],
+                ];
+            }
+        }
 
         // Pull optional matching context from Agenda & Dinas Luar so dates/places/people stay accurate
         $contextBlock = self::gatherMatchingContext($brief);
@@ -666,14 +697,28 @@ final class WaContentGeneratorService
                 . "• _buatkan rilis Wakil Ketua PMI Jateng Bpk. Edy Soesanto menghadiri pembukaan Jumbara PMR Kab. Pemalang di PTPN Moga, diikuti 1.300 peserta Wira & Madya_\n\n"
                 . "_Draft Siaran Pers otomatis tersimpan di menu Newsroom PMI Virtual Office._",
 
-            'announcement' => "📢 *Cara Membuat Pengumuman via WhatsApp*\n\n"
-                . "Ketik perintah diikuti inti pengumumannya:\n"
-                . "• _buatkan pengumuman libur cuti bersama tanggal 25-26 Desember 2026, layanan Posko 24 jam tetap beroperasi normal_\n\n"
+            'announcement' => "📢 *Template Pengumuman Resmi PMI Jateng*\n"
+                . "Salin, isi, lalu kirim kembali ke chat ini agar tersusun rapi & akurat (tidak ngawur):\n\n"
+                . "buatkan pengumuman\n"
+                . "Perihal: \n"
+                . "Kepada: Seluruh Pengurus & Staf PMI Provinsi Jawa Tengah\n"
+                . "Tanggal/Berlaku: \n"
+                . "Tempat/Unit: \n"
+                . "Isi: \n"
+                . "Catatan: \n"
+                . "Pengirim: Markas PMI Provinsi Jawa Tengah\n\n"
                 . "_Setelah jadi, Anda bisa langsung ketik *revisi: ...* atau *share pengumuman ini ke grup <nama grup>*._",
 
-            'invitation' => "✉️ *Cara Membuat Undangan Rapat / Kegiatan via WhatsApp*\n\n"
-                . "Ketik perintah diikuti hari, jam, tempat, peserta, dan acaranya:\n"
-                . "• _buatkan undangan rapat koordinasi seluruh Kabag besok Rabu 23 Des 2026 jam 09.00 WIB di Ruang Rapat Markas PMI Jateng membahas evaluasi program akhir tahun_\n\n"
+            'invitation' => "✉️ *Template Undangan Rapat / Kegiatan PMI Jateng*\n"
+                . "Salin, isi, lalu kirim kembali ke chat ini agar tersusun rapi & akurat (tidak ngawur):\n\n"
+                . "buatkan undangan\n"
+                . "Kepada: \n"
+                . "Hari/Tanggal: \n"
+                . "Pukul:  WIB\n"
+                . "Tempat: \n"
+                . "Agenda: \n"
+                . "Pakaian/Catatan: \n"
+                . "Pengundang: Pengurus PMI Provinsi Jawa Tengah\n\n"
                 . "_Setelah jadi, Anda bisa langsung ketik *revisi: ...* atau *share undangan ini ke grup <nama grup>*._",
 
             default => "📋 *Cara Membuat Laporan Kegiatan via WhatsApp*\n\n"
@@ -681,5 +726,108 @@ final class WaContentGeneratorService
                 . "• _buatkan laporan kegiatan Latihan Gabungan Relawan PMI di Pendopo Kebumian Kab. Kebumen tanggal 19-20 Desember 2026, peserta 150 relawan, berjalan lancar_\n\n"
                 . "_Draft Laporan otomatis tersimpan di menu Pusat Informasi PMI Virtual Office._",
         };
+    }
+
+    private static function parseStructuredFields(string $brief): array
+    {
+        $map = [
+            'kepada' => 'kepada', 'yth' => 'kepada', 'peserta' => 'kepada', 'tujuan' => 'kepada',
+            'hari/tanggal' => 'tanggal', 'hari / tanggal' => 'tanggal', 'tanggal' => 'tanggal', 'hari' => 'tanggal',
+            'tanggal/berlaku' => 'tanggal', 'berlaku' => 'tanggal',
+            'pukul' => 'pukul', 'waktu' => 'pukul', 'jam' => 'pukul',
+            'tempat' => 'tempat', 'lokasi' => 'tempat', 'tempat/unit' => 'tempat',
+            'agenda' => 'agenda', 'acara' => 'agenda', 'acara/agenda' => 'agenda', 'kegiatan' => 'agenda',
+            'pakaian/catatan' => 'catatan', 'pakaian' => 'catatan', 'catatan' => 'catatan', 'keterangan' => 'catatan',
+            'pengundang' => 'pengirim', 'pengirim' => 'pengirim', 'penyelenggara' => 'pengirim',
+            'perihal' => 'perihal', 'judul' => 'perihal', 'hal' => 'perihal',
+            'isi' => 'isi', 'uraian' => 'isi', 'pengumuman' => 'isi',
+        ];
+        $fields = [];
+        $currentKey = null;
+        foreach (preg_split('/\r?\n/', trim($brief)) ?: [] as $line) {
+            if (preg_match('/^([A-Za-z\/\s]{2,24})\s*:\s*(.*)$/u', trim($line), $m)) {
+                $rawK = mb_strtolower(trim(preg_replace('/\s+/', ' ', $m[1]) ?? $m[1]));
+                if (isset($map[$rawK])) {
+                    $currentKey = $map[$rawK];
+                    $val = trim($m[2]);
+                    if ($val !== '') {
+                        $fields[$currentKey] = $val;
+                    }
+                    continue;
+                }
+            }
+            if ($currentKey !== null && trim($line) !== '') {
+                $fields[$currentKey] = trim(($fields[$currentKey] ?? '') . "\n" . trim($line));
+            }
+        }
+        return $fields;
+    }
+
+    private static function renderStructuredInvitation(array $f, string $orgName): string
+    {
+        $kepada = $f['kepada'] ?? 'Bapak/Ibu Pengurus & Staf PMI Provinsi Jawa Tengah';
+        $tanggal = $f['tanggal'] ?? '[Hari, Tanggal]';
+        $pukul = $f['pukul'] ?? '[Jam] WIB';
+        if ($pukul !== '[Jam] WIB' && stripos($pukul, 'wib') === false) {
+            $pukul .= ' WIB';
+        }
+        $tempat = $f['tempat'] ?? '[Tempat / Lokasi]';
+        $agenda = $f['agenda'] ?? '[Agenda Kegiatan / Rapat]';
+        $catatan = trim((string) ($f['catatan'] ?? ''));
+        $pengirim = $f['pengirim'] ?? $orgName;
+
+        $out = "✉️ *UNDANGAN*\n"
+            . "*PALANG MERAH INDONESIA PROVINSI JAWA TENGAH*\n\n"
+            . "Kepada Yth.\n*{$kepada}*\ndi Tempat\n\n"
+            . "_Assalamu'alaikum Wr. Wb. / Salam Kemanusiaan,_\n\n"
+            . "Dengan hormat, mengharap kehadiran Bapak/Ibu/Saudara pada:\n\n"
+            . "• 📅 *Hari / Tanggal:* {$tanggal}\n"
+            . "• 🕒 *Pukul:* {$pukul}\n"
+            . "• 📍 *Tempat:* {$tempat}\n"
+            . "• 📋 *Agenda:* {$agenda}\n";
+        if ($catatan !== '') {
+            $out .= "• 👔 *Pakaian / Catatan:* {$catatan}\n";
+        }
+        $out .= "\nMengingat pentingnya acara tersebut, dimohon kehadiran Bapak/Ibu/Saudara tepat pada waktunya. Atas perhatian dan kehadirannya, kami ucapkan terima kasih.\n\n"
+            . "_Wassalamu'alaikum Wr. Wb._\n"
+            . "*Salam Kemanusiaan!*\n\n"
+            . "Hormat kami,\n*{$pengirim}*";
+        return $out;
+    }
+
+    private static function renderStructuredAnnouncement(array $f, string $orgName): string
+    {
+        $perihal = $f['perihal'] ?? ($f['agenda'] ?? 'Informasi Penting');
+        $kepada = $f['kepada'] ?? 'Seluruh Pengurus, Staf & Relawan PMI Provinsi Jawa Tengah';
+        $tanggal = trim((string) ($f['tanggal'] ?? ''));
+        $tempat = trim((string) ($f['tempat'] ?? ''));
+        $isi = $f['isi'] ?? ($f['agenda'] ?? '[Isi Pengumuman]');
+        $catatan = trim((string) ($f['catatan'] ?? ''));
+        $pengirim = $f['pengirim'] ?? $orgName;
+
+        $out = "📢 *PENGUMUMAN*\n"
+            . "*PALANG MERAH INDONESIA PROVINSI JAWA TENGAH*\n\n"
+            . "*Perihal:* {$perihal}\n"
+            . "*Kepada:* {$kepada}\n\n"
+            . "_Assalamu'alaikum Wr. Wb. / Salam Kemanusiaan,_\n\n"
+            . "Diberitahukan dengan hormat kepada {$kepada} hal-hal sebagai berikut:\n\n"
+            . "{$isi}\n";
+        if ($tanggal !== '' || $tempat !== '' || $catatan !== '') {
+            $out .= "\n";
+            if ($tanggal !== '') {
+                $out .= "• 📅 *Tanggal / Berlaku:* {$tanggal}\n";
+            }
+            if ($tempat !== '') {
+                $out .= "• 📍 *Tempat / Unit:* {$tempat}\n";
+            }
+            if ($catatan !== '') {
+                $out .= "• 📌 *Catatan:* {$catatan}\n";
+            }
+        }
+        $out .= "\nDemikian pengumuman ini kami sampaikan untuk menjadi perhatian dan dilaksanakan sebagaimana mestinya. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.\n\n"
+            . "_Wassalamu'alaikum Wr. Wb._\n"
+            . "*Salam Kemanusiaan!*\n\n"
+            . "*{$pengirim}*";
+        return $out;
     }
 }
