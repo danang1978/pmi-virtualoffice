@@ -163,11 +163,13 @@ final class EofficeOpsService
         $pass = (string) Env::get('EOFFICE_DB_PASS', (string) Env::get('DB_PASS', ''));
 
         try {
-            return new PDO("mysql:host={$host};port={$port};dbname={$dbName};charset=utf8mb4", $user, $pass, [
+            $pdo = new PDO("mysql:host={$host};port={$port};dbname={$dbName};charset=utf8mb4", $user, $pass, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_TIMEOUT => 10,
             ]);
+            $pdo->exec("SET time_zone = '+07:00'");
+            return $pdo;
         } catch (\Throwable) {
             return null;
         }

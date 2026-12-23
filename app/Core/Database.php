@@ -37,6 +37,7 @@ final class Database
         foreach ($dsns as $dsn) {
             try {
                 self::$pdo = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
+                self::$pdo->exec("SET time_zone = '+07:00'");
                 return self::$pdo;
             } catch (PDOException $e) {
                 $lastError = $e;

@@ -108,13 +108,14 @@ final class DailyAgendaBroadcastService
         ][date('l')] ?? date('l');
         $tglStr = $hariId . ', ' . format_date_id(date('Y-m-d'));
 
+        $today = date('Y-m-d');
         $agendas = Database::fetchAll(
-            "SELECT title, location, start_datetime, end_datetime, description
+            "SELECT title, location, start_datetime, end_datetime, description, pengurus_hadir, staf_mendampingi
              FROM agendas
              WHERE status != 'cancelled'
-               AND DATE(start_datetime) <= CURDATE()
-               AND DATE(COALESCE(end_datetime, start_datetime)) >= CURDATE()
-             ORDER BY start_datetime ASC LIMIT 20"
+               AND DATE(start_datetime) = ?
+             ORDER BY start_datetime ASC LIMIT 20",
+            [$today]
         );
 
         $msg = "📅 *AGENDA KEGIATAN HARI INI — {$orgName}*\n"
@@ -130,15 +131,13 @@ final class DailyAgendaBroadcastService
                     . "   🕒 Waktu: {$jam}"
                     . (!empty($ag['location']) ? "\n   📍 Lokasi: {$ag['location']}" : '');
 
-                $desc = trim((string) ($ag['description'] ?? ''));
-                if ($desc !== '') {
-                    // Extract assigned Pengurus & Pegawai lines if synced from E-Office
-                    foreach (preg_split('/\r?\n/', $desc) ?: [] as $dl) {
-                        $dl = trim($dl);
-                        if (preg_match('/^(Pengurus|Staf|Pegawai|Pendamping|Bidang)/i', $dl)) {
-                            $item .= "\n   👥 " . $dl;
-                        }
-                    }
+                $pHadir = trim((string) ($ag['pengurus_hadir'] ?? ''));
+                $sMendamp = trim((string) ($ag['staf_mendampingi'] ?? ''));
+                if ($pHadir !== '') {
+                    $item .= "\n   👔 Pengurus: {$pHadir}";
+                }
+                if ($sMendamp !== '') {
+                    $item .= "\n   👥 Pegawai: {$sMendamp}";
                 }
                 $lines[] = $item;
             }
