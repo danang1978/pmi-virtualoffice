@@ -161,9 +161,9 @@ final class EofficeOpsService
                 : (isset($cols['letter_date']) ? 'letter_date' : (isset($cols['created_at']) ? 'created_at' : 'id'));
             $numCol = isset($cols['letter_number']) ? 'letter_number' : (isset($cols['nomor_surat']) ? 'nomor_surat' : "'-'");
             $partyCol = $type === 'incoming'
-                ? (isset($cols['sender']) ? 'sender' : (isset($cols['pengirim']) ? 'pengirim' : "'-'"))
-                : (isset($cols['recipient']) ? 'recipient' : (isset($cols['tujuan']) ? 'tujuan' : (isset($cols['kepada']) ? 'kepada' : "'-'")));
-            $subjCol = isset($cols['subject']) ? 'subject' : (isset($cols['perihal']) ? 'perihal' : "'-'");
+                ? self::buildCoalesceCol($cols, ['sender', 'pengirim', 'sender_name', 'asal_surat', 'from_whom', 'dari'])
+                : self::buildCoalesceCol($cols, ['recipient', 'destination', 'tujuan', 'kepada', 'penerima', 'recipient_name', 'to_whom', 'target', 'addressed_to', 'instansi_tujuan', 'send_to', 'sent_to', 'receiver']);
+            $subjCol = self::buildCoalesceCol($cols, ['subject', 'perihal', 'title', 'judul']);
 
             try {
                 $rows = $ePdo->query(
@@ -235,11 +235,14 @@ final class EofficeOpsService
         $isIn = ($rec['letter_type'] ?? 'incoming') === 'incoming';
         $title = $isIn ? '📥 *SURAT MASUK BARU — E-OFFICE PMI JATENG*' : '📤 *SURAT KELUAR BARU — E-OFFICE PMI JATENG*';
         $partyLabel = $isIn ? 'Pengirim' : 'Tujuan';
+        $rawDate = trim((string) ($rec['ref_date'] ?? ''));
+        $ts = $rawDate !== '' ? strtotime($rawDate) : false;
+        $tglFormatted = $ts ? date('d-m-Y', $ts) : date('d-m-Y');
         $msg = "{$title}\n\n"
             . "• *No. Surat:* " . ($rec['letter_number'] ?: '-') . "\n"
             . "• *{$partyLabel}:* " . ($rec['party_name'] ?: '-') . "\n"
             . "• *Perihal:* " . ($rec['subject'] ?: '-') . "\n"
-            . "• *Tanggal:* " . ($rec['ref_date'] ?: date('d M Y')) . "\n"
+            . "• *Tanggal:* {$tglFormatted}\n"
             . "• *Lihat Detail E-Office:* " . self::EOFFICE_URL . "\n\n"
             . "_Notifikasi otomatis dari E-Office PMI Provinsi Jawa Tengah._";
 
@@ -307,8 +310,8 @@ final class EofficeOpsService
             $cols = array_flip($ePdo->query('SHOW COLUMNS FROM letters_outgoing')->fetchAll(PDO::FETCH_COLUMN));
             $dateCol = isset($cols['letter_date']) ? 'letter_date' : (isset($cols['created_at']) ? 'created_at' : 'id');
             $numCol = isset($cols['letter_number']) ? 'letter_number' : (isset($cols['nomor_surat']) ? 'nomor_surat' : "'-'");
-            $recCol = isset($cols['recipient']) ? 'recipient' : (isset($cols['tujuan']) ? 'tujuan' : (isset($cols['kepada']) ? 'kepada' : "'-'"));
-            $subjCol = isset($cols['subject']) ? 'subject' : (isset($cols['perihal']) ? 'perihal' : "'-'");
+            $recCol = self::buildCoalesceCol($cols, ['recipient', 'destination', 'tujuan', 'kepada', 'penerima', 'recipient_name', 'to_whom', 'target', 'addressed_to', 'instansi_tujuan', 'send_to', 'sent_to', 'receiver']);
+            $subjCol = self::buildCoalesceCol($cols, ['subject', 'perihal', 'title', 'judul']);
             $statCol = isset($cols['status']) ? 'status' : "'-'";
 
             $sql = "SELECT id, {$numCol} AS letter_number, {$recCol} AS recipient, {$subjCol} AS subject, {$statCol} AS status, {$dateCol} AS ref_date
@@ -1079,6 +1082,20 @@ final class EofficeOpsService
         }
 
         return implode("\n\n", $parts) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL . "\n_Sumber: E-Office PMI Provinsi Jawa Tengah._";
+    }
+
+    private static function buildCoalesceCol(array $cols, array $candidates): string
+    {
+        $found = [];
+        foreach ($candidates as $c) {
+            if (isset($cols[$c])) {
+                $found[] = "NULLIF(TRIM(`{$c}`), '')";
+            }
+        }
+        if (empty($found)) {
+            return "'-'";
+        }
+        return 'COALESCE(' . implode(', ', $found) . ", '-')";
     }
 
     private static function resolveTargets(array $cfg): array
