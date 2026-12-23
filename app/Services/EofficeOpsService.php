@@ -236,8 +236,7 @@ final class EofficeOpsService
         $title = $isIn ? '📥 *SURAT MASUK BARU — E-OFFICE PMI JATENG*' : '📤 *SURAT KELUAR BARU — E-OFFICE PMI JATENG*';
         $partyLabel = $isIn ? 'Pengirim' : 'Tujuan';
         $rawDate = trim((string) ($rec['ref_date'] ?? ''));
-        $ts = $rawDate !== '' ? strtotime($rawDate) : false;
-        $tglFormatted = $ts ? date('d-m-Y', $ts) : date('d-m-Y');
+        $tglFormatted = format_date_id($rawDate !== '' ? $rawDate : date('Y-m-d'));
         $msg = "{$title}\n\n"
             . "• *No. Surat:* " . ($rec['letter_number'] ?: '-') . "\n"
             . "• *{$partyLabel}:* " . ($rec['party_name'] ?: '-') . "\n"
@@ -828,7 +827,9 @@ final class EofficeOpsService
     public static function formatVehicleWhatsApp(array $r): string
     {
         $plate = !empty($r['license_plate']) ? " (*{$r['license_plate']}*)" : '';
-        $waktu = trim((string) ($r['start_datetime'] ?? '')) . (!empty($r['end_datetime']) ? ' s/d ' . $r['end_datetime'] : '');
+        $startStr = !empty($r['start_datetime']) ? format_date_id((string) $r['start_datetime'], true) : '-';
+        $endStr = !empty($r['end_datetime']) ? format_date_id((string) $r['end_datetime'], true) : '';
+        $waktu = $startStr . ($endStr !== '' ? ' s/d ' . $endStr : '');
         return "🚗 *INFORMASI PENGGUNAAN KENDARAAN — PMI JATENG* 🚗\n\n"
             . "• *Kendaraan:* {$r['vehicle_name']}{$plate}\n"
             . "• *Digunakan oleh:* {$r['borrower_name']}\n"
@@ -862,7 +863,7 @@ final class EofficeOpsService
             $askDlOnly = (bool) preg_match('/\b(dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/i', $low)
                 && !preg_match('/presensi|absensi|absen/i', $low);
             $filterName = ($askSelf && !empty($senderEmployee['name'])) ? (string) $senderEmployee['name'] : null;
-            $tgl = date('d M Y');
+            $tgl = format_date_id(date('Y-m-d'));
 
             // 1. Khusus Data Dinas Luar (DL) — lengkap dengan Tujuan, Acara & Personil
             if ($askDlOnly && !$askSelf) {
@@ -1058,7 +1059,7 @@ final class EofficeOpsService
             $askOut = true;
         }
 
-        $tgl = date('d M Y');
+        $tgl = format_date_id(date('Y-m-d'));
         $parts = [];
 
         if ($askIn) {

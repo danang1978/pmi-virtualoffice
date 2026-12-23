@@ -138,7 +138,7 @@ if (!function_exists('format_date_id')) {
         if ($ts === false) {
             return $datetime;
         }
-        $months = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $months = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
         $formatted = date('d', $ts) . ' ' . $months[(int) date('n', $ts)] . ' ' . date('Y', $ts);
         return $withTime ? $formatted . ' ' . date('H:i', $ts) : $formatted;
     }
