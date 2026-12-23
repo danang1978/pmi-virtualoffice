@@ -34,6 +34,46 @@ $sourceLabels = [
   <div class="col-6 col-md-3"><div class="card-enterprise p-3"><div class="kpi-label">Terhubung Database Live</div><div class="kpi-value text-danger"><?= $liveCount ?></div></div></div>
 </div>
 
+<!-- Pengaturan Menu Utama (Sapaan Pembuka & Daftar Layanan saat ketik "menu") -->
+<?php $mm = $mainMenu ?? []; ?>
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <form method="POST" action="<?= e(url('/wa-services/main-menu')) ?>" class="card-enterprise p-3 h-100 border-success border-opacity-25">
+      <?= csrf_field() ?>
+      <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+        <h6 class="fw-bold mb-0"><i class="fa-brands fa-whatsapp text-success me-2"></i>1. Menu Utama (Sapaan &amp; Daftar Layanan saat Ketik "menu")</h6>
+        <label class="form-check form-switch mb-0 small fw-semibold">
+          <input class="form-check-input" type="checkbox" name="wa_main_menu_enabled" <?= !empty($mm['enabled']) ? 'checked' : '' ?>> Aktif
+        </label>
+      </div>
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">Kata Kunci Pemicu Menu Utama (pisahkan koma)</label>
+        <input type="text" name="wa_main_menu_keywords" class="form-control form-control-sm" value="<?= e((string) ($mm['keywords'] ?? 'menu, layanan, bantuan')) ?>" required>
+      </div>
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">Teks Sapaan Pembuka (muncul paling atas sebelum daftar layanan)</label>
+        <textarea name="wa_main_menu_greeting" rows="3" class="form-control form-control-sm" required><?= e((string) ($mm['greeting'] ?? '')) ?></textarea>
+      </div>
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">Teks Penutup / Petunjuk Bawah</label>
+        <input type="text" name="wa_main_menu_footer" class="form-control form-control-sm" value="<?= e((string) ($mm['footer'] ?? '')) ?>">
+      </div>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+        <label class="form-check form-switch mb-0 small fw-semibold">
+          <input class="form-check-input" type="checkbox" name="wa_main_menu_show_builtin" <?= !empty($mm['show_builtin']) ? 'checked' : '' ?>> Ikut tampilkan Layanan Real-Time (UDD, MJ, BMKG, E-Office, Humas)
+        </label>
+        <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Menu Utama</button>
+      </div>
+    </form>
+  </div>
+  <div class="col-lg-5">
+    <div class="card-enterprise p-3 h-100">
+      <h6 class="fw-bold mb-2"><i class="fa-solid fa-eye text-primary me-2"></i>Pratinjau Tampilan di WhatsApp</h6>
+      <pre class="p-2 rounded bg-body-tertiary border mb-0" style="white-space:pre-wrap;font-family:inherit;font-size:0.84rem;max-height:260px;overflow:auto;"><?= e($menuPreview ?? '') ?></pre>
+    </div>
+  </div>
+</div>
+
 <!-- Daftar Menu Layanan & Kata Kunci -->
 <div class="card-enterprise p-3">
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">

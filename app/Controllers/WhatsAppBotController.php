@@ -240,6 +240,7 @@ final class WhatsAppBotController
     public function serviceMenus(Request $request): void
     {
         $responses = Database::fetchAll('SELECT * FROM wa_bot_responses ORDER BY priority DESC, id ASC');
+        $mainMenu = self::getMainMenuConfig();
         $menuPreview = self::buildDynamicServiceMenuReply();
 
         View::render('Communication/wa_service_menus', [
@@ -250,8 +251,41 @@ final class WhatsAppBotController
                 ['label' => 'Menu Layanan WA', 'url' => url('/wa-services')],
             ],
             'responses' => $responses,
+            'mainMenu' => $mainMenu,
             'menuPreview' => $menuPreview,
         ]);
+    }
+
+    public static function getMainMenuConfig(): array
+    {
+        $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
+        $rows = Database::fetchAll("SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'wa_main_menu_%'");
+        $map = [];
+        foreach ($rows as $r) {
+            $map[$r['setting_key']] = (string) ($r['setting_value'] ?? '');
+        }
+        return [
+            'enabled' => ($map['wa_main_menu_enabled'] ?? '1') === '1',
+            'keywords' => trim($map['wa_main_menu_keywords'] ?? 'menu, layanan, menu layanan, daftar layanan, bantuan, help, mulai, start'),
+            'greeting' => trim($map['wa_main_menu_greeting'] ?? "Halo! Selamat datang di *Asisten Virtual Resmi {$orgName}* 🏥❤️\n\nSilakan pilih layanan yang Anda butuhkan dengan membalas *nomor menu* atau *kata kunci* di bawah ini:"),
+            'footer' => trim($map['wa_main_menu_footer'] ?? "_Balas dengan *angka menu* (misal: *1*) atau ketik *kata kunci* layanan yang diinginkan. Di grup WA, awali dengan *PMI* atau *@mention*._"),
+            'show_builtin' => ($map['wa_main_menu_show_builtin'] ?? '1') === '1',
+        ];
+    }
+
+    public function saveMainMenuConfig(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+        MorningGreetingService::upsertSetting('wa_main_menu_enabled', isset($b['wa_main_menu_enabled']) ? '1' : '0', $uid);
+        MorningGreetingService::upsertSetting('wa_main_menu_keywords', trim((string) ($b['wa_main_menu_keywords'] ?? 'menu, layanan, bantuan')), $uid);
+        MorningGreetingService::upsertSetting('wa_main_menu_greeting', trim((string) ($b['wa_main_menu_greeting'] ?? '')), $uid);
+        MorningGreetingService::upsertSetting('wa_main_menu_footer', trim((string) ($b['wa_main_menu_footer'] ?? '')), $uid);
+        MorningGreetingService::upsertSetting('wa_main_menu_show_builtin', isset($b['wa_main_menu_show_builtin']) ? '1' : '0', $uid);
+
+        AuditLogger::log('wa_main_menu_updated', 'wa_chatbot', 'settings', 'wa_main_menu', 'Memperbarui Menu Utama & Sapaan Layanan WA');
+        flash('success', 'Pengaturan Menu Utama (Sapaan & Daftar Layanan WA) berhasil disimpan.');
+        Response::redirect('/wa-services');
     }
 
     public function toggleResponse(Request $request): void
@@ -270,7 +304,7 @@ final class WhatsAppBotController
 
     public static function buildDynamicServiceMenuReply(): string
     {
-        $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
+        $cfg = self::getMainMenuConfig();
         $activeRules = Database::fetchAll('SELECT title, keywords, source_type FROM wa_bot_responses WHERE is_active = 1 ORDER BY priority DESC, id ASC LIMIT 25');
 
         $lines = [];
@@ -278,24 +312,30 @@ final class WhatsAppBotController
         foreach ($activeRules as $r) {
             $kws = array_values(array_filter(array_map('trim', explode(',', (string) ($r['keywords'] ?? '')))));
             $sampleKw = !empty($kws) ? implode(' / ', array_slice($kws, 0, 2)) : '-';
-            $lines[] = "{$no}. *{$r['title']}*\n   👉 Ketik: `{$sampleKw}`";
+            $lines[] = "*{$no}. {$r['title']}*\n   👉 Ketik *{$no}* atau `{$sampleKw}`";
             $no++;
         }
 
-        $msg = "📋 *MENU LAYANAN OTOMATIS — {$orgName}*\n"
-            . "_Silakan ketik salah satu kata kunci di bawah ini (di grup awali dengan *PMI* atau *@mention*):_\n\n";
+        $msg = $cfg['greeting'] . "\n\n";
 
         if (!empty($lines)) {
-            $msg .= "*📌 Menu Layanan Terdaftar:*\n" . implode("\n", $lines) . "\n\n";
+            $msg .= "*📌 DAFTAR MENU LAYANAN:*\n" . implode("\n", $lines);
+        } else {
+            $msg .= "_Belum ada item menu layanan custom yang aktif._";
         }
 
-        $msg .= "*⚡ Layanan Real-Time & Humas AI:*\n"
-            . "• *Stok Darah & Mobile Unit (36 UDD):* `stok darah` / `jadwal mobile unit` / `alamat udd`\n"
-            . "• *Layanan Mobil Jenazah (MJ):* `layanan mobil jenazah`\n"
-            . "• *Info Gempa BMKG & Cuaca:* `info gempa` / `cuaca hari ini`\n"
-            . "• *E-Office Internal:* `presensi hari ini` / `data dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
-            . "• *Buat Konten Humas:* `buatkan caption medsos ...` / `buatkan rilis ...` / `buatkan laporan kegiatan ...` / `template undangan` / `template pengumuman`\n\n"
-            . "_Untuk menambah/mengubah menu layanan di atas, buka Dashboard → Menu Layanan WA._";
+        if ($cfg['show_builtin']) {
+            $msg .= "\n\n*⚡ LAYANAN REAL-TIME & HUMAS AI:*\n"
+                . "• *Stok Darah & Mobile Unit (36 UDD):* `stok darah` / `jadwal mobile unit` / `alamat udd`\n"
+                . "• *Layanan Mobil Jenazah (MJ):* `layanan mobil jenazah`\n"
+                . "• *Info Gempa BMKG & Cuaca:* `info gempa` / `cuaca hari ini`\n"
+                . "• *E-Office Internal:* `presensi hari ini` / `data dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
+                . "• *Buat Konten Humas:* `buatkan caption medsos ...` / `buatkan rilis ...` / `buatkan laporan kegiatan ...` / `template undangan` / `template pengumuman`";
+        }
+
+        if ($cfg['footer'] !== '') {
+            $msg .= "\n\n" . $cfg['footer'];
+        }
 
         return $msg;
     }
@@ -573,7 +613,32 @@ final class WhatsAppBotController
             return $this->buildCommandResponse($chatType, $genRes['content'], $genRes['model_used']);
         }
 
-        // 3. LAYER 1 — Check Database Table Responses (wa_bot_responses) before AI
+        // 3. LAYER 1 — Menu Utama (Sapaan + Daftar Layanan) & Database Table Responses (wa_bot_responses)
+        $mainMenuCfg = self::getMainMenuConfig();
+        if ($mainMenuCfg['enabled']) {
+            $lowMenuCheck = mb_strtolower(trim($earlyText));
+            $menuKeywords = array_values(array_filter(array_map(fn($k) => mb_strtolower(trim($k)), explode(',', $mainMenuCfg['keywords']))));
+            if ($lowMenuCheck !== '' && in_array($lowMenuCheck, $menuKeywords, true)) {
+                $menuReply = self::buildDynamicServiceMenuReply();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $menuReply, false, 'Menu Utama WA', 'replied', 'Menampilkan Sapaan & Menu Utama Layanan');
+                return $this->buildCommandResponse($chatType, $menuReply, 'Menu Utama WA');
+            }
+        }
+
+        // Support replying with menu number ("1", "2", "3"...) corresponding to active wa_bot_responses order
+        if (preg_match('/^(\d{1,2})$/', trim($earlyText), $nm)) {
+            $idx = (int) $nm[1];
+            if ($idx >= 1 && $idx <= 25) {
+                $activeList = Database::fetchAll('SELECT * FROM wa_bot_responses WHERE is_active = 1 ORDER BY priority DESC, id ASC LIMIT 25');
+                if (isset($activeList[$idx - 1])) {
+                    $chosen = $activeList[$idx - 1];
+                    $replyText = $this->renderTableSource($chosen, $earlyText);
+                    $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $replyText, false, 'Menu Layanan #' . $idx, 'replied', 'Pilih Menu #' . $idx . ': ' . $chosen['title']);
+                    return $this->buildCommandResponse($chatType, $replyText, 'Menu Layanan #' . $idx);
+                }
+            }
+        }
+
         $engineMode = (string) ($settings['reply_engine_mode'] ?? 'table_then_ai');
         if ($engineMode !== 'ai_only') {
             $tableHit = $this->matchTableResponse($content, $chatType);
@@ -602,13 +667,6 @@ final class WhatsAppBotController
                         ['message' => ['role' => 'assistant', 'content' => $tableHit['reply_text']]],
                     ],
                 ];
-            }
-
-            // Dynamic Service Menu ("menu", "layanan", "daftar layanan", "bantuan", "help") if not overridden by a custom table rule
-            if (preg_match('/^(menu|menu\s+layanan|daftar\s+layanan|layanan|bantuan|help|fitur|perintah)$/iu', $earlyText)) {
-                $menuReply = self::buildDynamicServiceMenuReply();
-                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $menuReply, false, 'Menu Layanan WA', 'replied', 'Menampilkan daftar menu layanan otomatis');
-                return $this->buildCommandResponse($chatType, $menuReply, 'Menu Layanan WA');
             }
 
             if ($engineMode === 'table_only') {

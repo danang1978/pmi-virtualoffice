@@ -132,6 +132,7 @@ $router->post('/wa-chatbot/rules', [WhatsAppBotController::class, 'storeRule'], 
 $router->post('/wa-chatbot/rules/{id}/update', [WhatsAppBotController::class, 'updateRule'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/rules/{id}/delete', [WhatsAppBotController::class, 'deleteRule'], ['auth', 'csrf', 'can:ai.configure']);
 $router->get('/wa-services', [WhatsAppBotController::class, 'serviceMenus'], ['auth', 'can:ai.configure']);
+$router->post('/wa-services/main-menu', [WhatsAppBotController::class, 'saveMainMenuConfig'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/responses', [WhatsAppBotController::class, 'storeResponse'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/responses/{id}/update', [WhatsAppBotController::class, 'updateResponse'], ['auth', 'csrf', 'can:ai.configure']);
 $router->post('/wa-chatbot/responses/{id}/toggle', [WhatsAppBotController::class, 'toggleResponse'], ['auth', 'csrf', 'can:ai.configure']);
