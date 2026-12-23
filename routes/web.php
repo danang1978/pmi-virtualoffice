@@ -162,8 +162,11 @@ $router->post('/employees/import', [EmployeesController::class, 'importCsv'], ['
 $router->post('/employees/sync-eoffice', [EmployeesController::class, 'syncEoffice'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->get('/eoffice-ops', [EofficeOpsController::class, 'index'], ['auth', 'can:admin_office.view']);
 $router->post('/eoffice-ops/vehicles/config', [EofficeOpsController::class, 'saveVehicleConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/vehicles/recap/send', [EofficeOpsController::class, 'sendVehicleRecapNow'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/eoffice-ops/vehicles/poll', [EofficeOpsController::class, 'pollVehicles'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/eoffice-ops/vehicles/{id}/send', [EofficeOpsController::class, 'sendVehicleAlert'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/finance/config', [EofficeOpsController::class, 'saveFinanceConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/finance/{id}/send', [EofficeOpsController::class, 'sendFinanceAlert'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/update', [EmployeesController::class, 'update'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/api/employees/{id}/groups', [EmployeesController::class, 'updateGroups'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/toggle', [EmployeesController::class, 'toggleActive'], ['auth', 'csrf', 'can:admin_office.manage']);

@@ -259,15 +259,30 @@
     <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/config')) ?>" class="card-enterprise p-3 h-100">
       <?= csrf_field() ?>
       <div class="mb-3 pb-2 border-bottom">
-        <h6 class="fw-bold mb-2"><i class="fa-solid fa-bell text-success me-2"></i>Notifikasi WA Otomatis (Data Baru E-Office)</h6>
-        <div class="d-flex flex-wrap gap-3">
+        <h6 class="fw-bold mb-2"><i class="fa-solid fa-bell text-success me-2"></i>Notifikasi WA Otomatis (Kendaraan &amp; Surat E-Office)</h6>
+        <div class="d-flex flex-wrap gap-3 mb-2">
           <div class="form-check form-switch mb-0">
             <input class="form-check-input" type="checkbox" name="vehicle_alert_enabled" id="vehEnabled" <?= !empty($vehicleConfig['enabled']) ? 'checked' : '' ?>>
             <label class="form-check-label small fw-bold" for="vehEnabled">Pemakaian Kendaraan</label>
           </div>
           <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" name="vehicle_return_alert_enabled" id="vehRetEnabled" <?= !empty($vehicleConfig['return_enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-bold" for="vehRetEnabled">Pengembalian Kendaraan</label>
+          </div>
+          <div class="form-check form-switch mb-0">
             <input class="form-check-input" type="checkbox" name="letter_alert_enabled" id="letEnabled" <?= !empty($vehicleConfig['letter_enabled']) ? 'checked' : '' ?>>
             <label class="form-check-label small fw-bold" for="letEnabled">Surat Masuk &amp; Keluar Baru</label>
+          </div>
+        </div>
+        <div class="row g-2 align-items-center bg-body-tertiary rounded p-2 border">
+          <div class="col-7">
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" name="vehicle_recap_enabled" id="vehRecapEn" <?= !empty($vehicleConfig['recap_enabled']) ? 'checked' : '' ?>>
+              <label class="form-check-label small fw-bold" for="vehRecapEn">Rekap Kendaraan Harian Otomatis</label>
+            </div>
+          </div>
+          <div class="col-5">
+            <input type="time" name="vehicle_recap_time" class="form-control form-control-sm" value="<?= e((string) ($vehicleConfig['recap_time'] ?? '17:00')) ?>" title="Jam kirim rekap kendaraan harian (WIB)">
           </div>
         </div>
       </div>
@@ -295,7 +310,10 @@
         <textarea name="vehicle_alert_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($vehicleConfig['phones_raw'] ?? '') ?></textarea>
       </div>
 
-      <button type="submit" class="btn btn-pmi btn-sm w-100 mb-2"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Notifikasi Kendaraan</button>
+      <div class="d-flex gap-2 mb-2">
+        <button type="submit" class="btn btn-pmi btn-sm flex-grow-1"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan</button>
+        <button type="submit" formaction="<?= e(url('/eoffice-ops/vehicles/recap/send')) ?>" class="btn btn-outline-success btn-sm" title="Kirim Laporan Rekap Kendaraan Hari Ini ke WA Sekarang"><i class="fa-solid fa-chart-column me-1"></i>Kirim Rekap Sekarang</button>
+      </div>
 
       <div class="alert alert-light border py-2 px-2 mb-0" style="font-size:0.72rem;">
         <strong>Cron aaPanel (Every 2 Minutes):</strong><br>
@@ -347,6 +365,94 @@
                   <form method="POST" action="<?= e(url('/eoffice-ops/vehicles/' . $v['id'] . '/send')) ?>" class="d-inline">
                     <?= csrf_field() ?>
                     <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim Notifikasi WA Penggunaan Kendaraan Ini"><i class="fa-brands fa-whatsapp"></i></button>
+                  </form>
+                </td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+</div>
+
+<!-- Pengajuan Pengadaan & Kasbon (E-Office) + Notifikasi WA Terpisah -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <form method="POST" action="<?= e(url('/eoffice-ops/finance/config')) ?>" class="card-enterprise p-3 h-100">
+      <?= csrf_field() ?>
+      <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-money-check-dollar text-danger me-2"></i>Notif WA Pengadaan &amp; Kasbon</h6>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" name="finance_alert_enabled" id="finAlertEn" <?= !empty($financeConfig['enabled']) ? 'checked' : '' ?>>
+          <label class="form-check-label small fw-bold" for="finAlertEn">Aktifkan</label>
+        </div>
+      </div>
+
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Kirim ke Grup WA Tertentu (bisa lebih dari 1)</label>
+        <div class="border rounded p-2 bg-body-tertiary" style="max-height:130px;overflow:auto;">
+          <?php $selFinJids = $financeConfig['group_jids'] ?? []; ?>
+          <?php foreach (($waGroups ?? []) as $wg): ?>
+            <label class="form-check small mb-1" style="cursor:pointer;">
+              <input class="form-check-input" type="checkbox" name="finance_alert_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selFinJids, true) ? 'checked' : '' ?>>
+              <span class="fw-semibold"><?= e($wg['name']) ?></span>
+            </label>
+          <?php endforeach; ?>
+        </div>
+      </div>
+
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
+        <input type="text" name="finance_alert_group_jids_manual" class="form-control form-control-sm" placeholder="120363xxxx@g.us">
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Kirim ke Nomor-Nomor WA Tertentu (misal Kabag / Keuangan / Bendahara)</label>
+        <textarea name="finance_alert_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($financeConfig['phones_raw'] ?? '') ?></textarea>
+      </div>
+
+      <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Notif Pengadaan &amp; Kasbon</button>
+    </form>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card-enterprise p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-cart-shopping text-danger me-2"></i>Pengajuan Pengadaan &amp; Kasbon Terbaru (E-Office)</h6>
+        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Buka E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+      </div>
+      <?php if (empty($financeAlerts)): ?>
+        <div class="empty-state py-4"><i class="fa-solid fa-file-invoice-dollar"></i><div class="small">Belum ada catatan pengajuan pengadaan atau kasbon dari E-Office.</div></div>
+      <?php else: ?>
+        <div class="table-responsive" style="max-height:360px;overflow:auto;">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Jenis &amp; Nomor</th><th>Pemohon &amp; Perihal</th><th>Nominal</th><th>Status</th><th>WA</th><th class="text-end">Aksi</th></tr></thead>
+            <tbody>
+              <?php foreach ($financeAlerts as $fa): ?>
+              <tr>
+                <td class="text-nowrap">
+                  <span class="badge bg-<?= $fa['req_type'] === 'pengadaan' ? 'danger' : 'warning text-dark' ?> text-uppercase"><?= e($fa['req_type']) ?></span>
+                  <div class="text-muted" style="font-size:0.78rem;"><?= e($fa['ref_number'] ?: '-') ?></div>
+                </td>
+                <td>
+                  <div class="fw-semibold"><?= e($fa['requester_name'] ?: '-') ?></div>
+                  <div class="text-muted"><?= e($fa['title'] ?: '-') ?></div>
+                </td>
+                <td class="fw-semibold text-nowrap">Rp <?= number_format((float) $fa['amount'], 0, ',', '.') ?></td>
+                <td><span class="badge bg-info-subtle text-dark text-uppercase"><?= e(str_replace('_', ' ', (string) ($fa['req_status'] ?: '-'))) ?></span></td>
+                <td>
+                  <?php if (!empty($fa['alert_sent']) && !empty($fa['sent_at'])): ?>
+                    <span class="badge bg-success-subtle text-success">Terkirim</span>
+                  <?php else: ?>
+                    <span class="badge bg-light text-muted border">-</span>
+                  <?php endif; ?>
+                </td>
+                <td class="text-end text-nowrap">
+                  <form method="POST" action="<?= e(url('/eoffice-ops/finance/' . $fa['id'] . '/send')) ?>" class="d-inline">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim Notifikasi WA Pengajuan Ini"><i class="fa-brands fa-whatsapp"></i></button>
                   </form>
                 </td>
               </tr>

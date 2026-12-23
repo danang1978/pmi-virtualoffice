@@ -16,11 +16,12 @@ final class EofficeOpsService
 
     public static function ensureTableExists(): void
     {
+        $pdo = Database::connect();
         try {
             Database::fetchColumn('SELECT 1 FROM eoffice_vehicle_alerts LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM eoffice_letter_alerts LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM eoffice_finance_alerts LIMIT 1');
         } catch (\Throwable) {
-            $pdo = Database::connect();
             $pdo->exec(
                 "CREATE TABLE IF NOT EXISTS eoffice_vehicle_alerts (
                     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -35,6 +36,8 @@ final class EofficeOpsService
                     loan_status VARCHAR(50) NULL,
                     alert_sent TINYINT(1) NOT NULL DEFAULT 0,
                     sent_at TIMESTAMP NULL,
+                    return_alert_sent TINYINT(1) NOT NULL DEFAULT 0,
+                    return_sent_at TIMESTAMP NULL,
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_eva_created (created_at)
                 ) ENGINE=InnoDB"
@@ -55,6 +58,34 @@ final class EofficeOpsService
                     INDEX idx_ela_created (created_at)
                 ) ENGINE=InnoDB"
             );
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS eoffice_finance_alerts (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    req_type ENUM('pengadaan','kasbon') NOT NULL,
+                    external_id BIGINT UNSIGNED NOT NULL,
+                    ref_number VARCHAR(120) NULL,
+                    requester_name VARCHAR(180) NULL,
+                    title VARCHAR(255) NULL,
+                    amount DECIMAL(15,2) NOT NULL DEFAULT 0,
+                    details_summary TEXT NULL,
+                    ref_date VARCHAR(64) NULL,
+                    req_status VARCHAR(60) NULL,
+                    alert_sent TINYINT(1) NOT NULL DEFAULT 0,
+                    sent_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY uq_efa_type_ext (req_type, external_id),
+                    INDEX idx_efa_created (created_at)
+                ) ENGINE=InnoDB"
+            );
+        }
+
+        // Ensure return_alert_sent columns exist on older eoffice_vehicle_alerts tables
+        try {
+            $col = Database::fetch("SHOW COLUMNS FROM eoffice_vehicle_alerts LIKE 'return_alert_sent'");
+            if (!$col) {
+                $pdo->exec('ALTER TABLE eoffice_vehicle_alerts ADD COLUMN return_alert_sent TINYINT(1) NOT NULL DEFAULT 0 AFTER sent_at, ADD COLUMN return_sent_at TIMESTAMP NULL AFTER return_alert_sent');
+            }
+        } catch (\Throwable) {
         }
     }
 
@@ -65,6 +96,18 @@ final class EofficeOpsService
 
         $rawLetEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'letter_alert_enabled' LIMIT 1");
         $letterEnabled = ($rawLetEn === false || $rawLetEn === null || $rawLetEn === '') ? $enabled : (int) $rawLetEn;
+
+        $rawRetEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'vehicle_return_alert_enabled' LIMIT 1");
+        $returnEnabled = ($rawRetEn === false || $rawRetEn === null || $rawRetEn === '') ? $enabled : (int) $rawRetEn;
+
+        $rawRecapEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'vehicle_recap_enabled' LIMIT 1");
+        $recapEnabled = ($rawRecapEn === false || $rawRecapEn === null || $rawRecapEn === '') ? 0 : (int) $rawRecapEn;
+
+        $recapTime = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'vehicle_recap_time' LIMIT 1") ?: '17:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $recapTime)) {
+            $recapTime = '17:00';
+        }
+        $recapLastSent = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'vehicle_recap_last_sent_date' LIMIT 1") ?: '');
 
         $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'vehicle_alert_group_jids' LIMIT 1") ?: '[]');
         $groups = json_decode($groupsRaw, true);
@@ -78,9 +121,33 @@ final class EofficeOpsService
         return [
             'enabled' => $enabled === 1,
             'letter_enabled' => $letterEnabled === 1,
+            'return_enabled' => $returnEnabled === 1,
+            'recap_enabled' => $recapEnabled === 1,
+            'recap_time' => $recapTime,
+            'recap_last_sent' => $recapLastSent,
             'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
             'phones_raw' => $phones,
             'last_poll' => $lastPoll,
+        ];
+    }
+
+    public static function getFinanceAlertConfig(): array
+    {
+        $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'finance_alert_enabled' LIMIT 1");
+        $enabled = ($rawEn === false || $rawEn === null || $rawEn === '') ? 0 : (int) $rawEn;
+
+        $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'finance_alert_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($groupsRaw, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'finance_alert_phones' LIMIT 1") ?: ''));
+
+        return [
+            'enabled' => $enabled === 1,
+            'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
+            'phones_raw' => $phones,
         ];
     }
 
@@ -107,23 +174,29 @@ final class EofficeOpsService
     }
 
     /**
-     * Poll ALL E-Office real-time alerts: Surat Masuk, Surat Keluar, and Penggunaan Kendaraan.
+     * Poll ALL E-Office real-time alerts: Surat Masuk/Keluar, Penggunaan & Pengembalian Kendaraan, Pengadaan/Kasbon, and Scheduled Vehicle Recap.
      */
     public static function pollAllAlerts(bool $sendAlerts = true): array
     {
         $vRes = self::pollVehicleUsage($sendAlerts);
         $lRes = self::pollNewLetters($sendAlerts);
+        $fRes = self::pollFinanceRequests($sendAlerts);
+        $recapSent = 0;
+        if ($sendAlerts) {
+            $rRes = self::sendVehicleRecap(false);
+            $recapSent = (int) ($rRes['sent'] ?? 0);
+        }
 
-        $totalSent = (int) ($vRes['alerts_sent'] ?? 0) + (int) ($lRes['alerts_sent'] ?? 0);
+        $totalSent = (int) ($vRes['alerts_sent'] ?? 0) + (int) ($lRes['alerts_sent'] ?? 0) + (int) ($fRes['alerts_sent'] ?? 0) + $recapSent;
         return [
-            'success' => !empty($vRes['success']) || !empty($lRes['success']),
-            'message' => "Cek E-Office selesai — Kendaraan baru: " . (int) ($vRes['new_count'] ?? 0)
-                . " (notif: " . (int) ($vRes['alerts_sent'] ?? 0) . "), "
-                . "Surat baru: " . (int) ($lRes['new_count'] ?? 0)
-                . " (notif: " . (int) ($lRes['alerts_sent'] ?? 0) . ").",
+            'success' => !empty($vRes['success']) || !empty($lRes['success']) || !empty($fRes['success']),
+            'message' => "Cek E-Office selesai — Kendaraan: " . (int) ($vRes['new_count'] ?? 0) . " baru (notif: " . (int) ($vRes['alerts_sent'] ?? 0) . "), "
+                . "Surat: " . (int) ($lRes['new_count'] ?? 0) . " baru (notif: " . (int) ($lRes['alerts_sent'] ?? 0) . "), "
+                . "Pengadaan/Kasbon: " . (int) ($fRes['new_count'] ?? 0) . " baru (notif: " . (int) ($fRes['alerts_sent'] ?? 0) . ").",
             'alerts_sent' => $totalSent,
             'vehicles' => $vRes,
             'letters' => $lRes,
+            'finance' => $fRes,
         ];
     }
 
@@ -682,7 +755,7 @@ final class EofficeOpsService
             return ['success' => false, 'message' => 'Tabel logbooks tidak ditemukan di database E-Office.', 'new_count' => 0, 'alerts_sent' => 0];
         }
 
-        $sql = 'SELECT id, vehicle_name, license_plate, driver_name, destination, purpose, description, log_date, date_end, time_start, time_end, total_km, status, created_at
+        $sql = 'SELECT id, vehicle_name, license_plate, driver_name, destination, purpose, description, log_date, date_end, time_start, time_end, total_km, toll_fee, vehicle_condition, status, created_at
                 FROM logbooks
                 ORDER BY id DESC LIMIT 30';
         $rows = $ePdo->query($sql)->fetchAll() ?: [];
@@ -728,6 +801,7 @@ final class EofficeOpsService
 
             $existing = Database::fetch('SELECT * FROM eoffice_vehicle_alerts WHERE loan_id = ? LIMIT 1', [$logId]);
             if ($existing) {
+                $wasNotReturned = empty($existing['end_datetime']);
                 if ($existing['loan_status'] !== $status || $existing['end_datetime'] !== ($endDt ?: null)) {
                     Database::update('eoffice_vehicle_alerts', [
                         'loan_status' => mb_substr($status, 0, 50),
@@ -745,6 +819,18 @@ final class EofficeOpsService
                         }
                     }
                 }
+                // Send return alert when vehicle just transitioned to returned (time_end filled)
+                if ($sendAlerts && $cfg['return_enabled'] && $hasReturned && empty($existing['return_alert_sent'])) {
+                    $logDateTs = strtotime((string) ($r['log_date'] ?? '')) ?: 0;
+                    if ($wasNotReturned || ($logDateTs > 0 && (time() - $logDateTs) <= 172800)) {
+                        $retRes = self::broadcastVehicleReturnAlert($existing, $r, $cfg, $waSettings);
+                        if ($retRes['sent'] > 0) {
+                            $alertsSent++;
+                        }
+                    } else {
+                        Database::update('eoffice_vehicle_alerts', ['return_alert_sent' => 1], 'id = ?', [(int) $existing['id']]);
+                    }
+                }
                 continue;
             }
 
@@ -759,6 +845,7 @@ final class EofficeOpsService
                 'end_datetime' => mb_substr($endDt, 0, 64) ?: null,
                 'loan_status' => mb_substr($status, 0, 50) ?: null,
                 'alert_sent' => $isFirstSeed ? 1 : 0,
+                'return_alert_sent' => ($isFirstSeed || $hasReturned) ? 1 : 0,
             ]);
             $newCount++;
 
@@ -841,10 +928,384 @@ final class EofficeOpsService
             . "_Notifikasi otomatis dari E-Office PMI Provinsi Jawa Tengah._";
     }
 
+    public static function broadcastVehicleReturnAlert(array $rec, array $rawLog = [], ?array $cfg = null, ?array $waSettings = null): array
+    {
+        $cfg = $cfg ?? self::getVehicleAlertConfig();
+        $waSettings = $waSettings ?? (Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: []);
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['sent' => 0, 'errors' => ['Belum ada grup atau nomor WA tujuan yang diatur.']];
+        }
+
+        $plate = !empty($rec['license_plate']) ? " (*{$rec['license_plate']}*)" : '';
+        $startStr = !empty($rec['start_datetime']) ? format_date_id((string) $rec['start_datetime'], true) : '-';
+        $endStr = !empty($rec['end_datetime']) ? format_date_id((string) $rec['end_datetime'], true) : format_date_id(date('Y-m-d H:i'), true);
+        $totalKm = (int) ($rawLog['total_km'] ?? 0);
+        $tollFee = (float) ($rawLog['toll_fee'] ?? 0);
+        $cond = trim((string) ($rawLog['vehicle_condition'] ?? ''));
+
+        $msg = "✅ *KENDARAAN SUDAH DIKEMBALIKAN — PMI JATENG* 🚗\n\n"
+            . "• *Kendaraan:* {$rec['vehicle_name']}{$plate}\n"
+            . "• *Pengguna:* {$rec['borrower_name']}\n"
+            . "• *Acara / Keperluan:* " . ($rec['purpose'] ?: '-') . "\n"
+            . "• *Tujuan:* " . ($rec['destination'] ?: '-') . "\n"
+            . "• *Berangkat:* {$startStr} WIB\n"
+            . "• *Kembali:* *{$endStr} WIB*\n"
+            . ($totalKm > 0 ? "• *Jarak Tempuh:* *{$totalKm} km*\n" : '')
+            . ($tollFee > 0 ? "• *Biaya Tol:* Rp " . number_format($tollFee, 0, ',', '.') . "\n" : '')
+            . ($cond !== '' ? "• *Kondisi Kendaraan:* {$cond}\n" : '')
+            . "• *Lihat Detail E-Office:* " . self::EOFFICE_URL . "\n\n"
+            . "_Notifikasi pengembalian otomatis dari E-Office PMI Provinsi Jawa Tengah._";
+
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => 'Notif Pengembalian Kendaraan',
+                'incoming_text' => '[Kendaraan Kembali #' . $rec['loan_id'] . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Vehicle Return',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Notifikasi pengembalian terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            Database::update('eoffice_vehicle_alerts', ['return_alert_sent' => 1, 'return_sent_at' => date('Y-m-d H:i:s')], 'id = ?', [(int) $rec['id']]);
+            AuditLogger::log('vehicle_return_alert_sent', 'administration', 'eoffice_vehicle_alert', (string) $rec['id'], "Notifikasi pengembalian {$rec['vehicle_name']} dikirim ke {$sent} tujuan WA");
+        }
+        return ['sent' => $sent, 'errors' => $errors];
+    }
+
+    public static function composeVehicleRecapMessage(): string
+    {
+        $ePdo = self::connectEoffice();
+        $todayId = format_date_id(date('Y-m-d'));
+        $rows = [];
+        if ($ePdo) {
+            try {
+                $rows = $ePdo->query(
+                    "SELECT vehicle_name, license_plate, driver_name, destination, purpose, description, log_date, time_start, time_end, total_km, status
+                     FROM logbooks
+                     WHERE log_date = CURDATE() OR (time_end IS NULL OR time_end = '' OR time_end = '00:00:00')
+                     ORDER BY log_date DESC, id DESC LIMIT 30"
+                )->fetchAll() ?: [];
+            } catch (\Throwable) {
+            }
+        }
+
+        if (empty($rows)) {
+            return "📊 *LAPORAN REKAP PENGGUNAAN KENDARAAN — PMI JATENG*\n"
+                . "📅 _{$todayId}_\n\n"
+                . "Belum ada catatan penggunaan kendaraan hari ini (seluruh kendaraan berada di markas).\n\n"
+                . "🔗 E-Office: " . self::EOFFICE_URL;
+        }
+
+        $totalTrips = count($rows);
+        $stillOut = 0;
+        $returnedCnt = 0;
+        $totalKmAll = 0;
+        $lines = [];
+        foreach ($rows as $i => $r) {
+            $rawEnd = trim((string) ($r['time_end'] ?? ''));
+            $isRet = ($rawEnd !== '' && $rawEnd !== '00:00:00' && $rawEnd !== '00:00');
+            if ($isRet) {
+                $returnedCnt++;
+            } else {
+                $stillOut++;
+            }
+            $km = (int) ($r['total_km'] ?? 0);
+            $totalKmAll += $km;
+            $plate = !empty($r['license_plate']) ? " ({$r['license_plate']})" : '';
+            $jamStart = substr((string) ($r['time_start'] ?? '-'), 0, 5);
+            $jamEnd = $isRet ? substr($rawEnd, 0, 5) : 'Belum kembali';
+            $purpose = trim((string) (($r['purpose'] ?? '') ?: ($r['description'] ?? '-')));
+            $stIcon = $isRet ? '✅ Kembali' : '🚗 Masih Digunakan';
+            $lines[] = ($i + 1) . ". *{$r['vehicle_name']}*{$plate} — {$stIcon}\n"
+                . "   👤 {$r['driver_name']} | 📍 " . ($r['destination'] ?: '-') . "\n"
+                . "   🎯 {$purpose}\n"
+                . "   🕒 {$jamStart} s/d {$jamEnd}" . ($km > 0 ? " | 🛣️ {$km} km" : '');
+        }
+
+        return "📊 *LAPORAN REKAP PENGGUNAAN KENDARAAN — PMI JATENG*\n"
+            . "📅 _{$todayId}_\n"
+            . "📌 Total: *{$totalTrips} perjalanan* | ✅ Kembali: *{$returnedCnt}* | 🚗 Belum Kembali: *{$stillOut}*"
+            . ($totalKmAll > 0 ? " | 🛣️ Total: *{$totalKmAll} km*" : '') . "\n\n"
+            . implode("\n\n", $lines)
+            . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+    }
+
+    public static function sendVehicleRecap(bool $force = false): array
+    {
+        $cfg = self::getVehicleAlertConfig();
+        if (!$force && !$cfg['recap_enabled']) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Laporan rekap kendaraan otomatis sedang nonaktif.'];
+        }
+        $today = date('Y-m-d');
+        if (!$force && $cfg['recap_last_sent'] === $today) {
+            return ['success' => true, 'sent' => 0, 'message' => 'Rekap kendaraan hari ini sudah terkirim.'];
+        }
+        if (!$force && date('H:i') < $cfg['recap_time']) {
+            return ['success' => true, 'sent' => 0, 'message' => "Menunggu jadwal rekap kendaraan ({$cfg['recap_time']} WIB)."];
+        }
+
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Belum ada grup atau nomor WA tujuan untuk rekap kendaraan.'];
+        }
+
+        $msg = self::composeVehicleRecapMessage();
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => 'Laporan Rekap Kendaraan',
+                'incoming_text' => '[Rekap Kendaraan ' . $today . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Vehicle Recap',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Rekap kendaraan terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            if (!$force) {
+                self::upsertSetting('vehicle_recap_last_sent_date', $today);
+            }
+            AuditLogger::log('vehicle_recap_sent', 'administration', 'eoffice_vehicle_alerts', $today, "Laporan rekap kendaraan dikirim ke {$sent} tujuan WA");
+            return ['success' => true, 'sent' => $sent, 'message' => "Laporan rekap kendaraan berhasil dikirim ke {$sent} tujuan WA!"];
+        }
+        return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim rekap kendaraan: ' . implode('; ', $errors)];
+    }
+
+    /**
+     * Poll Pengajuan Pengadaan (`pengadaan`) & Kasbon (`finance_requests`) in E-Office and broadcast WA alerts.
+     */
+    public static function pollFinanceRequests(bool $sendAlerts = true): array
+    {
+        self::ensureTableExists();
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['success' => false, 'message' => 'Database E-Office belum terhubung.', 'new_count' => 0, 'alerts_sent' => 0];
+        }
+
+        $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+        $cfg = self::getFinanceAlertConfig();
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $isFirstSeed = ((int) Database::fetchColumn('SELECT COUNT(*) FROM eoffice_finance_alerts')) === 0;
+
+        $newCount = 0;
+        $alertsSent = 0;
+        $items = [];
+
+        // 1. Pengajuan Pengadaan (`pengadaan` + `pengadaan_items`)
+        if (isset($tables['pengadaan'])) {
+            try {
+                $pRows = $ePdo->query(
+                    "SELECT p.id, p.nomor_pengajuan, p.tanggal_pengajuan, p.tanggal_digunakan, p.perihal, p.rincian,
+                            p.estimasi_biaya, p.kategori, p.status, p.created_at,
+                            COALESCE(NULLIF(u.fullname,''), u.username, 'Pemohon') AS requester_name
+                     FROM pengadaan p
+                     LEFT JOIN users u ON p.user_id = u.id
+                     ORDER BY p.id DESC LIMIT 20"
+                )->fetchAll() ?: [];
+
+                $itemsByPid = [];
+                if (!empty($pRows) && isset($tables['pengadaan_items'])) {
+                    $pIds = implode(',', array_map(fn($x) => (int) $x['id'], $pRows));
+                    foreach (($ePdo->query("SELECT pengadaan_id, uraian, jumlah, satuan, jumlah_harga FROM pengadaan_items WHERE pengadaan_id IN ({$pIds})")->fetchAll() ?: []) as $pi) {
+                        $itemsByPid[(int) $pi['pengadaan_id']][] = $pi;
+                    }
+                }
+
+                foreach ($pRows as $pr) {
+                    $pid = (int) $pr['id'];
+                    $detLines = [];
+                    foreach (array_slice($itemsByPid[$pid] ?? [], 0, 6) as $it) {
+                        $detLines[] = trim((string) $it['uraian']) . ' (' . $it['jumlah'] . ' ' . ($it['satuan'] ?: 'unit') . ' — Rp ' . number_format((float) $it['jumlah_harga'], 0, ',', '.') . ')';
+                    }
+                    $items[] = [
+                        'req_type' => 'pengadaan',
+                        'external_id' => $pid,
+                        'ref_number' => (string) ($pr['nomor_pengajuan'] ?: ('PGD-' . $pid)),
+                        'requester_name' => (string) ($pr['requester_name'] ?: '-'),
+                        'title' => (string) ($pr['perihal'] ?: 'Pengajuan Pengadaan'),
+                        'amount' => (float) ($pr['estimasi_biaya'] ?? 0),
+                        'details_summary' => !empty($detLines) ? implode("\n", $detLines) : trim((string) ($pr['rincian'] ?? '')),
+                        'ref_date' => (string) ($pr['tanggal_pengajuan'] ?: $pr['created_at']),
+                        'req_status' => (string) ($pr['status'] ?: 'pending'),
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        // 2. Pengajuan Kasbon / Keuangan (`finance_requests`)
+        if (isset($tables['finance_requests'])) {
+            try {
+                $fRows = $ePdo->query(
+                    "SELECT f.id, f.type, f.amount, f.description, f.details, f.status, f.created_at,
+                            COALESCE(NULLIF(u.fullname,''), u.username, 'Pemohon') AS requester_name
+                     FROM finance_requests f
+                     LEFT JOIN users u ON f.user_id = u.id
+                     ORDER BY f.id DESC LIMIT 20"
+                )->fetchAll() ?: [];
+
+                foreach ($fRows as $fr) {
+                    $fid = (int) $fr['id'];
+                    $detLines = [];
+                    $dec = json_decode((string) ($fr['details'] ?? ''), true);
+                    if (is_array($dec)) {
+                        foreach (array_slice($dec, 0, 6) as $d) {
+                            $nm = trim((string) ($d['name'] ?? $d['uraian'] ?? 'Item'));
+                            $am = (float) ($d['amount'] ?? $d['jumlah'] ?? 0);
+                            $detLines[] = $nm . ($am > 0 ? ' (Rp ' . number_format($am, 0, ',', '.') . ')' : '');
+                        }
+                    }
+                    $typeLbl = strtoupper((string) ($fr['type'] ?: 'KASBON'));
+                    $items[] = [
+                        'req_type' => 'kasbon',
+                        'external_id' => $fid,
+                        'ref_number' => $typeLbl . '-' . $fid,
+                        'requester_name' => (string) ($fr['requester_name'] ?: '-'),
+                        'title' => (string) ($fr['description'] ?: ('Pengajuan ' . $typeLbl)),
+                        'amount' => (float) ($fr['amount'] ?? 0),
+                        'details_summary' => implode("\n", $detLines),
+                        'ref_date' => (string) ($fr['created_at'] ?: date('Y-m-d')),
+                        'req_status' => (string) ($fr['status'] ?: 'pending'),
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        foreach ($items as $it) {
+            $existing = Database::fetch(
+                'SELECT * FROM eoffice_finance_alerts WHERE req_type = ? AND external_id = ? LIMIT 1',
+                [$it['req_type'], $it['external_id']]
+            );
+            if ($existing) {
+                if ($existing['req_status'] !== $it['req_status']) {
+                    Database::update('eoffice_finance_alerts', ['req_status' => mb_substr($it['req_status'], 0, 60)], 'id = ?', [(int) $existing['id']]);
+                }
+                if ($sendAlerts && $cfg['enabled'] && empty($existing['alert_sent'])) {
+                    $createdTs = strtotime((string) ($existing['created_at'] ?? '')) ?: 0;
+                    if ($createdTs === 0 || (time() - $createdTs) <= 86400) {
+                        $bRes = self::broadcastFinanceAlert($existing, $cfg, $waSettings);
+                        if ($bRes['sent'] > 0) {
+                            $alertsSent++;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            $id = Database::insert('eoffice_finance_alerts', [
+                'req_type' => $it['req_type'],
+                'external_id' => $it['external_id'],
+                'ref_number' => mb_substr($it['ref_number'], 0, 120),
+                'requester_name' => mb_substr($it['requester_name'], 0, 180),
+                'title' => mb_substr($it['title'], 0, 250),
+                'amount' => $it['amount'],
+                'details_summary' => $it['details_summary'] ?: null,
+                'ref_date' => mb_substr($it['ref_date'], 0, 64) ?: null,
+                'req_status' => mb_substr($it['req_status'], 0, 60),
+                'alert_sent' => $isFirstSeed ? 1 : 0,
+            ]);
+            $newCount++;
+
+            if ($sendAlerts && $cfg['enabled'] && !$isFirstSeed) {
+                $rec = Database::fetch('SELECT * FROM eoffice_finance_alerts WHERE id = ?', [$id]);
+                if ($rec) {
+                    $bRes = self::broadcastFinanceAlert($rec, $cfg, $waSettings);
+                    if ($bRes['sent'] > 0) {
+                        $alertsSent++;
+                    }
+                }
+            }
+        }
+
+        return ['success' => true, 'new_count' => $newCount, 'alerts_sent' => $alertsSent];
+    }
+
+    public static function broadcastFinanceAlert(array $rec, ?array $cfg = null, ?array $waSettings = null): array
+    {
+        $cfg = $cfg ?? self::getFinanceAlertConfig();
+        $waSettings = $waSettings ?? (Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: []);
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['sent' => 0, 'errors' => ['Belum ada grup atau nomor WA tujuan untuk Pengadaan & Kasbon.']];
+        }
+
+        $isPengadaan = ($rec['req_type'] ?? '') === 'pengadaan';
+        $header = $isPengadaan ? '🛒 *PENGAJUAN PENGADAAN BARU — E-OFFICE PMI JATENG*' : '💰 *PENGAJUAN KASBON BARU — E-OFFICE PMI JATENG*';
+        $tglStr = format_date_id((string) ($rec['ref_date'] ?: date('Y-m-d')));
+        $amtStr = 'Rp ' . number_format((float) ($rec['amount'] ?? 0), 0, ',', '.');
+        $detText = trim((string) ($rec['details_summary'] ?? ''));
+
+        $msg = "{$header}\n\n"
+            . "• *No. Pengajuan:* " . ($rec['ref_number'] ?: '-') . "\n"
+            . "• *Pemohon:* *{$rec['requester_name']}*\n"
+            . "• *Perihal / Keperluan:* *{$rec['title']}*\n"
+            . "• *Estimasi / Nominal:* *{$amtStr}*\n"
+            . "• *Tanggal:* {$tglStr}\n"
+            . "• *Status:* " . strtoupper(str_replace('_', ' ', (string) ($rec['req_status'] ?: 'PENDING'))) . "\n";
+        if ($detText !== '') {
+            $bullets = implode("\n", array_map(fn($l) => '   - ' . $l, preg_split('/\r?\n/', $detText) ?: []));
+            $msg .= "• *Rincian:*\n{$bullets}\n";
+        }
+        $msg .= "• *Proses / Approval di E-Office:* " . self::EOFFICE_URL . "\n\n"
+            . "_Notifikasi otomatis dari E-Office PMI Provinsi Jawa Tengah._";
+
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => $isPengadaan ? 'Notif Pengadaan E-Office' : 'Notif Kasbon E-Office',
+                'incoming_text' => '[' . ($isPengadaan ? 'Pengadaan' : 'Kasbon') . ' #' . $rec['external_id'] . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Finance Alert',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Notifikasi pengadaan/kasbon terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            Database::update('eoffice_finance_alerts', ['alert_sent' => 1, 'sent_at' => date('Y-m-d H:i:s')], 'id = ?', [(int) $rec['id']]);
+            AuditLogger::log('finance_alert_sent', 'administration', 'eoffice_finance_alert', (string) $rec['id'], "Notifikasi {$rec['req_type']} #{$rec['external_id']} dikirim ke {$sent} tujuan WA");
+        }
+        return ['sent' => $sent, 'errors' => $errors];
+    }
+
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pengadaan|kasbon|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -1005,9 +1466,34 @@ final class EofficeOpsService
             return $out . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
         }
 
-        // B. Penggunaan Kendaraan (Hanya kendaraan yang sedang digunakan / belum kembali, kecuali diminta "riwayat")
+        // B0. Pengajuan Pengadaan & Kasbon Terbaru
+        if (preg_match('/\b(pengadaan|kasbon)\b/i', $low)) {
+            self::pollFinanceRequests(false);
+            $onlyPeng = str_contains($low, 'pengadaan') && !str_contains($low, 'kasbon');
+            $onlyKas = str_contains($low, 'kasbon') && !str_contains($low, 'pengadaan');
+            $where = $onlyPeng ? "WHERE req_type = 'pengadaan'" : ($onlyKas ? "WHERE req_type = 'kasbon'" : '');
+            $rows = Database::fetchAll("SELECT * FROM eoffice_finance_alerts {$where} ORDER BY id DESC LIMIT 10");
+            if (empty($rows)) {
+                return "📋 *Pengajuan Pengadaan & Kasbon (E-Office)*\n\nBelum ada catatan pengajuan terbaru.\n🔗 " . self::EOFFICE_URL;
+            }
+            $lines = [];
+            foreach ($rows as $i => $r) {
+                $ico = $r['req_type'] === 'pengadaan' ? '🛒 Pengadaan' : '💰 Kasbon';
+                $amt = 'Rp ' . number_format((float) $r['amount'], 0, ',', '.');
+                $tglF = format_date_id((string) ($r['ref_date'] ?: date('Y-m-d')));
+                $lines[] = ($i + 1) . ". [{$ico}] *{$r['title']}* ({$r['ref_number']})\n"
+                    . "   👤 {$r['requester_name']} | 💵 *{$amt}*\n"
+                    . "   📅 {$tglF} | Status: *" . strtoupper(str_replace('_', ' ', (string) $r['req_status'])) . "*";
+            }
+            return "📋 *Pengajuan Pengadaan & Kasbon Terbaru — E-Office*\n\n" . implode("\n\n", $lines) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+        }
+
+        // B. Penggunaan Kendaraan (Rekap Harian, Riwayat, atau Hanya Kendaraan yang Belum Kembali)
         if (preg_match('/kendaraan|mobil\s+(dinas|dipakai|digunakan)/i', $low)) {
             self::pollVehicleUsage(false);
+            if (preg_match('/\b(rekap|laporan)\b/i', $low)) {
+                return self::composeVehicleRecapMessage();
+            }
             $askHistory = (bool) preg_match('/\b(riwayat|histori|history|semua\s+kendaraan)\b/i', $low);
 
             if ($askHistory) {
