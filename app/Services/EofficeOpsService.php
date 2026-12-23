@@ -85,6 +85,10 @@ final class EofficeOpsService
             if (!$col) {
                 $pdo->exec('ALTER TABLE eoffice_vehicle_alerts ADD COLUMN return_alert_sent TINYINT(1) NOT NULL DEFAULT 0 AFTER sent_at, ADD COLUMN return_sent_at TIMESTAMP NULL AFTER return_alert_sent');
             }
+            $dmCol = Database::fetch("SHOW COLUMNS FROM eoffice_letter_alerts LIKE 'delivery_method'");
+            if (!$dmCol) {
+                $pdo->exec('ALTER TABLE eoffice_letter_alerts ADD COLUMN delivery_method VARCHAR(120) NULL AFTER ref_date');
+            }
         } catch (\Throwable) {
         }
     }
@@ -239,10 +243,11 @@ final class EofficeOpsService
                 ? self::buildCoalesceCol($cols, ['sender', 'pengirim', 'sender_name', 'asal_surat', 'from_whom', 'dari'])
                 : self::buildCoalesceCol($cols, ['recipient', 'destination', 'tujuan', 'kepada', 'penerima', 'recipient_name', 'to_whom', 'target', 'addressed_to', 'instansi_tujuan', 'send_to', 'sent_to', 'receiver']);
             $subjCol = self::buildCoalesceCol($cols, ['subject', 'perihal', 'title', 'judul']);
+            $delivCol = self::buildCoalesceCol($cols, ['delivery_method', 'metode_pengiriman', 'pengiriman', 'via']);
 
             try {
                 $rows = $ePdo->query(
-                    "SELECT id, {$numCol} AS letter_number, {$partyCol} AS party_name, {$subjCol} AS subject, {$dateCol} AS ref_date
+                    "SELECT id, {$numCol} AS letter_number, {$partyCol} AS party_name, {$subjCol} AS subject, {$dateCol} AS ref_date, {$delivCol} AS delivery_method
                      FROM `{$tableName}` ORDER BY id DESC LIMIT 20"
                 )->fetchAll() ?: [];
             } catch (\Throwable) {
@@ -272,6 +277,7 @@ final class EofficeOpsService
                     continue;
                 }
 
+                $delivRaw = trim((string) ($r['delivery_method'] ?? ''));
                 $id = Database::insert('eoffice_letter_alerts', [
                     'letter_type' => $type,
                     'external_id' => $extId,
@@ -279,6 +285,7 @@ final class EofficeOpsService
                     'party_name' => mb_substr((string) ($r['party_name'] ?? '-'), 0, 200),
                     'subject' => mb_substr((string) ($r['subject'] ?? '-'), 0, 250),
                     'ref_date' => mb_substr((string) ($r['ref_date'] ?? ''), 0, 64) ?: null,
+                    'delivery_method' => ($delivRaw !== '' && $delivRaw !== '-') ? mb_substr($delivRaw, 0, 120) : null,
                     'alert_sent' => $isFirstSeed ? 1 : 0,
                 ]);
                 $newCount++;
@@ -312,10 +319,14 @@ final class EofficeOpsService
         $partyLabel = $isIn ? 'Pengirim' : 'Tujuan';
         $rawDate = trim((string) ($rec['ref_date'] ?? ''));
         $tglFormatted = format_date_id($rawDate !== '' ? $rawDate : date('Y-m-d'));
+        $delivLine = (!$isIn && !empty($rec['delivery_method']) && $rec['delivery_method'] !== '-')
+            ? "• *Pengiriman Melalui:* {$rec['delivery_method']}\n"
+            : '';
         $msg = "{$title}\n\n"
             . "• *No. Surat:* " . ($rec['letter_number'] ?: '-') . "\n"
             . "• *{$partyLabel}:* " . ($rec['party_name'] ?: '-') . "\n"
             . "• *Perihal:* " . ($rec['subject'] ?: '-') . "\n"
+            . $delivLine
             . "• *Tanggal:* {$tglFormatted}\n"
             . "• *Lihat Detail E-Office:* " . self::EOFFICE_URL . "\n\n"
             . "_Notifikasi otomatis dari E-Office PMI Provinsi Jawa Tengah._";
@@ -386,11 +397,12 @@ final class EofficeOpsService
             $numCol = isset($cols['letter_number']) ? 'letter_number' : (isset($cols['nomor_surat']) ? 'nomor_surat' : "'-'");
             $recCol = self::buildCoalesceCol($cols, ['recipient', 'destination', 'tujuan', 'kepada', 'penerima', 'recipient_name', 'to_whom', 'target', 'addressed_to', 'instansi_tujuan', 'send_to', 'sent_to', 'receiver']);
             $subjCol = self::buildCoalesceCol($cols, ['subject', 'perihal', 'title', 'judul']);
+            $delivCol = self::buildCoalesceCol($cols, ['delivery_method', 'metode_pengiriman', 'pengiriman', 'via']);
             $statCol = isset($cols['status']) ? 'status' : "'-'";
 
-            $sql = "SELECT id, {$numCol} AS letter_number, {$recCol} AS recipient, {$subjCol} AS subject, {$statCol} AS status, {$dateCol} AS ref_date
+            $sql = "SELECT id, {$numCol} AS letter_number, {$recCol} AS recipient, {$subjCol} AS subject, {$delivCol} AS delivery_method, {$statCol} AS status, {$dateCol} AS ref_date
                     FROM letters_outgoing
-                    WHERE DATE({$dateCol}) = CURDATE()
+                    WHERE DATE({$dateCol}) = CURDATE() OR DATE(created_at) = CURDATE()
                     ORDER BY id DESC LIMIT 25";
             try {
                 $outgoing = $ePdo->query($sql)->fetchAll() ?: [];
@@ -1565,7 +1577,12 @@ final class EofficeOpsService
             if ($cnt === 0) {
                 $parts[] = "📤 *Surat Keluar Hari Ini ({$tgl}):* *0 surat*";
             } else {
-                $lines = array_map(fn($s, $i) => ($i + 1) . ". *{$s['subject']}*\n   No: {$s['letter_number']} | Tujuan: {$s['recipient']}", $data['outgoing'], array_keys($data['outgoing']));
+                $lines = array_map(
+                    fn($s, $i) => ($i + 1) . ". *{$s['subject']}*\n   No: {$s['letter_number']} | Tujuan: {$s['recipient']}"
+                        . (!empty($s['delivery_method']) && $s['delivery_method'] !== '-' ? " | Via: {$s['delivery_method']}" : ''),
+                    $data['outgoing'],
+                    array_keys($data['outgoing'])
+                );
                 $parts[] = "📤 *Surat Keluar Hari Ini ({$tgl} — {$cnt} surat):*\n" . implode("\n", $lines);
             }
         }

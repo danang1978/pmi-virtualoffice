@@ -85,7 +85,12 @@
               <?php foreach ($letters['outgoing'] as $out): ?>
               <tr>
                 <td class="small text-nowrap fw-semibold"><?= e((string) ($out['letter_number'] ?? '-')) ?></td>
-                <td class="small"><?= e((string) ($out['recipient'] ?? '-')) ?></td>
+                <td class="small">
+                  <?= e((string) ($out['recipient'] ?? '-')) ?>
+                  <?php if (!empty($out['delivery_method']) && $out['delivery_method'] !== '-'): ?>
+                    <div><span class="badge bg-info-subtle text-dark"><?= e((string) $out['delivery_method']) ?></span></div>
+                  <?php endif; ?>
+                </td>
                 <td class="small"><?= e((string) ($out['subject'] ?? '-')) ?></td>
                 <td class="text-end text-nowrap"><a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2" title="Buka detail di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a></td>
               </tr>
