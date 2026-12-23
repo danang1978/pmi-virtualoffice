@@ -129,6 +129,9 @@ $modOn = fn(string $key): bool => empty($mods) || in_array($key, $mods, true);
       <a href="<?= e(url('/wa-chatbot')) ?>" class="sidebar-link <?= $activeMenu === 'wa-chatbot' ? 'active' : '' ?>">
         <i class="fa-brands fa-whatsapp"></i><span>WhatsApp AI Chatbot</span>
       </a>
+      <a href="<?= e(url('/wa-services')) ?>" class="sidebar-link <?= $activeMenu === 'wa-services' ? 'active' : '' ?>">
+        <i class="fa-solid fa-list-check"></i><span>Menu Layanan WA</span>
+      </a>
       <?php endif; ?>
       <?php endif; ?>
 

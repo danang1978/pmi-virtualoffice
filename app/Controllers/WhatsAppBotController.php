@@ -232,8 +232,72 @@ final class WhatsAppBotController
         ]);
 
         AuditLogger::log('wa_bot_response_created', 'wa_chatbot', 'wa_bot_response', (string) $id, "Menambahkan jawaban tabel WA: {$title}");
-        flash('success', "Aturan jawaban tabel \"{$title}\" berhasil disimpan.");
-        Response::redirect('/wa-chatbot');
+        flash('success', "Menu layanan \"{$title}\" berhasil disimpan.");
+        $redir = (string) $request->input('redirect_to', '/wa-chatbot');
+        Response::redirect(in_array($redir, ['/wa-services', '/wa-chatbot'], true) ? $redir : '/wa-chatbot');
+    }
+
+    public function serviceMenus(Request $request): void
+    {
+        $responses = Database::fetchAll('SELECT * FROM wa_bot_responses ORDER BY priority DESC, id ASC');
+        $menuPreview = self::buildDynamicServiceMenuReply();
+
+        View::render('Communication/wa_service_menus', [
+            'pageTitle' => 'Menu Layanan & Kata Kunci WhatsApp',
+            'activeMenu' => 'wa-services',
+            'breadcrumbs' => [
+                ['label' => 'Communication', 'url' => url('/wa-chatbot')],
+                ['label' => 'Menu Layanan WA', 'url' => url('/wa-services')],
+            ],
+            'responses' => $responses,
+            'menuPreview' => $menuPreview,
+        ]);
+    }
+
+    public function toggleResponse(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $row = Database::fetch('SELECT id, title, is_active FROM wa_bot_responses WHERE id = ?', [$id]);
+        if ($row) {
+            $next = !empty($row['is_active']) ? 0 : 1;
+            Database::update('wa_bot_responses', ['is_active' => $next], 'id = ?', [$id]);
+            AuditLogger::log('wa_bot_response_toggled', 'wa_chatbot', 'wa_bot_response', (string) $id, "Menu layanan \"{$row['title']}\" diubah menjadi " . ($next ? 'Aktif' : 'Nonaktif'));
+            flash('success', "Menu layanan \"{$row['title']}\" sekarang " . ($next ? 'AKTIF' : 'NONAKTIF') . '.');
+        }
+        $redir = (string) $request->input('redirect_to', '/wa-services');
+        Response::redirect(in_array($redir, ['/wa-services', '/wa-chatbot'], true) ? $redir : '/wa-services');
+    }
+
+    public static function buildDynamicServiceMenuReply(): string
+    {
+        $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
+        $activeRules = Database::fetchAll('SELECT title, keywords, source_type FROM wa_bot_responses WHERE is_active = 1 ORDER BY priority DESC, id ASC LIMIT 25');
+
+        $lines = [];
+        $no = 1;
+        foreach ($activeRules as $r) {
+            $kws = array_values(array_filter(array_map('trim', explode(',', (string) ($r['keywords'] ?? '')))));
+            $sampleKw = !empty($kws) ? implode(' / ', array_slice($kws, 0, 2)) : '-';
+            $lines[] = "{$no}. *{$r['title']}*\n   👉 Ketik: `{$sampleKw}`";
+            $no++;
+        }
+
+        $msg = "📋 *MENU LAYANAN OTOMATIS — {$orgName}*\n"
+            . "_Silakan ketik salah satu kata kunci di bawah ini (di grup awali dengan *PMI* atau *@mention*):_\n\n";
+
+        if (!empty($lines)) {
+            $msg .= "*📌 Menu Layanan Terdaftar:*\n" . implode("\n", $lines) . "\n\n";
+        }
+
+        $msg .= "*⚡ Layanan Real-Time & Humas AI:*\n"
+            . "• *Stok Darah & Mobile Unit (36 UDD):* `stok darah` / `jadwal mobile unit` / `alamat udd`\n"
+            . "• *Layanan Mobil Jenazah (MJ):* `layanan mobil jenazah`\n"
+            . "• *Info Gempa BMKG & Cuaca:* `info gempa` / `cuaca hari ini`\n"
+            . "• *E-Office Internal:* `presensi hari ini` / `data dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
+            . "• *Buat Konten Humas:* `buatkan caption medsos ...` / `buatkan rilis ...` / `buatkan laporan kegiatan ...` / `template undangan` / `template pengumuman`\n\n"
+            . "_Untuk menambah/mengubah menu layanan di atas, buka Dashboard → Menu Layanan WA._";
+
+        return $msg;
     }
 
     public function updateResponse(Request $request): void
@@ -251,8 +315,9 @@ final class WhatsAppBotController
             'is_active' => isset($request->body['is_active']) ? 1 : 0,
         ], 'id = ?', [$id]);
         AuditLogger::log('wa_bot_response_updated', 'wa_chatbot', 'wa_bot_response', (string) $id, "Memperbarui jawaban tabel WA #{$id}");
-        flash('success', 'Aturan jawaban tabel berhasil diperbarui.');
-        Response::redirect('/wa-chatbot');
+        flash('success', 'Menu layanan berhasil diperbarui.');
+        $redir = (string) $request->input('redirect_to', '/wa-chatbot');
+        Response::redirect(in_array($redir, ['/wa-services', '/wa-chatbot'], true) ? $redir : '/wa-chatbot');
     }
 
     public function deleteResponse(Request $request): void
@@ -260,8 +325,9 @@ final class WhatsAppBotController
         $id = (int) $request->param('id');
         Database::execute('DELETE FROM wa_bot_responses WHERE id = ?', [$id]);
         AuditLogger::log('wa_bot_response_deleted', 'wa_chatbot', 'wa_bot_response', (string) $id, "Menghapus jawaban tabel WA #{$id}");
-        flash('success', 'Aturan jawaban tabel dihapus.');
-        Response::redirect('/wa-chatbot');
+        flash('success', 'Menu layanan dihapus.');
+        $redir = (string) $request->input('redirect_to', '/wa-chatbot');
+        Response::redirect(in_array($redir, ['/wa-services', '/wa-chatbot'], true) ? $redir : '/wa-chatbot');
     }
 
     public function sendManualMessage(Request $request): void
@@ -536,6 +602,13 @@ final class WhatsAppBotController
                         ['message' => ['role' => 'assistant', 'content' => $tableHit['reply_text']]],
                     ],
                 ];
+            }
+
+            // Dynamic Service Menu ("menu", "layanan", "daftar layanan", "bantuan", "help") if not overridden by a custom table rule
+            if (preg_match('/^(menu|menu\s+layanan|daftar\s+layanan|layanan|bantuan|help|fitur|perintah)$/iu', $earlyText)) {
+                $menuReply = self::buildDynamicServiceMenuReply();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $menuReply, false, 'Menu Layanan WA', 'replied', 'Menampilkan daftar menu layanan otomatis');
+                return $this->buildCommandResponse($chatType, $menuReply, 'Menu Layanan WA');
             }
 
             if ($engineMode === 'table_only') {
