@@ -45,6 +45,7 @@ final class WhatsAppBotController
 
         $baseUrl = rtrim((string) Env::get('APP_URL', url('/')), '/');
         $adminWaPhones = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'wa_admin_phones' LIMIT 1") ?: '');
+        $internalWaPhones = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'wa_internal_phones' LIMIT 1") ?: '');
 
         View::render('Communication/wa_chatbot', [
             'pageTitle' => 'WhatsApp AI Chatbot — Pengaturan Grup & Personal',
@@ -55,6 +56,7 @@ final class WhatsAppBotController
             ],
             'settings' => $settings,
             'adminWaPhones' => $adminWaPhones,
+            'internalWaPhones' => $internalWaPhones,
             'hasToken' => $hasToken,
             'hasHmac' => $hasHmac,
             'rules' => $rules,
@@ -124,18 +126,11 @@ final class WhatsAppBotController
 
         // Save authorized Admin WA numbers (for destructive/admin WA commands like hapus data)
         if (array_key_exists('admin_wa_phones', $b)) {
-            $adminPhonesVal = trim((string) $b['admin_wa_phones']);
-            $setRow = Database::fetch("SELECT id FROM settings WHERE setting_key = 'wa_admin_phones' LIMIT 1");
-            if ($setRow) {
-                Database::update('settings', ['setting_value' => $adminPhonesVal, 'updated_by' => Auth::id()], 'id = ?', [(int) $setRow['id']]);
-            } else {
-                Database::insert('settings', [
-                    'setting_group' => 'wa_chatbot',
-                    'setting_key' => 'wa_admin_phones',
-                    'setting_value' => $adminPhonesVal,
-                    'updated_by' => Auth::id(),
-                ]);
-            }
+            MorningGreetingService::upsertSetting('wa_admin_phones', trim((string) $b['admin_wa_phones']), Auth::id());
+        }
+        // Save additional Internal WA numbers (besides employees table & WA groups)
+        if (array_key_exists('internal_wa_phones', $b)) {
+            MorningGreetingService::upsertSetting('wa_internal_phones', trim((string) $b['internal_wa_phones']), Auth::id());
         }
 
         AuditLogger::log('wa_bot_settings_updated', 'wa_chatbot', 'wa_bot_settings', '1', 'Memperbarui pengaturan WhatsApp AI Chatbot (Grup & Personal)');
@@ -302,10 +297,17 @@ final class WhatsAppBotController
         Response::redirect(in_array($redir, ['/wa-services', '/wa-chatbot'], true) ? $redir : '/wa-services');
     }
 
-    public static function buildDynamicServiceMenuReply(): string
+    public static function buildDynamicServiceMenuReply(bool $isInternal = true): string
     {
         $cfg = self::getMainMenuConfig();
+        $internalOnlySources = ['db_employees', 'db_tasks', 'db_info_verified', 'db_agendas'];
         $activeRules = Database::fetchAll('SELECT title, keywords, source_type FROM wa_bot_responses WHERE is_active = 1 ORDER BY priority DESC, id ASC LIMIT 25');
+        if (!$isInternal) {
+            $activeRules = array_values(array_filter(
+                $activeRules,
+                fn($r) => !in_array((string) ($r['source_type'] ?? ''), $internalOnlySources, true)
+            ));
+        }
 
         $lines = [];
         $no = 1;
@@ -320,17 +322,19 @@ final class WhatsAppBotController
 
         if (!empty($lines)) {
             $msg .= "*📌 DAFTAR MENU LAYANAN:*\n" . implode("\n", $lines);
-        } else {
-            $msg .= "_Belum ada item menu layanan custom yang aktif._";
         }
 
         if ($cfg['show_builtin']) {
-            $msg .= "\n\n*⚡ LAYANAN REAL-TIME & HUMAS AI:*\n"
+            $msg .= (!empty($lines) ? "\n\n" : '') . "*⚡ LAYANAN PUBLIK REAL-TIME PMI JATENG:*\n"
                 . "• *Stok Darah & Mobile Unit (36 UDD):* `stok darah` / `jadwal mobile unit` / `alamat udd`\n"
                 . "• *Layanan Mobil Jenazah (MJ):* `layanan mobil jenazah`\n"
-                . "• *Info Gempa BMKG & Cuaca:* `info gempa` / `cuaca hari ini`\n"
-                . "• *E-Office Internal:* `presensi hari ini` / `data dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
-                . "• *Buat Konten Humas:* `buatkan caption medsos ...` / `buatkan rilis ...` / `buatkan laporan kegiatan ...` / `template undangan` / `template pengumuman`";
+                . "• *Info Gempa BMKG & Cuaca:* `info gempa` / `cuaca hari ini`";
+
+            if ($isInternal) {
+                $msg .= "\n\n*🏢 LAYANAN INTERNAL E-OFFICE & HUMAS:*\n"
+                    . "• *E-Office Internal:* `presensi hari ini` / `data dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
+                    . "• *Buat Konten Humas:* `buatkan caption medsos ...` / `buatkan rilis ...` / `buatkan laporan kegiatan ...` / `template undangan` / `template pengumuman`";
+            }
         }
 
         if ($cfg['footer'] !== '') {
@@ -563,16 +567,25 @@ final class WhatsAppBotController
             return $adminResult;
         }
 
-        // 2.6. LAYER 0.5 — Pembuatan & Revisi Konten Humas via WA (Caption Medsos, Laporan Kegiatan, Rilis / Siaran Pers)
-        // Must run BEFORE table/UDD/BMKG/E-Office matchers so topics mentioning "donor darah", "gempa", "dinas luar", etc. aren't hijacked!
+        // Resolve sender identity & Internal vs Public access level
+        // Internal = Group WA, terdaftar di Data Pegawai/Pengurus/Relawan, Admin WA, atau Nomor WA Internal Tambahan
         $earlyClean = $this->stripInvisibleAndPrefixes($content, $settings);
         $earlyText = $earlyClean !== '' ? $earlyClean : $content;
+        $senderCandidatesEarly = $this->extractSenderIdentifiers($senderPhone, $data);
+        $senderEmpEarly = $this->resolveSenderEmployee($senderPhone, $senderName, $data);
+        $isInternal = $this->isInternalAuthorized($isGroup, $senderEmpEarly, $senderCandidatesEarly);
+
+        // 2.6. LAYER 0.5 — Pembuatan & Revisi Konten Humas via WA (Khusus Internal PMI)
         $revisionInst = WaContentGeneratorService::detectRevisionIntent($earlyText);
         if ($revisionInst !== null) {
+            if (!$isInternal) {
+                $pubMsg = $this->buildPublicOnlyNotice();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari Revisi Konten Internal');
+                return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
+            }
             $agentEarly = !empty($settings['ai_agent_id'])
                 ? Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']])
                 : null;
-            $senderEmpEarly = $this->resolveSenderEmployee($senderPhone, $senderName, $data);
             $revRes = WaContentGeneratorService::reviseLastDraft($revisionInst, $chatJid, $settings, $agentEarly, $senderEmpEarly, $senderName);
             $this->logMessage(
                 $extMsgId,
@@ -592,10 +605,14 @@ final class WhatsAppBotController
 
         $contentIntent = WaContentGeneratorService::detectIntent($earlyText);
         if ($contentIntent !== null) {
+            if (!$isInternal) {
+                $pubMsg = $this->buildPublicOnlyNotice();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari Generator Konten Internal');
+                return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
+            }
             $agentEarly = !empty($settings['ai_agent_id'])
                 ? Database::fetch('SELECT * FROM ai_agents WHERE id = ? AND is_active = 1', [(int) $settings['ai_agent_id']])
                 : null;
-            $senderEmpEarly = $this->resolveSenderEmployee($senderPhone, $senderName, $data);
             $genRes = WaContentGeneratorService::generate($contentIntent, $settings, $agentEarly, $senderEmpEarly, $senderName, $chatType, $data);
             $this->logMessage(
                 $extMsgId,
@@ -619,17 +636,21 @@ final class WhatsAppBotController
             $lowMenuCheck = mb_strtolower(trim($earlyText));
             $menuKeywords = array_values(array_filter(array_map(fn($k) => mb_strtolower(trim($k)), explode(',', $mainMenuCfg['keywords']))));
             if ($lowMenuCheck !== '' && in_array($lowMenuCheck, $menuKeywords, true)) {
-                $menuReply = self::buildDynamicServiceMenuReply();
-                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $menuReply, false, 'Menu Utama WA', 'replied', 'Menampilkan Sapaan & Menu Utama Layanan');
+                $menuReply = self::buildDynamicServiceMenuReply($isInternal);
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $menuReply, false, 'Menu Utama WA', 'replied', $isInternal ? 'Menu Utama (Internal)' : 'Menu Utama (Publik)');
                 return $this->buildCommandResponse($chatType, $menuReply, 'Menu Utama WA');
             }
         }
 
-        // Support replying with menu number ("1", "2", "3"...) corresponding to active wa_bot_responses order
+        // Support replying with menu number ("1", "2", "3"...) corresponding to active wa_bot_responses order (filtered for public)
+        $internalOnlySources = ['db_employees', 'db_tasks', 'db_info_verified', 'db_agendas'];
         if (preg_match('/^(\d{1,2})$/', trim($earlyText), $nm)) {
             $idx = (int) $nm[1];
             if ($idx >= 1 && $idx <= 25) {
                 $activeList = Database::fetchAll('SELECT * FROM wa_bot_responses WHERE is_active = 1 ORDER BY priority DESC, id ASC LIMIT 25');
+                if (!$isInternal) {
+                    $activeList = array_values(array_filter($activeList, fn($r) => !in_array((string) ($r['source_type'] ?? ''), $internalOnlySources, true)));
+                }
                 if (isset($activeList[$idx - 1])) {
                     $chosen = $activeList[$idx - 1];
                     $replyText = $this->renderTableSource($chosen, $earlyText);
@@ -643,6 +664,11 @@ final class WhatsAppBotController
         if ($engineMode !== 'ai_only') {
             $tableHit = $this->matchTableResponse($content, $chatType);
             if ($tableHit !== null) {
+                if (!$isInternal && in_array((string) ($tableHit['source_type'] ?? ''), $internalOnlySources, true)) {
+                    $pubMsg = $this->buildPublicOnlyNotice();
+                    $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari data internal: ' . $tableHit['title']);
+                    return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
+                }
                 $this->logMessage(
                     $extMsgId,
                     $chatType,
@@ -807,8 +833,13 @@ final class WhatsAppBotController
             return $this->buildCommandResponse($chatType, $eqReply, 'BMKG TEWS Real-Time');
         }
 
-        // 3.46. SURAT MASUK / KELUAR HARI INI, PRESENSI & PENGGUNAAN KENDARAAN E-OFFICE
+        // 3.46. SURAT MASUK / KELUAR HARI INI, PRESENSI, DINAS LUAR, KENDARAAN & PENGADAAN/KASBON E-OFFICE (Khusus Internal PMI)
         if (EofficeOpsService::isLettersOrVehicleQuery($cleanQuestion)) {
+            if (!$isInternal) {
+                $pubMsg = $this->buildPublicOnlyNotice();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari data internal E-Office');
+                return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
+            }
             $eoReply = EofficeOpsService::answerWhatsAppQuery($cleanQuestion, $senderEmployee);
             if ($eoReply !== null) {
                 $this->logMessage(
@@ -891,7 +922,7 @@ final class WhatsAppBotController
                 . ($ubs !== '' ? "Unit/Bagian/Seksi: {$ubs}\n" : '')
                 . "Status: " . (!empty($senderEmployee['is_active']) ? 'Aktif' : 'Nonaktif') . "\n";
         }
-        if (!empty($settings['use_verified_info'])) {
+        if ($isInternal && !empty($settings['use_verified_info'])) {
             $verifiedInfos = Database::fetchAll(
                 "SELECT report_type, title, location, summary, incident_date FROM info_reports
                  WHERE deleted_at IS NULL AND verification_status IN ('verified','published_ready')
@@ -903,6 +934,12 @@ final class WhatsAppBotController
                     $extraContext .= "- [{$vi['report_type']}] {$vi['title']} ({$vi['location']}, {$vi['incident_date']}): {$vi['summary']}\n";
                 }
             }
+        }
+        if (!$isInternal) {
+            $sysPrompt .= "\n\nATURAN AKSES MASYARAKAT UMUM:\n"
+                . "- Pengguna ini adalah MASYARAKAT UMUM (bukan pegawai/pengurus internal).\n"
+                . "- DILARANG memberikan data internal (presensi pegawai, daftar pegawai/pengurus, surat dinas, kendaraan dinas, dinas luar, kasbon/pengadaan).\n"
+                . "- Layani dengan ramah untuk kebutuhan publik PMI: donor darah/UDD, layanan mobil jenazah, info gempa/cuaca, kepalangmerahan, dan berita publik.\n";
         }
 
         // Inject Admin WA verified corrections (koreksi/ralat) so AI never repeats corrected mistakes
@@ -1538,6 +1575,52 @@ final class WhatsAppBotController
         return false;
     }
 
+    /**
+     * Determine whether sender is authorized to view internal PMI operational data
+     * (Presensi, Dinas Luar, Kendaraan, Surat, Pengadaan/Kasbon, Pegawai, Humas Generator).
+     * Allowed: WA Groups, any employee/pengurus/relawan in `employees`, Admin WA, or `wa_internal_phones`.
+     */
+    private function isInternalAuthorized(bool $isGroup, ?array $senderEmployee, array $senderCandidates): bool
+    {
+        if ($isGroup || $senderEmployee !== null) {
+            return true;
+        }
+        if ($this->isAuthorizedAdminSender($senderCandidates)) {
+            return true;
+        }
+
+        $configured = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'wa_internal_phones' LIMIT 1") ?: '');
+        if ($configured !== '' && !empty($senderCandidates)) {
+            $allowed = [];
+            foreach ((preg_split('/[\s,;]+/', $configured) ?: []) as $p) {
+                $digits = preg_replace('/[^0-9]/', '', trim($p)) ?? '';
+                if ($digits !== '' && strlen($digits) >= 6) {
+                    $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+                    $allowed[$norm] = true;
+                    $allowed[$digits] = true;
+                }
+            }
+            foreach ($senderCandidates as $cand) {
+                if (isset($allowed[(string) $cand])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private function buildPublicOnlyNotice(): string
+    {
+        $orgName = (string) (View::loadSettings()['organization_name'] ?? 'PMI Provinsi Jawa Tengah');
+        return "🔒 *Informasi Internal {$orgName}*\n\n"
+            . "Maaf, informasi tersebut bersifat internal dan hanya dapat diakses oleh Pegawai, Pengurus, atau melalui Grup WhatsApp resmi {$orgName}.\n\n"
+            . "Untuk masyarakat umum, saya siap membantu layanan berikut:\n"
+            . "• 🩸 *Stok Darah & Jadwal Mobile Unit (36 UDD Se-Jateng)* — ketik `stok darah`, `jadwal mobile unit`, atau `alamat udd`\n"
+            . "• 🚑 *Layanan Mobil Jenazah (MJ)* — ketik `layanan mobil jenazah`\n"
+            . "• 🌋 *Info Gempa BMKG & Cuaca* — ketik `info gempa` atau `cuaca`\n"
+            . "• 📋 *Menu Layanan Umum* — ketik `menu`";
+    }
+
     private function findEmployeesByName(string $target, string $typeFilter = ''): array
     {
         $typeSql = in_array($typeFilter, ['pegawai', 'pengurus'], true) ? " AND person_type = '{$typeFilter}'" : '';
@@ -1625,6 +1708,7 @@ final class WhatsAppBotController
                 ];
                 return [
                     'title' => $r['title'],
+                    'source_type' => $r['source_type'],
                     'source_label' => $labels[$r['source_type']] ?? $r['source_type'],
                     'reply_text' => $reply,
                 ];

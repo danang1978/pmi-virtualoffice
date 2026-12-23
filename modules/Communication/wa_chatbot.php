@@ -151,8 +151,12 @@
               <label class="form-check-label small fw-semibold" for="waInfo">Sertakan data Information Center (Posko/Logistik) terverifikasi terbaru</label>
             </div>
             <div class="border-top pt-2">
-              <label class="form-label small fw-semibold text-danger mb-1"><i class="fa-solid fa-shield-halved me-1"></i>Nomor WA Admin (Izin Perintah Hapus / Nonaktifkan Data)</label>
-              <input type="text" name="admin_wa_phones" class="form-control form-control-sm" value="<?= e($adminWaPhones ?? '') ?>" placeholder="cth: 62818296667, 6281234567890">
+              <label class="form-label small fw-semibold text-danger mb-1"><i class="fa-solid fa-shield-halved me-1"></i>Nomor WA Admin (Izin Hapus/Koreksi/Share ke Grup)</label>
+              <input type="text" name="admin_wa_phones" class="form-control form-control-sm mb-2" value="<?= e($adminWaPhones ?? '') ?>" placeholder="cth: 62818296667, 6281234567890">
+              <label class="form-label small fw-semibold text-primary mb-1"><i class="fa-solid fa-user-lock me-1"></i>Nomor WA Akses Internal Tambahan (Opsional)</label>
+              <input type="text" name="internal_wa_phones" class="form-control form-control-sm" value="<?= e($internalWaPhones ?? '') ?>" placeholder="cth: 62811xxx, 62812xxx">
+              <div class="form-text" style="font-size:0.74rem;">Data internal (Presensi, Dinas Luar, Kendaraan, Surat, Pengadaan/Kasbon, Pegawai) otomatis hanya dijawab untuk <strong>Grup WA</strong>, <strong>nomor di Data Pegawai/Pengurus</strong>, <strong>Admin WA</strong>, dan nomor tambahan di atas. Masyarakat umum hanya melihat layanan publik.</div>
+            </div>
               <div class="form-text" style="font-size:0.74rem;">
                 Pisahkan dengan koma. Hanya nomor ini (dan nomor HP akun Administrator/Kepala Bagian) yang boleh menjalankan perintah WA:
                 <code>hapus data &lt;nama&gt;</code>, <code>nonaktifkan data &lt;nama&gt;</code>, <code>aktifkan data &lt;nama&gt;</code>.
