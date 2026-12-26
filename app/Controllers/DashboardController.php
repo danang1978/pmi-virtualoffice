@@ -10,6 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\DailyAgendaBroadcastService;
+use App\Services\EofficeOpsService;
 use App\Services\MorningGreetingService;
 
 final class DashboardController
@@ -99,6 +100,31 @@ final class DashboardController
         ];
         $waGroups = WhatsAppBotController::getKnownGroups();
 
+        // Ringkasan Operasional E-Office & Status Otomasi WA (ringan dari tabel lokal)
+        $pendingApprovalsCount = 0;
+        $activeVehiclesCount = 0;
+        try {
+            $pendingApprovalsCount = (int) Database::fetchColumn('SELECT COUNT(*) FROM eoffice_approval_alerts WHERE needs_approval = 1');
+        } catch (\Throwable) {
+        }
+        try {
+            $activeVehiclesCount = (int) Database::fetchColumn(
+                "SELECT COUNT(*) FROM eoffice_vehicle_alerts
+                 WHERE (end_datetime IS NULL OR end_datetime = '')
+                   AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%kembali%'
+                   AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%returned%'
+                   AND LOWER(COALESCE(loan_status, '')) NOT LIKE '%selesai%'"
+            );
+        } catch (\Throwable) {
+        }
+        $eofficeOpsStatus = [
+            'pending_approvals' => $pendingApprovalsCount,
+            'active_vehicles' => $activeVehiclesCount,
+            'vehicle_alert' => EofficeOpsService::getVehicleAlertConfig(),
+            'approval_alert' => EofficeOpsService::getApprovalAlertConfig(),
+            'attendance_recap' => EofficeOpsService::getAttendanceRecapConfig(),
+        ];
+
         View::render('Dashboard/command_center', [
             'pageTitle' => 'Command Center',
             'activeMenu' => 'dashboard',
@@ -117,6 +143,7 @@ final class DashboardController
             'dailyAgendaConfig' => $dailyAgendaConfig,
             'birthdayConfig' => $birthdayConfig,
             'waGroups' => $waGroups,
+            'eofficeOpsStatus' => $eofficeOpsStatus,
         ]);
     }
 
