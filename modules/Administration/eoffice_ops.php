@@ -40,6 +40,8 @@
       <div class="kpi-value fs-6 mt-1">
         <span class="badge bg-<?= !empty($vehicleConfig['enabled']) ? 'success' : 'secondary' ?>">Kendaraan: <?= !empty($vehicleConfig['enabled']) ? 'ON' : 'OFF' ?></span>
         <span class="badge bg-<?= !empty($vehicleConfig['letter_enabled']) ? 'primary' : 'secondary' ?>">Surat: <?= !empty($vehicleConfig['letter_enabled']) ? 'ON' : 'OFF' ?></span>
+        <span class="badge bg-<?= !empty($approvalConfig['enabled']) ? 'danger' : 'secondary' ?>">Approval: <?= !empty($approvalConfig['enabled']) ? 'ON' : 'OFF' ?></span>
+        <span class="badge bg-<?= !empty($attendanceRecapConfig['enabled']) ? 'info text-dark' : 'secondary' ?>">Rekap Presensi: <?= !empty($attendanceRecapConfig['enabled']) ? 'ON' : 'OFF' ?></span>
       </div>
     </div>
   </div>
@@ -190,6 +192,65 @@
     </div>
   </div>
 </div>
+
+<!-- Pengaturan Rekap Presensi Otomatis WA -->
+<form method="POST" action="<?= e(url('/eoffice-ops/attendance/recap/config')) ?>" class="card-enterprise p-3 mb-4">
+  <?= csrf_field() ?>
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-2 border-bottom gap-2">
+    <div>
+      <h6 class="fw-bold mb-0"><i class="fa-solid fa-clock-rotate-left text-success me-2"></i>Rekap Presensi Harian Otomatis (Kirim ke WA)</h6>
+      <div class="text-muted small">Mengirim ringkasan Hadir di Kantor, Dinas Luar (DL), dan Belum/Tidak Presensi secara otomatis ke Grup/Nomor WA sesuai jadwal WIB</div>
+    </div>
+    <div class="d-flex align-items-center gap-3">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" name="attendance_recap_enabled" id="attRecapEn" <?= !empty($attendanceRecapConfig['enabled']) ? 'checked' : '' ?>>
+        <label class="form-check-label small fw-bold" for="attRecapEn">Aktifkan Otomatis</label>
+      </div>
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="attendance_recap_weekdays_only" id="attRecapWd" <?= !empty($attendanceRecapConfig['weekdays_only']) ? 'checked' : '' ?>>
+        <label class="form-check-label small" for="attRecapWd">Senin–Jumat saja</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 align-items-start">
+    <div class="col-lg-3">
+      <label class="form-label small fw-semibold mb-1"><i class="fa-regular fa-clock me-1"></i>Jadwal Kirim 1 (Pagi — WIB)</label>
+      <input type="time" name="attendance_recap_time" class="form-control form-control-sm mb-2" value="<?= e((string) ($attendanceRecapConfig['time_1'] ?? '09:00')) ?>">
+      <label class="form-label small fw-semibold mb-1"><i class="fa-regular fa-clock me-1"></i>Jadwal Kirim 2 (Sore — Opsional)</label>
+      <input type="time" name="attendance_recap_time_2" class="form-control form-control-sm" value="<?= e((string) ($attendanceRecapConfig['time_2'] ?? '')) ?>" placeholder="Kosongkan jika 1x sehari">
+      <div class="form-text" style="font-size:0.74rem;">Kosongkan Jadwal 2 jika hanya ingin 1x kirim per hari.</div>
+    </div>
+
+    <div class="col-lg-4">
+      <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Grup WA Tujuan Rekap Presensi (bisa lebih dari 1)</label>
+      <div class="border rounded p-2 bg-body-tertiary" style="max-height:125px;overflow:auto;">
+        <?php $selAttJids = $attendanceRecapConfig['group_jids'] ?? []; ?>
+        <?php foreach (($waGroups ?? []) as $wg): ?>
+          <label class="form-check small mb-1" style="cursor:pointer;">
+            <input class="form-check-input" type="checkbox" name="attendance_recap_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selAttJids, true) ? 'checked' : '' ?>>
+            <span class="fw-semibold"><?= e($wg['name']) ?></span>
+          </label>
+        <?php endforeach; ?>
+      </div>
+      <input type="text" name="attendance_recap_group_jids_manual" class="form-control form-control-sm mt-2" placeholder="JID Grup tambahan (opsional): 120363xxxx@g.us">
+    </div>
+
+    <div class="col-lg-5">
+      <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Nomor-Nomor WA Tujuan (opsional, pisahkan koma/baris)</label>
+      <textarea name="attendance_recap_phones" rows="3" class="form-control form-control-sm mb-2" placeholder="cth: 08123456789, 62818296667"><?= e((string) ($attendanceRecapConfig['phones_raw'] ?? '')) ?></textarea>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Presensi</button>
+        <button type="submit" formaction="<?= e(url('/eoffice-ops/attendance/recap/send')) ?>" class="btn btn-outline-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Presensi Sekarang</button>
+      </div>
+      <?php if (!empty($attendanceRecapConfig['last_sent_1']) || !empty($attendanceRecapConfig['last_sent_2'])): ?>
+        <div class="text-muted mt-1" style="font-size:0.74rem;">
+          Terkirim terakhir — Jadwal 1: <strong><?= e($attendanceRecapConfig['last_sent_1'] ?: '-') ?></strong> | Jadwal 2: <strong><?= e($attendanceRecapConfig['last_sent_2'] ?: '-') ?></strong>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+</form>
 
 <!-- Data Dinas Luar (DL) — Tujuan & Acara (E-Office) -->
 <div class="card-enterprise p-3 mb-4">
@@ -382,26 +443,50 @@
   </div>
 </div>
 
-<!-- Pengajuan Pengadaan & Kasbon (E-Office) + Notifikasi WA Terpisah -->
+<!-- Pusat Notifikasi WA Pengajuan Perlu Approval (Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon) -->
+<?php
+  $pendingCount = count(array_filter($approvalAlerts ?? [], fn($x) => !empty($x['needs_approval'])));
+  $selAppTypes = $approvalConfig['types'] ?? ['cuti', 'ijin', 'perjalanan_dinas', 'pengadaan', 'kasbon'];
+  $approvalTypeMeta = [
+    'cuti' => ['label' => 'Cuti', 'badge' => 'bg-primary'],
+    'ijin' => ['label' => 'Ijin', 'badge' => 'bg-info text-dark'],
+    'perjalanan_dinas' => ['label' => 'Perjalanan Dinas', 'badge' => 'bg-success'],
+    'pengadaan' => ['label' => 'Pengadaan', 'badge' => 'bg-danger'],
+    'kasbon' => ['label' => 'Kasbon', 'badge' => 'bg-warning text-dark'],
+  ];
+?>
 <div class="row g-3 mb-4">
   <div class="col-lg-5">
-    <form method="POST" action="<?= e(url('/eoffice-ops/finance/config')) ?>" class="card-enterprise p-3 h-100">
+    <form method="POST" action="<?= e(url('/eoffice-ops/approvals/config')) ?>" class="card-enterprise p-3 h-100">
       <?= csrf_field() ?>
       <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-        <h6 class="fw-bold mb-0"><i class="fa-solid fa-money-check-dollar text-danger me-2"></i>Notif WA Pengadaan &amp; Kasbon</h6>
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-clipboard-check text-danger me-2"></i>Notif WA Pengajuan Perlu Approval</h6>
         <div class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" name="finance_alert_enabled" id="finAlertEn" <?= !empty($financeConfig['enabled']) ? 'checked' : '' ?>>
-          <label class="form-check-label small fw-bold" for="finAlertEn">Aktifkan</label>
+          <input class="form-check-input" type="checkbox" name="approval_alert_enabled" id="appAlertEn" <?= !empty($approvalConfig['enabled']) ? 'checked' : '' ?>>
+          <label class="form-check-label small fw-bold" for="appAlertEn">Aktifkan</label>
         </div>
+      </div>
+
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-list-check text-danger me-1"></i>Jenis Pengajuan yang Dikirim Notif WA:</label>
+        <div class="d-flex flex-wrap gap-2 border rounded p-2 bg-body-tertiary">
+          <?php foreach ($approvalTypeMeta as $tk => $tm): ?>
+            <label class="form-check form-check-inline small mb-0" style="cursor:pointer;">
+              <input class="form-check-input" type="checkbox" name="approval_alert_types[]" value="<?= e($tk) ?>" <?= in_array($tk, $selAppTypes, true) ? 'checked' : '' ?>>
+              <span class="fw-semibold"><?= e($tm['label']) ?></span>
+            </label>
+          <?php endforeach; ?>
+        </div>
+        <div class="form-text" style="font-size:0.74rem;">Otomatis mengirim notif WA saat ada pengajuan baru berstatus <strong>Menunggu Approval</strong>.</div>
       </div>
 
       <div class="mb-2">
         <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Kirim ke Grup WA Tertentu (bisa lebih dari 1)</label>
         <div class="border rounded p-2 bg-body-tertiary" style="max-height:130px;overflow:auto;">
-          <?php $selFinJids = $financeConfig['group_jids'] ?? []; ?>
+          <?php $selAppJids = $approvalConfig['group_jids'] ?? []; ?>
           <?php foreach (($waGroups ?? []) as $wg): ?>
             <label class="form-check small mb-1" style="cursor:pointer;">
-              <input class="form-check-input" type="checkbox" name="finance_alert_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selFinJids, true) ? 'checked' : '' ?>>
+              <input class="form-check-input" type="checkbox" name="approval_alert_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selAppJids, true) ? 'checked' : '' ?>>
               <span class="fw-semibold"><?= e($wg['name']) ?></span>
             </label>
           <?php endforeach; ?>
@@ -410,54 +495,74 @@
 
       <div class="mb-2">
         <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
-        <input type="text" name="finance_alert_group_jids_manual" class="form-control form-control-sm" placeholder="120363xxxx@g.us">
+        <input type="text" name="approval_alert_group_jids_manual" class="form-control form-control-sm" placeholder="120363xxxx@g.us">
       </div>
 
       <div class="mb-3">
-        <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Kirim ke Nomor-Nomor WA Tertentu (misal Kabag / Keuangan / Bendahara)</label>
-        <textarea name="finance_alert_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($financeConfig['phones_raw'] ?? '') ?></textarea>
+        <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Kirim ke Nomor-Nomor WA Tujuan (Kabag / Kamarkas / Pimpinan / Keuangan)</label>
+        <textarea name="approval_alert_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($approvalConfig['phones_raw'] ?? '') ?></textarea>
       </div>
 
-      <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Notif Pengadaan &amp; Kasbon</button>
+      <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan Notif Approval</button>
     </form>
   </div>
 
   <div class="col-lg-7">
     <div class="card-enterprise p-3 h-100">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h6 class="fw-bold mb-0"><i class="fa-solid fa-cart-shopping text-danger me-2"></i>Pengajuan Pengadaan &amp; Kasbon Terbaru (E-Office)</h6>
-        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Buka E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <h6 class="fw-bold mb-0">
+          <i class="fa-solid fa-file-signature text-danger me-2"></i>Pengajuan Cuti, Ijin, DL, Pengadaan &amp; Kasbon (E-Office)
+          <span class="badge bg-<?= $pendingCount > 0 ? 'warning text-dark' : 'success' ?> ms-1"><?= $pendingCount ?> Menunggu Approval</span>
+        </h6>
+        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Proses di E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
       </div>
-      <?php if (empty($financeAlerts)): ?>
-        <div class="empty-state py-4"><i class="fa-solid fa-file-invoice-dollar"></i><div class="small">Belum ada catatan pengajuan pengadaan atau kasbon dari E-Office.</div></div>
+      <?php if (empty($approvalAlerts)): ?>
+        <div class="empty-state py-4"><i class="fa-solid fa-clipboard-check"></i><div class="small">Belum ada catatan pengajuan Cuti, Ijin, Perjalanan Dinas, Pengadaan, atau Kasbon dari E-Office.</div></div>
       <?php else: ?>
-        <div class="table-responsive" style="max-height:360px;overflow:auto;">
+        <div class="table-responsive" style="max-height:420px;overflow:auto;">
           <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>Jenis &amp; Nomor</th><th>Pemohon &amp; Perihal</th><th>Nominal</th><th>Status</th><th>WA</th><th class="text-end">Aksi</th></tr></thead>
+            <thead><tr><th>Jenis &amp; Ref</th><th>Pemohon &amp; Perihal</th><th>Tanggal / Nominal</th><th>Status Approval</th><th>WA</th><th class="text-end">Aksi</th></tr></thead>
             <tbody>
-              <?php foreach ($financeAlerts as $fa): ?>
+              <?php foreach ($approvalAlerts as $aa): ?>
+              <?php
+                $tm = $approvalTypeMeta[$aa['req_type']] ?? ['label' => strtoupper((string) $aa['req_type']), 'badge' => 'bg-secondary'];
+                $isPending = !empty($aa['needs_approval']);
+              ?>
               <tr>
                 <td class="text-nowrap">
-                  <span class="badge bg-<?= $fa['req_type'] === 'pengadaan' ? 'danger' : 'warning text-dark' ?> text-uppercase"><?= e($fa['req_type']) ?></span>
-                  <div class="text-muted" style="font-size:0.78rem;"><?= e($fa['ref_number'] ?: '-') ?></div>
+                  <span class="badge <?= $tm['badge'] ?>"><?= e($tm['label']) ?></span>
+                  <div class="text-muted" style="font-size:0.78rem;"><?= e($aa['ref_number'] ?: '-') ?></div>
                 </td>
                 <td>
-                  <div class="fw-semibold"><?= e($fa['requester_name'] ?: '-') ?></div>
-                  <div class="text-muted"><?= e($fa['title'] ?: '-') ?></div>
+                  <div class="fw-semibold"><?= e($aa['requester_name'] ?: '-') ?></div>
+                  <div><?= e(mb_strimwidth((string) ($aa['title'] ?: '-'), 0, 70, '...')) ?></div>
+                  <?php if (!empty($aa['subtitle'])): ?>
+                    <div class="text-primary" style="font-size:0.78rem;"><?= e(mb_strimwidth((string) $aa['subtitle'], 0, 65, '...')) ?></div>
+                  <?php endif; ?>
                 </td>
-                <td class="fw-semibold text-nowrap">Rp <?= number_format((float) $fa['amount'], 0, ',', '.') ?></td>
-                <td><span class="badge bg-info-subtle text-dark text-uppercase"><?= e(str_replace('_', ' ', (string) ($fa['req_status'] ?: '-'))) ?></span></td>
+                <td class="text-nowrap">
+                  <div><?= e($aa['date_range'] ?: '-') ?></div>
+                  <?php if ((float) ($aa['amount'] ?? 0) > 0): ?>
+                    <div class="fw-semibold text-danger">Rp <?= number_format((float) $aa['amount'], 0, ',', '.') ?></div>
+                  <?php endif; ?>
+                </td>
                 <td>
-                  <?php if (!empty($fa['alert_sent']) && !empty($fa['sent_at'])): ?>
+                  <span class="badge bg-<?= $isPending ? 'warning text-dark' : 'success-subtle text-success' ?>">
+                    <?= e((string) ($aa['approval_stage'] ?: $aa['req_status'] ?: '-')) ?>
+                  </span>
+                </td>
+                <td>
+                  <?php if (!empty($aa['alert_sent']) && !empty($aa['sent_at'])): ?>
                     <span class="badge bg-success-subtle text-success">Terkirim</span>
                   <?php else: ?>
                     <span class="badge bg-light text-muted border">-</span>
                   <?php endif; ?>
                 </td>
                 <td class="text-end text-nowrap">
-                  <form method="POST" action="<?= e(url('/eoffice-ops/finance/' . $fa['id'] . '/send')) ?>" class="d-inline">
+                  <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" title="Proses di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+                  <form method="POST" action="<?= e(url('/eoffice-ops/approvals/' . $aa['id'] . '/send')) ?>" class="d-inline">
                     <?= csrf_field() ?>
-                    <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim Notifikasi WA Pengajuan Ini"><i class="fa-brands fa-whatsapp"></i></button>
+                    <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Kirim Notifikasi WA Approval Ini"><i class="fa-brands fa-whatsapp"></i></button>
                   </form>
                 </td>
               </tr>

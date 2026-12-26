@@ -26,6 +26,9 @@ final class EofficeOpsController
         $letters = EofficeOpsService::getTodayLetters();
         $attendance = EofficeOpsService::getTodayAttendance();
         $businessTrips = EofficeOpsService::getBusinessTrips('all', 30);
+        $approvalAlerts = Database::fetchAll('SELECT * FROM eoffice_approval_alerts ORDER BY needs_approval DESC, id DESC LIMIT 40');
+        $approvalConfig = EofficeOpsService::getApprovalAlertConfig();
+        $attendanceRecapConfig = EofficeOpsService::getAttendanceRecapConfig();
         $financeAlerts = Database::fetchAll('SELECT * FROM eoffice_finance_alerts ORDER BY id DESC LIMIT 25');
         $financeConfig = EofficeOpsService::getFinanceAlertConfig();
         $vehicles = Database::fetchAll(
@@ -38,7 +41,7 @@ final class EofficeOpsController
         );
 
         View::render('Administration/eoffice_ops', [
-            'pageTitle' => 'Monitoring E-Office — Surat, Presensi, Dinas Luar, Kendaraan & Pengadaan',
+            'pageTitle' => 'Monitoring E-Office — Surat, Presensi, Dinas Luar, Approval & Kendaraan',
             'activeMenu' => 'eoffice-ops',
             'breadcrumbs' => [
                 ['label' => 'Work Management', 'url' => url('/administration')],
@@ -46,9 +49,12 @@ final class EofficeOpsController
             ],
             'letters' => $letters,
             'attendance' => $attendance,
+            'attendanceRecapConfig' => $attendanceRecapConfig,
             'businessTrips' => $businessTrips,
             'vehicles' => $vehicles,
             'vehicleConfig' => $cfg,
+            'approvalAlerts' => $approvalAlerts,
+            'approvalConfig' => $approvalConfig,
             'financeAlerts' => $financeAlerts,
             'financeConfig' => $financeConfig,
             'waGroups' => WhatsAppBotController::getKnownGroups(),
@@ -163,6 +169,98 @@ final class EofficeOpsController
         } else {
             flash('error', 'Gagal mengirim notifikasi WA: ' . implode('; ', $res['errors']));
         }
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function saveApprovalConfig(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+        $enabled = isset($b['approval_alert_enabled']) ? '1' : '0';
+        $allowedTypes = ['cuti', 'ijin', 'perjalanan_dinas', 'pengadaan', 'kasbon'];
+        $types = array_values(array_intersect($allowedTypes, array_map('trim', (array) ($b['approval_alert_types'] ?? []))));
+        $phones = trim((string) ($b['approval_alert_phones'] ?? ''));
+
+        $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['approval_alert_group_jids'] ?? []))));
+        $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['approval_alert_group_jids_manual'] ?? ''))) ?: [];
+        foreach ($manualJids as $mj) {
+            $mj = trim($mj);
+            if ($mj !== '') {
+                $selectedJids[] = $mj;
+            }
+        }
+        $selectedJids = array_values(array_unique($selectedJids));
+
+        EofficeOpsService::upsertSetting('approval_alert_enabled', $enabled, $uid);
+        EofficeOpsService::upsertSetting('approval_alert_types', json_encode($types), $uid);
+        EofficeOpsService::upsertSetting('approval_alert_group_jids', json_encode($selectedJids), $uid);
+        EofficeOpsService::upsertSetting('approval_alert_phones', $phones, $uid);
+
+        AuditLogger::log('approval_alert_config_updated', 'administration', 'settings', 'approval_alert', 'Memperbarui konfigurasi notifikasi WA Pengajuan Approval (Cuti/Ijin/DL/Pengadaan/Kasbon)');
+        flash('success', 'Pengaturan notifikasi WA Pengajuan Perlu Approval (Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon) berhasil disimpan.');
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function sendApprovalAlert(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $rec = Database::fetch('SELECT * FROM eoffice_approval_alerts WHERE id = ?', [$id]);
+        if (!$rec) {
+            flash('error', 'Data pengajuan approval tidak ditemukan.');
+            Response::redirect('/eoffice-ops');
+        }
+        $res = EofficeOpsService::broadcastApprovalAlert($rec);
+        if ($res['sent'] > 0) {
+            flash('success', "Notifikasi approval {$rec['req_type']} ({$rec['ref_number']}) berhasil dikirim ke {$res['sent']} tujuan WA!");
+        } else {
+            flash('error', 'Gagal mengirim notifikasi WA: ' . implode('; ', $res['errors']));
+        }
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function saveAttendanceRecapConfig(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+        $enabled = isset($b['attendance_recap_enabled']) ? '1' : '0';
+        $weekdaysOnly = isset($b['attendance_recap_weekdays_only']) ? '1' : '0';
+
+        $time1 = trim((string) ($b['attendance_recap_time'] ?? '09:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $time1)) {
+            $time1 = '09:00';
+        }
+        $time2 = trim((string) ($b['attendance_recap_time_2'] ?? ''));
+        if ($time2 !== '' && !preg_match('/^\d{2}:\d{2}$/', $time2)) {
+            $time2 = '';
+        }
+
+        $phones = trim((string) ($b['attendance_recap_phones'] ?? ''));
+        $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['attendance_recap_group_jids'] ?? []))));
+        $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['attendance_recap_group_jids_manual'] ?? ''))) ?: [];
+        foreach ($manualJids as $mj) {
+            $mj = trim($mj);
+            if ($mj !== '') {
+                $selectedJids[] = $mj;
+            }
+        }
+        $selectedJids = array_values(array_unique($selectedJids));
+
+        EofficeOpsService::upsertSetting('attendance_recap_enabled', $enabled, $uid);
+        EofficeOpsService::upsertSetting('attendance_recap_time', $time1, $uid);
+        EofficeOpsService::upsertSetting('attendance_recap_time_2', $time2, $uid);
+        EofficeOpsService::upsertSetting('attendance_recap_weekdays_only', $weekdaysOnly, $uid);
+        EofficeOpsService::upsertSetting('attendance_recap_group_jids', json_encode($selectedJids), $uid);
+        EofficeOpsService::upsertSetting('attendance_recap_phones', $phones, $uid);
+
+        AuditLogger::log('attendance_recap_config_updated', 'administration', 'settings', 'attendance_recap', 'Memperbarui konfigurasi Rekap Presensi Otomatis WA');
+        flash('success', 'Pengaturan Rekap Presensi Otomatis WA berhasil disimpan.');
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function sendAttendanceRecapNow(Request $request): void
+    {
+        $res = EofficeOpsService::sendAttendanceRecap(true);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
         Response::redirect('/eoffice-ops');
     }
 }

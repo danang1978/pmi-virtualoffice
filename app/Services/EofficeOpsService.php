@@ -21,6 +21,7 @@ final class EofficeOpsService
             Database::fetchColumn('SELECT 1 FROM eoffice_vehicle_alerts LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM eoffice_letter_alerts LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM eoffice_finance_alerts LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM eoffice_approval_alerts LIMIT 1');
         } catch (\Throwable) {
             $pdo->exec(
                 "CREATE TABLE IF NOT EXISTS eoffice_vehicle_alerts (
@@ -75,6 +76,29 @@ final class EofficeOpsService
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE KEY uq_efa_type_ext (req_type, external_id),
                     INDEX idx_efa_created (created_at)
+                ) ENGINE=InnoDB"
+            );
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS eoffice_approval_alerts (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    req_type ENUM('cuti','ijin','perjalanan_dinas','pengadaan','kasbon') NOT NULL,
+                    external_id BIGINT UNSIGNED NOT NULL,
+                    ref_number VARCHAR(120) NULL,
+                    requester_name VARCHAR(180) NULL,
+                    title VARCHAR(255) NULL,
+                    subtitle VARCHAR(255) NULL,
+                    date_range VARCHAR(120) NULL,
+                    amount DECIMAL(15,2) NOT NULL DEFAULT 0,
+                    details_summary TEXT NULL,
+                    approval_stage VARCHAR(120) NULL,
+                    req_status VARCHAR(60) NULL,
+                    needs_approval TINYINT(1) NOT NULL DEFAULT 1,
+                    alert_sent TINYINT(1) NOT NULL DEFAULT 0,
+                    sent_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY uq_eaa_type_ext (req_type, external_id),
+                    INDEX idx_eaa_created (created_at),
+                    INDEX idx_eaa_needs (needs_approval)
                 ) ENGINE=InnoDB"
             );
         }
@@ -155,6 +179,87 @@ final class EofficeOpsService
         ];
     }
 
+    public static function getApprovalAlertConfig(): array
+    {
+        $allTypes = ['cuti', 'ijin', 'perjalanan_dinas', 'pengadaan', 'kasbon'];
+
+        $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'approval_alert_enabled' LIMIT 1");
+        if ($rawEn === false || $rawEn === null || $rawEn === '') {
+            // Inherit from previous finance_alert_enabled if not configured yet
+            $finCfg = self::getFinanceAlertConfig();
+            return [
+                'enabled' => $finCfg['enabled'],
+                'types' => $allTypes,
+                'group_jids' => $finCfg['group_jids'],
+                'phones_raw' => $finCfg['phones_raw'],
+            ];
+        }
+
+        $typesRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'approval_alert_types' LIMIT 1") ?: '');
+        $types = json_decode($typesRaw, true);
+        if (!is_array($types)) {
+            $types = $allTypes;
+        }
+        $types = array_values(array_intersect($allTypes, $types));
+
+        $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'approval_alert_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($groupsRaw, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'approval_alert_phones' LIMIT 1") ?: ''));
+
+        return [
+            'enabled' => ((int) $rawEn) === 1,
+            'types' => $types,
+            'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
+            'phones_raw' => $phones,
+        ];
+    }
+
+    public static function getAttendanceRecapConfig(): array
+    {
+        $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_enabled' LIMIT 1");
+        $enabled = ($rawEn === false || $rawEn === null || $rawEn === '') ? 0 : (int) $rawEn;
+
+        $time1 = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_time' LIMIT 1") ?: '09:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $time1)) {
+            $time1 = '09:00';
+        }
+
+        $rawTime2 = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_time_2' LIMIT 1");
+        $time2 = ($rawTime2 === false || $rawTime2 === null) ? '16:30' : trim((string) $rawTime2);
+        if ($time2 !== '' && !preg_match('/^\d{2}:\d{2}$/', $time2)) {
+            $time2 = '';
+        }
+
+        $rawWeekdays = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_weekdays_only' LIMIT 1");
+        $weekdaysOnly = ($rawWeekdays === false || $rawWeekdays === null || $rawWeekdays === '') ? 1 : (int) $rawWeekdays;
+
+        $lastSent1 = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_last_sent_1' LIMIT 1") ?: '');
+        $lastSent2 = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_last_sent_2' LIMIT 1") ?: '');
+
+        $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($groupsRaw, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'attendance_recap_phones' LIMIT 1") ?: ''));
+
+        return [
+            'enabled' => $enabled === 1,
+            'time_1' => $time1,
+            'time_2' => $time2,
+            'weekdays_only' => $weekdaysOnly === 1,
+            'last_sent_1' => $lastSent1,
+            'last_sent_2' => $lastSent2,
+            'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
+            'phones_raw' => $phones,
+        ];
+    }
+
     private static function connectEoffice(): ?PDO
     {
         $dbName = trim((string) Env::get('EOFFICE_DB_NAME', ''));
@@ -180,28 +285,40 @@ final class EofficeOpsService
     }
 
     /**
-     * Poll ALL E-Office real-time alerts: Surat Masuk/Keluar, Penggunaan & Pengembalian Kendaraan, Pengadaan/Kasbon, and Scheduled Vehicle Recap.
+     * Poll ALL E-Office real-time alerts: Surat Masuk/Keluar, Penggunaan & Pengembalian Kendaraan,
+     * Pengajuan Perlu Approval (Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon),
+     * Scheduled Vehicle Recap, and Scheduled Attendance Recap.
      */
     public static function pollAllAlerts(bool $sendAlerts = true): array
     {
         $vRes = self::pollVehicleUsage($sendAlerts);
         $lRes = self::pollNewLetters($sendAlerts);
-        $fRes = self::pollFinanceRequests($sendAlerts);
+        $aRes = self::pollApprovalRequests($sendAlerts);
+        $fRes = self::pollFinanceRequests(false); // keep legacy table synced without double-sending WA
         $recapSent = 0;
+        $attRecapSent = 0;
         if ($sendAlerts) {
             $rRes = self::sendVehicleRecap(false);
             $recapSent = (int) ($rRes['sent'] ?? 0);
+            $attRes = self::sendAttendanceRecap(false);
+            $attRecapSent = (int) ($attRes['sent'] ?? 0);
         }
 
-        $totalSent = (int) ($vRes['alerts_sent'] ?? 0) + (int) ($lRes['alerts_sent'] ?? 0) + (int) ($fRes['alerts_sent'] ?? 0) + $recapSent;
+        $totalSent = (int) ($vRes['alerts_sent'] ?? 0)
+            + (int) ($lRes['alerts_sent'] ?? 0)
+            + (int) ($aRes['alerts_sent'] ?? 0)
+            + $recapSent
+            + $attRecapSent;
         return [
-            'success' => !empty($vRes['success']) || !empty($lRes['success']) || !empty($fRes['success']),
+            'success' => !empty($vRes['success']) || !empty($lRes['success']) || !empty($aRes['success']),
             'message' => "Cek E-Office selesai — Kendaraan: " . (int) ($vRes['new_count'] ?? 0) . " baru (notif: " . (int) ($vRes['alerts_sent'] ?? 0) . "), "
                 . "Surat: " . (int) ($lRes['new_count'] ?? 0) . " baru (notif: " . (int) ($lRes['alerts_sent'] ?? 0) . "), "
-                . "Pengadaan/Kasbon: " . (int) ($fRes['new_count'] ?? 0) . " baru (notif: " . (int) ($fRes['alerts_sent'] ?? 0) . ").",
+                . "Approval (Cuti/Ijin/DL/Pengadaan/Kasbon): " . (int) ($aRes['new_count'] ?? 0) . " baru (notif: " . (int) ($aRes['alerts_sent'] ?? 0) . ")"
+                . ($attRecapSent > 0 ? ", Rekap Presensi: terkirim ({$attRecapSent} tujuan)" : '') . ".",
             'alerts_sent' => $totalSent,
             'vehicles' => $vRes,
             'letters' => $lRes,
+            'approvals' => $aRes,
             'finance' => $fRes,
         ];
     }
@@ -1316,10 +1433,626 @@ final class EofficeOpsService
         return ['sent' => $sent, 'errors' => $errors];
     }
 
+    /**
+     * Determine whether an E-Office request status still requires approval.
+     */
+    private static function isStatusPendingApproval(string $status): bool
+    {
+        $st = strtolower(trim($status));
+        if ($st === '') {
+            return true;
+        }
+        foreach (['approved', 'disetujui', 'rejected', 'ditolak', 'cancelled', 'canceled', 'dibatalkan', 'selesai', 'completed', 'draft', 'paid', 'lunas', 'done', 'closed'] as $final) {
+            if ($st === $final) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Format human-readable approval stage label from status & stage columns.
+     */
+    private static function formatApprovalStage(string $rawStatus, array $row = []): string
+    {
+        $st = strtolower(trim($rawStatus));
+        if (in_array($st, ['approved', 'disetujui', 'completed', 'selesai', 'paid', 'lunas'], true)) {
+            return 'Disetujui';
+        }
+        if (in_array($st, ['rejected', 'ditolak'], true)) {
+            return 'Ditolak';
+        }
+        if (in_array($st, ['cancelled', 'canceled', 'dibatalkan'], true)) {
+            return 'Dibatalkan';
+        }
+        if (str_contains($st, 'kamarkas') || str_contains($st, 'markas')) {
+            return 'Menunggu Approval Kepala Markas';
+        }
+        if (str_contains($st, 'kabag')) {
+            return 'Menunggu Approval Kepala Bagian';
+        }
+        if (str_contains($st, 'sekretaris')) {
+            return 'Menunggu Approval Sekretaris';
+        }
+        if (str_contains($st, 'bendahara')) {
+            return 'Menunggu Approval Bendahara';
+        }
+        if (str_contains($st, 'keuangan')) {
+            return 'Menunggu Approval Keuangan';
+        }
+        if (str_contains($st, 'spi')) {
+            return 'Menunggu Approval SPI';
+        }
+        if (str_contains($st, 'pimpinan') || str_contains($st, 'ketua')) {
+            return 'Menunggu Approval Pimpinan';
+        }
+        // Inspect granular approval columns if available
+        if (isset($row['kabag_status']) && strtolower((string) $row['kabag_status']) === 'pending') {
+            return 'Menunggu Approval Kepala Bagian';
+        }
+        if (isset($row['kamarkas_status']) && strtolower((string) $row['kamarkas_status']) === 'pending') {
+            return 'Menunggu Approval Kepala Markas';
+        }
+        if (isset($row['sekretaris_status']) && strtolower((string) $row['sekretaris_status']) === 'pending') {
+            return 'Menunggu Approval Sekretaris';
+        }
+        if (isset($row['pimpinan_status']) && strtolower((string) $row['pimpinan_status']) === 'pending') {
+            return 'Menunggu Approval Pimpinan';
+        }
+        return 'Menunggu Approval';
+    }
+
+    /**
+     * Poll E-Office requests needing approval: Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon.
+     */
+    public static function pollApprovalRequests(bool $sendAlerts = true): array
+    {
+        self::ensureTableExists();
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['success' => false, 'message' => 'Database E-Office belum terhubung.', 'new_count' => 0, 'alerts_sent' => 0];
+        }
+
+        $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+        $cfg = self::getApprovalAlertConfig();
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $isFirstSeed = ((int) Database::fetchColumn('SELECT COUNT(*) FROM eoffice_approval_alerts')) === 0;
+
+        $items = [];
+
+        // 1. Cuti & Ijin (`leaves`)
+        if (isset($tables['leaves'])) {
+            try {
+                $lRows = $ePdo->query(
+                    "SELECT l.*, COALESCE(NULLIF(u.fullname,''), u.username, 'Pegawai') AS requester_name
+                     FROM leaves l
+                     LEFT JOIN users u ON l.user_id = u.id
+                     ORDER BY l.id DESC LIMIT 30"
+                )->fetchAll() ?: [];
+
+                foreach ($lRows as $lr) {
+                    $lid = (int) ($lr['id'] ?? 0);
+                    if ($lid <= 0) {
+                        continue;
+                    }
+                    $ltRaw = strtolower(trim((string) ($lr['leave_type'] ?? '')));
+                    $isCuti = str_contains($ltRaw, 'cuti');
+                    $reqType = $isCuti ? 'cuti' : 'ijin';
+
+                    $startD = trim((string) ($lr['start_date'] ?? ''));
+                    $endD = trim((string) (($lr['end_date'] ?? '') ?: $startD));
+                    $dateRange = $startD !== ''
+                        ? (($endD !== '' && $endD !== $startD) ? format_date_id($startD) . ' s/d ' . format_date_id($endD) : format_date_id($startD))
+                        : '-';
+
+                    $subParts = [];
+                    if ($isCuti && !empty($lr['cuti_type'])) {
+                        $subParts[] = ucwords(str_replace('_', ' ', (string) $lr['cuti_type']));
+                    } elseif (!$isCuti && !empty($lr['permit_category'])) {
+                        $subParts[] = ucwords(str_replace('_', ' ', (string) $lr['permit_category']));
+                    } elseif ($ltRaw !== '') {
+                        $subParts[] = ucwords(str_replace('_', ' ', $ltRaw));
+                    }
+                    if (!empty($lr['start_time']) && !empty($lr['end_time'])) {
+                        $subParts[] = substr((string) $lr['start_time'], 0, 5) . '–' . substr((string) $lr['end_time'], 0, 5) . ' WIB';
+                    } elseif (!empty($lr['permit_duration_type'])) {
+                        $subParts[] = ucwords(str_replace('_', ' ', (string) $lr['permit_duration_type']));
+                    }
+
+                    $detLines = [];
+                    if (!empty($lr['address_during_leave'])) {
+                        $detLines[] = 'Alamat: ' . trim((string) $lr['address_during_leave']);
+                    }
+                    if (!empty($lr['contact_number'])) {
+                        $detLines[] = 'Kontak: ' . trim((string) $lr['contact_number']);
+                    }
+
+                    $rawSt = (string) ($lr['status'] ?? 'pending');
+                    $needsApp = self::isStatusPendingApproval($rawSt);
+                    $items[] = [
+                        'req_type' => $reqType,
+                        'external_id' => $lid,
+                        'ref_number' => ($isCuti ? 'CUTI-' : 'IJIN-') . $lid,
+                        'requester_name' => trim((string) ($lr['requester_name'] ?? '-')),
+                        'title' => trim((string) (($lr['reason'] ?? '') ?: ($isCuti ? 'Pengajuan Cuti' : 'Pengajuan Ijin'))),
+                        'subtitle' => implode(' • ', $subParts),
+                        'date_range' => $dateRange,
+                        'amount' => 0.0,
+                        'details_summary' => implode("\n", $detLines),
+                        'approval_stage' => self::formatApprovalStage($rawSt, $lr),
+                        'req_status' => $rawSt ?: 'pending',
+                        'needs_approval' => $needsApp ? 1 : 0,
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        // 2. Perjalanan Dinas (`business_trips`)
+        if (isset($tables['business_trips'])) {
+            try {
+                $bRows = $ePdo->query(
+                    "SELECT bt.id, bt.user_id, bt.start_date, bt.end_date, bt.destination, bt.tujuan_1, bt.tujuan_2, bt.tujuan_3,
+                            bt.event_name, bt.reason, bt.nomor_st, bt.nomor_surat, bt.alat_transportasi, bt.trip_type,
+                            bt.status, bt.kabag_status, bt.kamarkas_status, bt.sekretaris_status, bt.pimpinan_status,
+                            COALESCE(NULLIF(u.fullname,''), u.username, 'Pemohon') AS requester_name
+                     FROM business_trips bt
+                     LEFT JOIN users u ON bt.user_id = u.id
+                     WHERE COALESCE(LOWER(bt.trip_type), '') != 'berita'
+                     ORDER BY bt.id DESC LIMIT 25"
+                )->fetchAll() ?: [];
+
+                $membersByBt = [];
+                if (!empty($bRows) && isset($tables['business_trip_members'])) {
+                    $bIds = implode(',', array_map(fn($x) => (int) $x['id'], $bRows));
+                    foreach (($ePdo->query(
+                        "SELECT m.business_trip_id, COALESCE(NULLIF(u.fullname,''), u.username) AS member_name
+                         FROM business_trip_members m
+                         LEFT JOIN users u ON m.user_id = u.id
+                         WHERE m.business_trip_id IN ({$bIds})
+                           AND COALESCE(LOWER(m.status), 'active') NOT IN ('cancelled', 'inactive', 'dibatalkan')"
+                    )->fetchAll() ?: []) as $mr) {
+                        $nm = trim((string) ($mr['member_name'] ?? ''));
+                        if ($nm !== '') {
+                            $membersByBt[(int) $mr['business_trip_id']][] = $nm;
+                        }
+                    }
+                }
+
+                foreach ($bRows as $br) {
+                    $bid = (int) ($br['id'] ?? 0);
+                    if ($bid <= 0) {
+                        continue;
+                    }
+                    $destParts = [];
+                    foreach (['destination', 'tujuan_1', 'tujuan_2', 'tujuan_3'] as $dk) {
+                        $dv = trim(str_replace('*', '', (string) ($br[$dk] ?? '')));
+                        if ($dv !== '' && !in_array($dv, $destParts, true)) {
+                            $destParts[] = $dv;
+                        }
+                    }
+                    $destStr = !empty($destParts) ? implode(' → ', array_slice($destParts, 0, 3)) : '-';
+                    $startD = trim((string) ($br['start_date'] ?? ''));
+                    $endD = trim((string) (($br['end_date'] ?? '') ?: $startD));
+                    $dateRange = $startD !== ''
+                        ? (($endD !== '' && $endD !== $startD) ? format_date_id($startD) . ' s/d ' . format_date_id($endD) : format_date_id($startD))
+                        : '-';
+
+                    $mNames = array_values(array_unique(array_filter(array_merge([trim((string) ($br['requester_name'] ?? ''))], $membersByBt[$bid] ?? []))));
+                    $detLines = [];
+                    if (!empty($mNames)) {
+                        $detLines[] = 'Personil: ' . implode(', ', array_slice($mNames, 0, 8));
+                    }
+                    if (!empty($br['alat_transportasi'])) {
+                        $detLines[] = 'Transportasi: ' . trim((string) $br['alat_transportasi']);
+                    }
+
+                    $rawSt = (string) ($br['status'] ?? 'pending');
+                    $needsApp = self::isStatusPendingApproval($rawSt);
+                    $items[] = [
+                        'req_type' => 'perjalanan_dinas',
+                        'external_id' => $bid,
+                        'ref_number' => trim((string) (($br['nomor_st'] ?? '') ?: (($br['nomor_surat'] ?? '') ?: ('DL-' . $bid)))),
+                        'requester_name' => trim((string) ($br['requester_name'] ?? '-')),
+                        'title' => trim(str_replace('*', '', (string) (($br['event_name'] ?? '') ?: (($br['reason'] ?? '') ?: 'Pengajuan Perjalanan Dinas')))),
+                        'subtitle' => $destStr,
+                        'date_range' => $dateRange,
+                        'amount' => 0.0,
+                        'details_summary' => implode("\n", $detLines),
+                        'approval_stage' => self::formatApprovalStage($rawSt, $br),
+                        'req_status' => $rawSt ?: 'pending',
+                        'needs_approval' => $needsApp ? 1 : 0,
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        // 3. Pengajuan Pengadaan (`pengadaan`)
+        if (isset($tables['pengadaan'])) {
+            try {
+                $pRows = $ePdo->query(
+                    "SELECT p.id, p.nomor_pengajuan, p.tanggal_pengajuan, p.perihal, p.rincian,
+                            p.estimasi_biaya, p.kategori, p.status, p.created_at,
+                            COALESCE(NULLIF(u.fullname,''), u.username, 'Pemohon') AS requester_name
+                     FROM pengadaan p
+                     LEFT JOIN users u ON p.user_id = u.id
+                     ORDER BY p.id DESC LIMIT 20"
+                )->fetchAll() ?: [];
+
+                $itemsByPid = [];
+                if (!empty($pRows) && isset($tables['pengadaan_items'])) {
+                    $pIds = implode(',', array_map(fn($x) => (int) $x['id'], $pRows));
+                    foreach (($ePdo->query("SELECT pengadaan_id, uraian, jumlah, satuan, jumlah_harga FROM pengadaan_items WHERE pengadaan_id IN ({$pIds})")->fetchAll() ?: []) as $pi) {
+                        $itemsByPid[(int) $pi['pengadaan_id']][] = $pi;
+                    }
+                }
+
+                foreach ($pRows as $pr) {
+                    $pid = (int) $pr['id'];
+                    $detLines = [];
+                    foreach (array_slice($itemsByPid[$pid] ?? [], 0, 6) as $it) {
+                        $detLines[] = trim((string) $it['uraian']) . ' (' . $it['jumlah'] . ' ' . ($it['satuan'] ?: 'unit') . ' — Rp ' . number_format((float) $it['jumlah_harga'], 0, ',', '.') . ')';
+                    }
+                    $rawSt = (string) ($pr['status'] ?: 'pending');
+                    $needsApp = self::isStatusPendingApproval($rawSt);
+                    $items[] = [
+                        'req_type' => 'pengadaan',
+                        'external_id' => $pid,
+                        'ref_number' => (string) ($pr['nomor_pengajuan'] ?: ('PGD-' . $pid)),
+                        'requester_name' => (string) ($pr['requester_name'] ?: '-'),
+                        'title' => (string) ($pr['perihal'] ?: 'Pengajuan Pengadaan'),
+                        'subtitle' => trim((string) ($pr['kategori'] ?? '')),
+                        'date_range' => format_date_id((string) ($pr['tanggal_pengajuan'] ?: $pr['created_at'] ?: date('Y-m-d'))),
+                        'amount' => (float) ($pr['estimasi_biaya'] ?? 0),
+                        'details_summary' => !empty($detLines) ? implode("\n", $detLines) : trim((string) ($pr['rincian'] ?? '')),
+                        'approval_stage' => self::formatApprovalStage($rawSt, $pr),
+                        'req_status' => $rawSt,
+                        'needs_approval' => $needsApp ? 1 : 0,
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        // 4. Pengajuan Kasbon (`finance_requests`)
+        if (isset($tables['finance_requests'])) {
+            try {
+                $fRows = $ePdo->query(
+                    "SELECT f.id, f.type, f.amount, f.description, f.details, f.status, f.created_at,
+                            COALESCE(NULLIF(u.fullname,''), u.username, 'Pemohon') AS requester_name
+                     FROM finance_requests f
+                     LEFT JOIN users u ON f.user_id = u.id
+                     ORDER BY f.id DESC LIMIT 20"
+                )->fetchAll() ?: [];
+
+                foreach ($fRows as $fr) {
+                    $fid = (int) $fr['id'];
+                    $detLines = [];
+                    $dec = json_decode((string) ($fr['details'] ?? ''), true);
+                    if (is_array($dec)) {
+                        foreach (array_slice($dec, 0, 6) as $d) {
+                            $nm = trim((string) ($d['name'] ?? $d['uraian'] ?? 'Item'));
+                            $am = (float) ($d['amount'] ?? $d['jumlah'] ?? 0);
+                            $detLines[] = $nm . ($am > 0 ? ' (Rp ' . number_format($am, 0, ',', '.') . ')' : '');
+                        }
+                    }
+                    $typeLbl = strtoupper((string) ($fr['type'] ?: 'KASBON'));
+                    $rawSt = (string) ($fr['status'] ?: 'pending');
+                    $needsApp = self::isStatusPendingApproval($rawSt);
+                    $items[] = [
+                        'req_type' => 'kasbon',
+                        'external_id' => $fid,
+                        'ref_number' => $typeLbl . '-' . $fid,
+                        'requester_name' => (string) ($fr['requester_name'] ?: '-'),
+                        'title' => (string) ($fr['description'] ?: ('Pengajuan ' . $typeLbl)),
+                        'subtitle' => $typeLbl,
+                        'date_range' => format_date_id((string) ($fr['created_at'] ?: date('Y-m-d'))),
+                        'amount' => (float) ($fr['amount'] ?? 0),
+                        'details_summary' => implode("\n", $detLines),
+                        'approval_stage' => self::formatApprovalStage($rawSt, $fr),
+                        'req_status' => $rawSt,
+                        'needs_approval' => $needsApp ? 1 : 0,
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $newCount = 0;
+        $alertsSent = 0;
+
+        foreach ($items as $it) {
+            $existing = Database::fetch(
+                'SELECT * FROM eoffice_approval_alerts WHERE req_type = ? AND external_id = ? LIMIT 1',
+                [$it['req_type'], $it['external_id']]
+            );
+            if ($existing) {
+                if (
+                    $existing['req_status'] !== $it['req_status']
+                    || $existing['approval_stage'] !== $it['approval_stage']
+                    || (int) $existing['needs_approval'] !== (int) $it['needs_approval']
+                ) {
+                    Database::update('eoffice_approval_alerts', [
+                        'req_status' => mb_substr($it['req_status'], 0, 60),
+                        'approval_stage' => mb_substr($it['approval_stage'], 0, 120),
+                        'needs_approval' => (int) $it['needs_approval'],
+                    ], 'id = ?', [(int) $existing['id']]);
+                    $existing['req_status'] = $it['req_status'];
+                    $existing['approval_stage'] = $it['approval_stage'];
+                    $existing['needs_approval'] = (int) $it['needs_approval'];
+                }
+
+                if (
+                    $sendAlerts
+                    && $cfg['enabled']
+                    && in_array($it['req_type'], $cfg['types'], true)
+                    && !empty($existing['needs_approval'])
+                    && empty($existing['alert_sent'])
+                ) {
+                    $createdTs = strtotime((string) ($existing['created_at'] ?? '')) ?: 0;
+                    if ($createdTs === 0 || (time() - $createdTs) <= 86400) {
+                        $bRes = self::broadcastApprovalAlert($existing, $cfg, $waSettings);
+                        if ($bRes['sent'] > 0) {
+                            $alertsSent++;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            $shouldSkipAlert = $isFirstSeed || empty($it['needs_approval']);
+            $id = Database::insert('eoffice_approval_alerts', [
+                'req_type' => $it['req_type'],
+                'external_id' => $it['external_id'],
+                'ref_number' => mb_substr($it['ref_number'], 0, 120),
+                'requester_name' => mb_substr($it['requester_name'], 0, 180),
+                'title' => mb_substr($it['title'], 0, 250),
+                'subtitle' => mb_substr($it['subtitle'], 0, 250) ?: null,
+                'date_range' => mb_substr($it['date_range'], 0, 120) ?: null,
+                'amount' => $it['amount'],
+                'details_summary' => $it['details_summary'] ?: null,
+                'approval_stage' => mb_substr($it['approval_stage'], 0, 120),
+                'req_status' => mb_substr($it['req_status'], 0, 60),
+                'needs_approval' => (int) $it['needs_approval'],
+                'alert_sent' => $shouldSkipAlert ? 1 : 0,
+            ]);
+            $newCount++;
+
+            if (
+                $sendAlerts
+                && $cfg['enabled']
+                && !$shouldSkipAlert
+                && in_array($it['req_type'], $cfg['types'], true)
+            ) {
+                $rec = Database::fetch('SELECT * FROM eoffice_approval_alerts WHERE id = ?', [$id]);
+                if ($rec) {
+                    $bRes = self::broadcastApprovalAlert($rec, $cfg, $waSettings);
+                    if ($bRes['sent'] > 0) {
+                        $alertsSent++;
+                    }
+                }
+            }
+        }
+
+        return ['success' => true, 'new_count' => $newCount, 'alerts_sent' => $alertsSent];
+    }
+
+    public static function broadcastApprovalAlert(array $rec, ?array $cfg = null, ?array $waSettings = null): array
+    {
+        $cfg = $cfg ?? self::getApprovalAlertConfig();
+        $waSettings = $waSettings ?? (Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: []);
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['sent' => 0, 'errors' => ['Belum ada grup atau nomor WA tujuan untuk Notif Pengajuan Approval.']];
+        }
+
+        $type = (string) ($rec['req_type'] ?? 'cuti');
+        $meta = match ($type) {
+            'cuti' => ['header' => '🏖️ *PENGAJUAN CUTI PERLU APPROVAL — PMI JATENG*', 'sub_label' => 'Jenis Cuti', 'title_label' => 'Alasan / Keperluan'],
+            'ijin' => ['header' => '📝 *PENGAJUAN IJIN PERLU APPROVAL — PMI JATENG*', 'sub_label' => 'Kategori Ijin', 'title_label' => 'Alasan / Keperluan'],
+            'perjalanan_dinas' => ['header' => '🧳 *PENGAJUAN PERJALANAN DINAS PERLU APPROVAL — PMI JATENG*', 'sub_label' => 'Tujuan', 'title_label' => 'Acara / Kegiatan'],
+            'pengadaan' => ['header' => '🛒 *PENGAJUAN PENGADAAN PERLU APPROVAL — PMI JATENG*', 'sub_label' => 'Kategori', 'title_label' => 'Perihal / Keperluan'],
+            'kasbon' => ['header' => '💰 *PENGAJUAN KASBON PERLU APPROVAL — PMI JATENG*', 'sub_label' => 'Tipe', 'title_label' => 'Keperluan'],
+            default => ['header' => '📋 *PENGAJUAN PERLU APPROVAL — PMI JATENG*', 'sub_label' => 'Keterangan', 'title_label' => 'Perihal'],
+        };
+
+        $msg = "{$meta['header']}\n\n"
+            . "• *No. Referensi:* " . ($rec['ref_number'] ?: '-') . "\n"
+            . "• *Pemohon:* *{$rec['requester_name']}*\n"
+            . "• *{$meta['title_label']}:* *{$rec['title']}*\n";
+        if (!empty($rec['subtitle']) && $rec['subtitle'] !== '-') {
+            $msg .= "• *{$meta['sub_label']}:* {$rec['subtitle']}\n";
+        }
+        if ((float) ($rec['amount'] ?? 0) > 0) {
+            $msg .= "• *Nominal / Estimasi:* *Rp " . number_format((float) $rec['amount'], 0, ',', '.') . "*\n";
+        }
+        $msg .= "• *Tanggal:* " . ($rec['date_range'] ?: '-') . "\n"
+            . "• *Status Approval:* *" . ($rec['approval_stage'] ?: 'Menunggu Approval') . "*\n";
+
+        $detText = trim((string) ($rec['details_summary'] ?? ''));
+        if ($detText !== '') {
+            $bullets = implode("\n", array_map(fn($l) => '   - ' . $l, preg_split('/\r?\n/', $detText) ?: []));
+            $msg .= "• *Rincian:*\n{$bullets}\n";
+        }
+        $msg .= "• *Proses Approval di E-Office:* " . self::EOFFICE_URL . "\n\n"
+            . "_Mohon berkenan untuk meninjau & memproses approval di E-Office PMI Provinsi Jawa Tengah._";
+
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $cType) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $cType,
+                'chat_jid' => $target,
+                'sender_name' => 'Notif Approval E-Office',
+                'incoming_text' => '[Approval ' . strtoupper($type) . ' #' . $rec['external_id'] . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Approval Alert',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Notifikasi approval terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            Database::update('eoffice_approval_alerts', ['alert_sent' => 1, 'sent_at' => date('Y-m-d H:i:s')], 'id = ?', [(int) $rec['id']]);
+            AuditLogger::log('approval_alert_sent', 'administration', 'eoffice_approval_alert', (string) $rec['id'], "Notifikasi approval {$type} #{$rec['external_id']} dikirim ke {$sent} tujuan WA");
+        }
+        return ['sent' => $sent, 'errors' => $errors];
+    }
+
+    /**
+     * Compose formatted WhatsApp message for Daily Attendance Recap (Hadir, DL, Belum Presensi).
+     */
+    public static function composeAttendanceRecapMessage(): string
+    {
+        $tgl = format_date_id(date('Y-m-d'));
+        $jamNow = date('H:i');
+        $att = self::getTodayAttendance(null);
+        if (!$att['connected']) {
+            return "🕒 *REKAP PRESENSI PEGAWAI — PMI JATENG*\n📅 _{$tgl} ({$jamNow} WIB)_\n\nDatabase E-Office belum terhubung.\n🔗 " . self::EOFFICE_URL;
+        }
+
+        $rows = $att['rows'] ?? [];
+        $dlRows = $att['dl'] ?? [];
+        $absent = $att['absent'] ?? [];
+
+        $fmtTime = static function ($raw): string {
+            $s = trim((string) ($raw ?? ''));
+            if ($s === '' || $s === '00:00:00') {
+                return '-';
+            }
+            return preg_match('/(\d{2}:\d{2})/', $s, $m) ? $m[1] : $s;
+        };
+
+        $out = "🕒 *REKAP PRESENSI PEGAWAI — PMI JATENG*\n"
+            . "📅 _{$tgl} • Pukul {$jamNow} WIB_\n"
+            . "✅ Hadir di Kantor: *" . count($rows) . "* | 🧳 Dinas Luar (DL): *" . count($dlRows) . "* | ⚠️ Belum Presensi: *" . count($absent) . "*\n\n";
+
+        if (!empty($rows)) {
+            $pLines = [];
+            foreach (array_slice($rows, 0, 35) as $i => $r) {
+                $in = $fmtTime($r['check_in']);
+                $pu = $fmtTime($r['check_out']);
+                $pLines[] = ($i + 1) . ". *{$r['emp_name']}* — Masuk: *{$in}* | Pulang: *{$pu}*";
+            }
+            $out .= "*✅ Hadir di Kantor:*\n" . implode("\n", $pLines);
+            if (count($rows) > 35) {
+                $out .= "\n_(Menampilkan 35 dari " . count($rows) . " hadir)_";
+            }
+        } else {
+            $out .= "_Belum ada pegawai yang tercatat hadir di kantor hari ini._";
+        }
+
+        if (!empty($dlRows)) {
+            $dLines = [];
+            foreach ($dlRows as $i => $d) {
+                $line = ($i + 1) . ". *{$d['emp_name']}*";
+                if (!empty($d['destination'])) {
+                    $line .= " — 📍 {$d['destination']}";
+                }
+                if (!empty($d['event_name'])) {
+                    $line .= " ({$d['event_name']})";
+                }
+                $dLines[] = $line;
+            }
+            $out .= "\n\n*🧳 Dinas Luar / DL (" . count($dlRows) . " orang):*\n" . implode("\n", $dLines);
+        }
+
+        if (!empty($absent)) {
+            $aLines = array_map(
+                fn($a, $i) => ($i + 1) . ". {$a['name']}" . (!empty($a['position']) ? " ({$a['position']})" : ''),
+                array_slice($absent, 0, 25),
+                array_keys(array_slice($absent, 0, 25))
+            );
+            $out .= "\n\n*⚠️ Belum / Tidak Presensi (" . count($absent) . " orang):*\n" . implode("\n", $aLines);
+            if (count($absent) > 25) {
+                $out .= "\n_(+ " . (count($absent) - 25) . " lainnya — cek di E-Office)_";
+            }
+        }
+
+        return $out . "\n\n🔗 Lihat detail lengkap di E-Office: " . self::EOFFICE_URL;
+    }
+
+    /**
+     * Send Scheduled or Manual Daily Attendance Recap to configured WA groups & numbers.
+     * Supports up to 2 daily schedules (e.g., 09:00 pagi & 16:30 sore).
+     */
+    public static function sendAttendanceRecap(bool $force = false): array
+    {
+        $cfg = self::getAttendanceRecapConfig();
+        if (!$force && !$cfg['enabled']) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Rekap presensi otomatis sedang nonaktif.'];
+        }
+
+        $today = date('Y-m-d');
+        $nowHm = date('H:i');
+        $slotToMark = null;
+
+        if (!$force) {
+            if ($cfg['weekdays_only'] && (int) date('N') > 5) {
+                return ['success' => true, 'sent' => 0, 'message' => 'Hari libur akhir pekan (rekap presensi diatur Senin–Jumat).'];
+            }
+            // Check Slot 1 (Pagi)
+            if ($cfg['time_1'] !== '' && $cfg['last_sent_1'] !== $today && $nowHm >= $cfg['time_1']) {
+                $slotToMark = 1;
+            } elseif ($cfg['time_2'] !== '' && $cfg['last_sent_2'] !== $today && $nowHm >= $cfg['time_2']) {
+                $slotToMark = 2;
+            } else {
+                return ['success' => true, 'sent' => 0, 'message' => 'Menunggu jadwal rekap presensi berikutnya.'];
+            }
+        }
+
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Belum ada grup atau nomor WA tujuan untuk Rekap Presensi Otomatis.'];
+        }
+
+        $msg = self::composeAttendanceRecapMessage();
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => 'Rekap Presensi Otomatis',
+                'incoming_text' => '[Rekap Presensi ' . $today . ($slotToMark ? ' #' . $slotToMark : ' Manual') . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Attendance Recap',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Rekap presensi terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            if ($slotToMark === 1) {
+                self::upsertSetting('attendance_recap_last_sent_1', $today);
+            } elseif ($slotToMark === 2) {
+                self::upsertSetting('attendance_recap_last_sent_2', $today);
+            }
+            AuditLogger::log('attendance_recap_sent', 'administration', 'eoffice_attendance_recap', $today, "Rekap presensi otomatis dikirim ke {$sent} tujuan WA");
+            return ['success' => true, 'sent' => $sent, 'message' => "Rekap presensi hari ini berhasil dikirim ke {$sent} tujuan WA!"];
+        }
+        return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim rekap presensi: ' . implode('; ', $errors)];
+    }
+
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pengadaan|kasbon|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -1330,6 +2063,31 @@ final class EofficeOpsService
             return null;
         }
         $low = mb_strtolower($query);
+
+        // A0. Pengajuan Perlu Approval (Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon)
+        if (preg_match('/\b(approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin))\b/i', $low)) {
+            self::pollApprovalRequests(false);
+            $rows = Database::fetchAll('SELECT * FROM eoffice_approval_alerts WHERE needs_approval = 1 ORDER BY id DESC LIMIT 15');
+            if (empty($rows)) {
+                return "✅ *Pengajuan Perlu Approval — E-Office PMI Jateng*\n\nSaat ini *tidak ada* pengajuan (Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon) yang menunggu approval.\n🔗 " . self::EOFFICE_URL;
+            }
+            $typeLabel = [
+                'cuti' => '🏖️ Cuti',
+                'ijin' => '📝 Ijin',
+                'perjalanan_dinas' => '🧳 Perjalanan Dinas',
+                'pengadaan' => '🛒 Pengadaan',
+                'kasbon' => '💰 Kasbon',
+            ];
+            $lines = [];
+            foreach ($rows as $i => $r) {
+                $tl = $typeLabel[$r['req_type']] ?? strtoupper((string) $r['req_type']);
+                $amtStr = (float) ($r['amount'] ?? 0) > 0 ? ' | 💵 Rp ' . number_format((float) $r['amount'], 0, ',', '.') : '';
+                $lines[] = ($i + 1) . ". [{$tl}] *{$r['title']}* ({$r['ref_number']})\n"
+                    . "   👤 {$r['requester_name']} | 📅 {$r['date_range']}{$amtStr}\n"
+                    . "   ⏳ *{$r['approval_stage']}*";
+            }
+            return "⏳ *Pengajuan Menunggu Approval — E-Office (" . count($rows) . " item)*\n\n" . implode("\n\n", $lines) . "\n\n🔗 Proses Approval: " . self::EOFFICE_URL;
+        }
 
         // A. Presensi / Absensi Hari Ini & Data Dinas Luar (DL)
         if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|\bdl\b/i', $low)) {
