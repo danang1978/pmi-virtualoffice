@@ -814,7 +814,12 @@ final class WhatsAppBotController
             }
         }
 
-        // 3.43. MENU, INPUT, UPDATE HARIAN & REKAP POSKO NATAL & TAHUN BARU (NATARU)
+        // 3.43. MENU, INPUT, UPDATE HARIAN, INFOGRAFIS & REKAP POSKO NATAL & TAHUN BARU (NATARU)
+        if (preg_match('/\b(infografis\s+(posko\s+)?nataru|peta\s+posko\s+nataru)\b/iu', $cleanQuestion)) {
+            $nReply = NataruPoskoController::composeInfografisLinkMessage();
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Infografis Posko Nataru', 'replied', 'Link Infografis Posko Nataru');
+            return $this->buildCommandResponse($chatType, $nReply, 'Infografis Posko Nataru');
+        }
         if (preg_match('/\b(rekap\s+layanan\s+nataru|layanan\s+posko\s+nataru|laporan\s+harian\s+nataru)\b/iu', $cleanQuestion)) {
             $nReply = NataruPoskoController::composeDailyUpdatesRecapMessage();
             $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Layanan Harian Posko Nataru', 'replied', 'Rekap Layanan Harian Posko Nataru');

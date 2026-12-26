@@ -886,11 +886,12 @@ final class NataruPoskoController
         $base = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
         $formInput = $base . '/form/posko-nataru';
         $formUpdate = $base . '/form/posko-nataru/update';
+        $infografisUrl = $base . '/infografis/posko-nataru';
 
         return "🎄 *MENU POSKO NATAL & TAHUN BARU (NATARU) — PMI JAWA TENGAH*\n\n"
             . "Silakan pilih layanan yang Anda butuhkan:\n\n"
             . "1️⃣ *Input Data Posko Nataru Baru*\n"
-            . "   (Pendaftaran Nama Posko, Lokasi, Tanggal Beroperasi, Mandiri/Gabung, SDM & Sarpras)\n"
+            . "   (Pendaftaran Nama Posko, Lokasi/GPS, Foto Depan, Tanggal, Mandiri/Gabung, SDM & Sarpras)\n"
             . "   🔗 {$formInput}\n"
             . "   _(atau ketik: *input data nataru*)_\n\n"
             . "2️⃣ *Update Layanan Harian & Foto Kegiatan*\n"
@@ -901,7 +902,18 @@ final class NataruPoskoController
             . "   _(ketik: *rekap posko nataru*)_\n\n"
             . "4️⃣ *Lihat Rekap Layanan Harian Hari Ini*\n"
             . "   _(ketik: *rekap layanan nataru*)_\n\n"
+            . "5️⃣ *Infografis Interaktif, Peta Sebaran & Export PDF/PNG*\n"
+            . "   🔗 {$infografisUrl}\n"
+            . "   _(atau ketik: *infografis nataru*)_\n\n"
             . "💬 *Chat Langsung PMI Jateng:* " . self::getPmiWaContact()['wa_link'] . " (" . self::getPmiWaContact()['display'] . ")";
+    }
+
+    public static function composeInfografisLinkMessage(): string
+    {
+        $base = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        return "📊 *INFOGRAFIS INTERAKTIF POSKO NATAL & TAHUN BARU — PMI JATENG*\n\n"
+            . "Buka infografis live (grafik SDM, Ambulans, Layanan Harian, Peta Sebaran GPS, Galeri Foto & Export PDF/PNG):\n"
+            . "🔗 {$base}/infografis/posko-nataru";
     }
 
     public static function composeInputFormMessage(): string

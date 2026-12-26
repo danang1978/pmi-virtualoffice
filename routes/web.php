@@ -139,6 +139,7 @@ $router->get('/form/posko-nataru', [NataruPoskoController::class, 'publicForm'])
 $router->post('/form/posko-nataru', [NataruPoskoController::class, 'submitPublicForm'], ['csrf', 'rate:30']);
 $router->get('/form/posko-nataru/update', [NataruPoskoController::class, 'publicUpdateForm']);
 $router->post('/form/posko-nataru/update', [NataruPoskoController::class, 'submitPublicUpdate'], ['csrf', 'rate:40']);
+$router->get('/infografis/posko-nataru', [NataruPoskoController::class, 'infografis']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);

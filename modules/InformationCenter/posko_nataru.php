@@ -2,10 +2,12 @@
   $baseAppUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
   $publicUrl = $baseAppUrl . '/form/posko-nataru';
   $publicUpdateUrl = $baseAppUrl . '/form/posko-nataru/update';
+  $publicInfoUrl = $baseAppUrl . '/infografis/posko-nataru';
   $waPmi = \App\Controllers\NataruPoskoController::getPmiWaContact();
   $shareWaText = "🎄 *PENDATAAN & UPDATE POSKO NATARU — PMI JAWA TENGAH*\n\n"
     . "1️⃣ *Input Data Posko Baru:*\n{$publicUrl}\n\n"
     . "2️⃣ *Update Layanan Harian + Foto Kegiatan:*\n{$publicUpdateUrl}\n\n"
+    . "3️⃣ *Infografis Interaktif & Peta Posko:*\n{$publicInfoUrl}\n\n"
     . "💬 *Chat Langsung WA PMI Jateng (ketik: posko nataru):*\n{$waPmi['wa_nataru_link']} ({$waPmi['display']})";
 ?>
 

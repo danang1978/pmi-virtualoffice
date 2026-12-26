@@ -121,8 +121,10 @@
   <div class="toolbar-wrap py-2 px-3 no-print">
     <div class="container-xl d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="d-flex align-items-center gap-2">
-        <a href="<?= e(url('/posko-nataru')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Kembali</a>
-        <form method="GET" action="<?= e(url('/posko-nataru/infografis')) ?>" class="d-flex align-items-center gap-2">
+        <?php if (\App\Core\Auth::check()): ?>
+          <a href="<?= e(url('/posko-nataru')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Kembali</a>
+        <?php endif; ?>
+        <form method="GET" action="<?= e(url(\App\Core\Auth::check() ? '/posko-nataru/infografis' : '/infografis/posko-nataru')) ?>" class="d-flex align-items-center gap-2">
           <select name="cabang" class="form-select form-select-sm" style="min-width:210px;" onchange="this.form.submit()">
             <option value="">Semua PMI Se-Jawa Tengah</option>
             <?php foreach (($allCabang ?? []) as $c): ?>
