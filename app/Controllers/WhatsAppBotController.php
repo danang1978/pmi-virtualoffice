@@ -814,6 +814,25 @@ final class WhatsAppBotController
             }
         }
 
+        // 3.43. REKAP POSKO NATAL & TAHUN BARU (NATARU)
+        if (preg_match('/\b(posko\s+nataru|posko\s+natal|rekap\s+posko|data\s+posko\s+nataru|form\s+posko\s+nataru)\b/iu', $cleanQuestion)) {
+            $nReply = NataruPoskoController::composeRecapMessage();
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $nReply,
+                false,
+                'Posko Nataru PMI Jateng',
+                'replied',
+                'Rekap Posko Natal & Tahun Baru'
+            );
+            return $this->buildCommandResponse($chatType, $nReply, 'Posko Nataru PMI Jateng');
+        }
+
         // 3.44. PERINGATAN DINI CUACA JAWA TENGAH (BMKG NOWCASTING)
         if (BmkgAlertService::isWeatherWarningQuery($cleanQuestion)) {
             $wReply = BmkgAlertService::answerWeatherWarningWhatsApp();

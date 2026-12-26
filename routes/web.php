@@ -17,6 +17,7 @@ use App\Controllers\MediaLibraryController;
 use App\Controllers\MediaMonitoringController;
 use App\Controllers\MeetingsController;
 use App\Controllers\MjController;
+use App\Controllers\NataruPoskoController;
 use App\Controllers\NewsroomController;
 use App\Controllers\NotificationsController;
 use App\Controllers\ReportsController;
@@ -121,6 +122,17 @@ $router->get('/bmkg-alert/shakemap/{id}', [BmkgController::class, 'shakemap'], [
 $router->post('/bmkg-alert/weather/config', [BmkgController::class, 'saveWeatherConfig'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/bmkg-alert/weather/poll', [BmkgController::class, 'pollWeatherNow'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/bmkg-alert/weather/{id}/send', [BmkgController::class, 'sendWeatherAlert'], ['auth', 'csrf', 'can:info.view']);
+
+// Pendataan Posko Natal & Tahun Baru (Nataru) — Admin & Public Form
+$router->get('/posko-nataru', [NataruPoskoController::class, 'index'], ['auth', 'can:info.view']);
+$router->post('/posko-nataru', [NataruPoskoController::class, 'store'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/{id}/update', [NataruPoskoController::class, 'update'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/{id}/delete', [NataruPoskoController::class, 'delete'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/config', [NataruPoskoController::class, 'saveWaConfig'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/send-recap', [NataruPoskoController::class, 'sendRecapWa'], ['auth', 'csrf', 'can:info.view']);
+$router->get('/posko-nataru/export', [NataruPoskoController::class, 'exportCsv'], ['auth', 'can:info.view']);
+$router->get('/form/posko-nataru', [NataruPoskoController::class, 'publicForm']);
+$router->post('/form/posko-nataru', [NataruPoskoController::class, 'submitPublicForm'], ['csrf', 'rate:30']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);

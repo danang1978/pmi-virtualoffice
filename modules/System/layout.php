@@ -122,7 +122,10 @@ $modOn = fn(string $key): bool => empty($mods) || in_array($key, $mods, true);
         <i class="fa-solid fa-truck-medical"></i><span>Layanan Mobil Jenazah</span>
       </a>
       <a href="<?= e(url('/bmkg-alert')) ?>" class="sidebar-link <?= $activeMenu === 'bmkg-alert' ? 'active' : '' ?>">
-        <i class="fa-solid fa-house-crack"></i><span>Alert Gempa BMKG</span>
+        <i class="fa-solid fa-house-crack"></i><span>Alert BMKG (Gempa &amp; Cuaca)</span>
+      </a>
+      <a href="<?= e(url('/posko-nataru')) ?>" class="sidebar-link <?= $activeMenu === 'posko-nataru' ? 'active' : '' ?>">
+        <i class="fa-solid fa-tent"></i><span>Posko Nataru</span>
       </a>
       <?php endif; ?>
       <?php if ($modOn('wa_chatbot') && can('ai.configure')): ?>
