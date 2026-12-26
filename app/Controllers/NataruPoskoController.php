@@ -48,6 +48,13 @@ final class NataruPoskoController
             );
         }
         try {
+            $col = Database::fetch("SHOW COLUMNS FROM nataru_posko LIKE 'foto_depan'");
+            if (!$col) {
+                Database::connect()->exec('ALTER TABLE nataru_posko ADD COLUMN foto_depan VARCHAR(255) NULL AFTER keterangan');
+            }
+        } catch (\Throwable) {
+        }
+        try {
             Database::fetchColumn('SELECT 1 FROM nataru_posko_updates LIMIT 1');
         } catch (\Throwable) {
             Database::connect()->exec(
@@ -188,6 +195,10 @@ final class NataruPoskoController
             Response::redirect('/posko-nataru');
         }
         $data['created_by'] = Auth::id();
+        $frontPhoto = $this->uploadSingleFrontPhoto($request->files);
+        if ($frontPhoto !== null) {
+            $data['foto_depan'] = $frontPhoto;
+        }
         $id = Database::insert('nataru_posko', $data);
 
         AuditLogger::log('nataru_posko_created', 'information_center', 'nataru_posko', (string) $id, "Pendataan Posko Nataru: {$data['nama_posko']} ({$data['pmi_cabang']})");
@@ -344,6 +355,10 @@ final class NataruPoskoController
             Response::redirect('/form/posko-nataru');
         }
         $data['created_by'] = null;
+        $frontPhoto = $this->uploadSingleFrontPhoto($request->files);
+        if ($frontPhoto !== null) {
+            $data['foto_depan'] = $frontPhoto;
+        }
         $id = Database::insert('nataru_posko', $data);
         $this->maybeNotifyNewPosko($id);
         Response::redirect('/form/posko-nataru?submitted=1&posko=' . urlencode($data['nama_posko']));
@@ -593,6 +608,38 @@ final class NataruPoskoController
      * Safe multi-photo upload without relying on finfo_open() (uses extension + getimagesize validation).
      * @return string[] Relative web paths under /uploads/nataru/
      */
+    private function uploadSingleFrontPhoto(array $files): ?string
+    {
+        if (empty($files['foto_depan']) || !is_array($files['foto_depan'])) {
+            return null;
+        }
+        $f = $files['foto_depan'];
+        if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            return null;
+        }
+        $tmp = (string) ($f['tmp_name'] ?? '');
+        $size = (int) ($f['size'] ?? 0);
+        if ($tmp === '' || !is_uploaded_file($tmp) || $size <= 0 || $size > 8 * 1024 * 1024) {
+            return null;
+        }
+        $ext = strtolower(pathinfo((string) ($f['name'] ?? ''), PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            return null;
+        }
+        if (@getimagesize($tmp) === false) {
+            return null;
+        }
+        $uploadDir = BASE_PATH . '/public/uploads/nataru';
+        if (!is_dir($uploadDir)) {
+            @mkdir($uploadDir, 0755, true);
+        }
+        $newName = 'posko_depan_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        if (@move_uploaded_file($tmp, $uploadDir . '/' . $newName)) {
+            return 'uploads/nataru/' . $newName;
+        }
+        return null;
+    }
+
     private function uploadActivityPhotos(array $files): array
     {
         if (empty($files['photos']) || !is_array($files['photos'])) {
@@ -847,6 +894,8 @@ final class NataruPoskoController
 
         $mapsLink = self::mapsUrl($r['koordinat'] ?? null);
         $waPmi = self::getPmiWaContact();
+        $baseUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        $fotoLine = !empty($r['foto_depan']) ? "• *Foto Posko Depan:* {$baseUrl}/" . ltrim((string) $r['foto_depan'], '/') . "\n" : '';
         $msg = "🎄 *DATA POSKO NATARU BARU MASUK — PMI JATENG*\n\n"
             . "• *PMI Cabang:* *{$r['pmi_cabang']}*\n"
             . "• *Nama Posko:* *{$r['nama_posko']}*\n"
@@ -858,6 +907,7 @@ final class NataruPoskoController
             . "• *Sarpras:* {$r['sarpras_ambulan']} Ambulan, {$r['sarpras_motor']} Motor, {$r['sarpras_tenda']} Tenda"
             . (!empty($r['sarpras_lainnya']) ? ", {$r['sarpras_lainnya']}" : '') . "\n"
             . (!empty($r['pic_nama']) ? "• *PIC:* {$r['pic_nama']}" . (!empty($r['pic_hp']) ? " ({$r['pic_hp']})" : '') . "\n" : '')
+            . $fotoLine
             . "\n💬 *Chat Langsung PMI Jateng:* {$waPmi['wa_nataru_link']} ({$waPmi['display']})"
             . "\n_Tercatat otomatis di Virtual Office PMI Provinsi Jawa Tengah._";
 

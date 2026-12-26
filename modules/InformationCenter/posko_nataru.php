@@ -124,7 +124,7 @@
     <div class="row g-3 mb-4">
       <!-- Form Tambah Posko Nataru -->
       <div class="col-lg-7">
-        <form method="POST" action="<?= e(url('/posko-nataru')) ?>" class="card-enterprise p-3 h-100">
+        <form method="POST" action="<?= e(url('/posko-nataru')) ?>" enctype="multipart/form-data" class="card-enterprise p-3 h-100">
           <?= csrf_field() ?>
           <h6 class="fw-bold mb-3 pb-2 border-bottom"><i class="fa-solid fa-plus-circle text-danger me-2"></i>Input Data Posko Natal &amp; Tahun Baru</h6>
 
@@ -216,7 +216,7 @@
             <input type="text" name="sarpras_lainnya" class="form-control form-control-sm" placeholder="cth: 2 Tandu, 2 Tabung O2, Tas PP, HT, Obat-obatan">
           </div>
 
-          <div class="row g-2 mb-3">
+          <div class="row g-2 mb-2">
             <div class="col-md-6">
               <label class="form-label small fw-semibold mb-1">Nama PIC / Koordinator Posko</label>
               <input type="text" name="pic_nama" class="form-control form-control-sm" placeholder="Nama koordinator">
@@ -225,6 +225,11 @@
               <label class="form-label small fw-semibold mb-1">No. HP / WA PIC</label>
               <input type="text" name="pic_hp" class="form-control form-control-sm" placeholder="cth: 0812xxxx">
             </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-camera text-danger me-1"></i>Foto Posko Tampak Depan (JPG/PNG/WEBP)</label>
+            <input type="file" name="foto_depan" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" capture="environment">
           </div>
 
           <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Data Posko Nataru</button>
@@ -303,8 +308,17 @@
               <?php $poskoUpdLink = $publicUpdateUrl . '?posko_id=' . (int) $r['id']; ?>
               <tr>
                 <td>
-                  <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
-                  <div class="text-muted small"><?= e($r['pmi_cabang']) ?></div>
+                  <div class="d-flex align-items-center gap-2">
+                    <?php if (!empty($r['foto_depan'])): ?>
+                      <a href="<?= e(url('/' . ltrim((string) $r['foto_depan'], '/'))) ?>" target="_blank" rel="noopener" title="Lihat Foto Posko Tampak Depan">
+                        <img src="<?= e(url('/' . ltrim((string) $r['foto_depan'], '/'))) ?>" alt="Foto Posko" class="nat-photo-thumb" style="width:52px;height:52px;">
+                      </a>
+                    <?php endif; ?>
+                    <div>
+                      <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
+                      <div class="text-muted small"><?= e($r['pmi_cabang']) ?></div>
+                    </div>
+                  </div>
                 </td>
                 <td class="small">
                   <div><?= e($r['lokasi']) ?></div>

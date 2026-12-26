@@ -36,7 +36,7 @@
             <a href="<?= e(url('/form/posko-nataru')) ?>" class="btn btn-danger btn-sm"><i class="fa-solid fa-plus me-1"></i>Input Posko Lainnya</a>
           </div>
         <?php else: ?>
-          <form method="POST" action="<?= e(url('/form/posko-nataru')) ?>">
+          <form method="POST" action="<?= e(url('/form/posko-nataru')) ?>" enctype="multipart/form-data">
             <?= csrf_field() ?>
 
             <div class="row g-3 mb-3">
@@ -131,7 +131,7 @@
               <input type="text" name="sarpras_lainnya" class="form-control" placeholder="cth: Tandu, Tabung Oksigen, Tas Pertolongan Pertama, HT/Radio, Obat-obatan">
             </div>
 
-            <div class="row g-3 mb-4">
+            <div class="row g-3 mb-3">
               <div class="col-md-6">
                 <label class="form-label fw-semibold small">Nama Koordinator / PIC Posko</label>
                 <input type="text" name="pic_nama" class="form-control" placeholder="Nama lengkap PIC">
@@ -140,6 +140,12 @@
                 <label class="form-label fw-semibold small">No. HP / WhatsApp PIC</label>
                 <input type="text" name="pic_hp" class="form-control" placeholder="cth: 0812xxxxxxxx">
               </div>
+            </div>
+
+            <div class="mb-4">
+              <label class="form-label fw-semibold small"><i class="fa-solid fa-camera text-danger me-1"></i>Foto Posko Tampak Depan (JPG/PNG/WEBP)</label>
+              <input type="file" name="foto_depan" class="form-control" accept="image/jpeg,image/png,image/webp" capture="environment">
+              <div class="form-text">Ambil langsung foto posko dari bagian depan menggunakan kamera HP atau pilih dari galeri (maks. 8 MB).</div>
             </div>
 
             <button type="submit" class="btn btn-danger w-100 py-2 fw-bold"><i class="fa-solid fa-paper-plane me-1"></i>Kirim Data Posko Nataru</button>
