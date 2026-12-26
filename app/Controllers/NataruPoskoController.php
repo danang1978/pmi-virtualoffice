@@ -47,6 +47,32 @@ final class NataruPoskoController
                 ) ENGINE=InnoDB"
             );
         }
+        try {
+            Database::fetchColumn('SELECT 1 FROM nataru_posko_updates LIMIT 1');
+        } catch (\Throwable) {
+            Database::connect()->exec(
+                "CREATE TABLE IF NOT EXISTS nataru_posko_updates (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    posko_id BIGINT UNSIGNED NOT NULL,
+                    report_date DATE NOT NULL,
+                    shift_label VARCHAR(60) NOT NULL DEFAULT 'Harian (24 Jam)',
+                    petugas_nama VARCHAR(150) NULL,
+                    petugas_hp VARCHAR(40) NULL,
+                    layanan_pp INT NOT NULL DEFAULT 0,
+                    layanan_rujukan INT NOT NULL DEFAULT 0,
+                    layanan_tensi INT NOT NULL DEFAULT 0,
+                    layanan_istirahat INT NOT NULL DEFAULT 0,
+                    layanan_lainnya INT NOT NULL DEFAULT 0,
+                    total_penerima_manfaat INT NOT NULL DEFAULT 0,
+                    ringkasan_kegiatan TEXT NOT NULL,
+                    kendala TEXT NULL,
+                    photos_json TEXT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_npu_posko_date (posko_id, report_date),
+                    INDEX idx_npu_date (report_date)
+                ) ENGINE=InnoDB"
+            );
+        }
     }
 
     /** @return string[] */
@@ -109,6 +135,33 @@ final class NataruPoskoController
             $stats['total_tenda'] += (int) ($r['sarpras_tenda'] ?? 0);
         }
 
+        $updates = Database::fetchAll(
+            'SELECT u.*, p.pmi_cabang, p.nama_posko, p.lokasi
+             FROM nataru_posko_updates u
+             JOIN nataru_posko p ON p.id = u.posko_id
+             ORDER BY u.report_date DESC, u.id DESC LIMIT 60'
+        );
+
+        $todayStr = date('Y-m-d');
+        $updateStats = [
+            'total_updates' => count($updates),
+            'today_updates' => 0,
+            'total_beneficiaries' => 0,
+            'today_beneficiaries' => 0,
+            'total_pp' => 0,
+            'total_rujukan' => 0,
+        ];
+        foreach ($updates as $u) {
+            $ben = (int) ($u['total_penerima_manfaat'] ?? 0);
+            $updateStats['total_beneficiaries'] += $ben;
+            $updateStats['total_pp'] += (int) ($u['layanan_pp'] ?? 0);
+            $updateStats['total_rujukan'] += (int) ($u['layanan_rujukan'] ?? 0);
+            if (($u['report_date'] ?? '') === $todayStr) {
+                $updateStats['today_updates']++;
+                $updateStats['today_beneficiaries'] += $ben;
+            }
+        }
+
         View::render('InformationCenter/posko_nataru', [
             'pageTitle' => 'Pendataan Posko Natal & Tahun Baru (Nataru)',
             'activeMenu' => 'posko-nataru',
@@ -118,6 +171,8 @@ final class NataruPoskoController
             ],
             'rows' => $rows,
             'stats' => $stats,
+            'updates' => $updates,
+            'updateStats' => $updateStats,
             'cabangList' => self::getPmiCabangList(),
             'waConfig' => self::getWaConfig(),
             'waGroups' => WhatsAppBotController::getKnownGroups(),
@@ -291,6 +346,325 @@ final class NataruPoskoController
         $id = Database::insert('nataru_posko', $data);
         $this->maybeNotifyNewPosko($id);
         Response::redirect('/form/posko-nataru?submitted=1&posko=' . urlencode($data['nama_posko']));
+    }
+
+    /**
+     * Public Form for Daily Service Update + Activity Photos (No Login Required)
+     */
+    public function publicUpdateForm(Request $request): void
+    {
+        self::ensureTableExists();
+        $poskoList = Database::fetchAll('SELECT id, pmi_cabang, nama_posko, lokasi FROM nataru_posko ORDER BY pmi_cabang ASC, nama_posko ASC');
+        $selectedPoskoId = (int) $request->input('posko_id', 0);
+        $submitted = (string) $request->input('submitted', '') === '1';
+        $poskoName = trim((string) $request->input('posko', ''));
+
+        View::render('InformationCenter/posko_nataru_update_public', [
+            'pageTitle' => 'Update Layanan Harian Posko Nataru — PMI Jawa Tengah',
+            'poskoList' => $poskoList,
+            'selectedPoskoId' => $selectedPoskoId,
+            'submitted' => $submitted,
+            'poskoName' => $poskoName,
+        ], null);
+    }
+
+    public function submitPublicUpdate(Request $request): void
+    {
+        self::ensureTableExists();
+        $res = $this->saveDailyUpdate($request->body, $request->files);
+        if (!$res['success']) {
+            flash('error', $res['message']);
+            Response::redirect('/form/posko-nataru/update');
+        }
+        Response::redirect('/form/posko-nataru/update?submitted=1&posko=' . urlencode($res['posko_name']));
+    }
+
+    public function storeUpdate(Request $request): void
+    {
+        self::ensureTableExists();
+        $res = $this->saveDailyUpdate($request->body, $request->files);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/posko-nataru#tab-harian');
+    }
+
+    public function deleteUpdate(Request $request): void
+    {
+        self::ensureTableExists();
+        $id = (int) $request->param('id');
+        Database::execute('DELETE FROM nataru_posko_updates WHERE id = ?', [$id]);
+        AuditLogger::log('nataru_update_deleted', 'information_center', 'nataru_posko_updates', (string) $id, "Hapus update layanan harian Posko Nataru #{$id}");
+        flash('success', 'Laporan update harian berhasil dihapus.');
+        Response::redirect('/posko-nataru#tab-harian');
+    }
+
+    public function sendDailyUpdatesRecapWa(Request $request): void
+    {
+        self::ensureTableExists();
+        $cfg = self::getWaConfig();
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            flash('error', 'Pilih minimal 1 Grup WA atau Nomor WA tujuan terlebih dahulu lalu klik Simpan.');
+            Response::redirect('/posko-nataru#tab-harian');
+        }
+
+        $dateFilter = trim((string) ($request->body['report_date'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFilter)) {
+            $dateFilter = date('Y-m-d');
+        }
+
+        $msg = self::composeDailyUpdatesRecapMessage($dateFilter);
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $cType) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $cType,
+                'chat_jid' => $target,
+                'sender_name' => 'Rekap Layanan Harian Posko Nataru',
+                'incoming_text' => '[Rekap Layanan Nataru ' . $dateFilter . ']',
+                'reply_text' => $msg,
+                'model_used' => 'Posko Nataru Daily Recap',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Rekap layanan harian Nataru terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            AuditLogger::log('nataru_daily_recap_sent', 'information_center', 'nataru_posko_updates', $dateFilter, "Rekap layanan harian Nataru ({$dateFilter}) dikirim ke {$sent} tujuan WA");
+            flash('success', "Rekap Layanan Harian Posko Nataru berhasil dikirim ke {$sent} tujuan WA!");
+        } else {
+            flash('error', 'Gagal mengirim rekap ke WA: ' . implode('; ', $errors));
+        }
+        Response::redirect('/posko-nataru#tab-harian');
+    }
+
+    public static function composeDailyUpdatesRecapMessage(?string $date = null): string
+    {
+        self::ensureTableExists();
+        $date = $date && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : date('Y-m-d');
+        $dateId = format_date_id($date);
+
+        $updates = Database::fetchAll(
+            'SELECT u.*, p.pmi_cabang, p.nama_posko, p.lokasi
+             FROM nataru_posko_updates u
+             JOIN nataru_posko p ON p.id = u.posko_id
+             WHERE u.report_date = ?
+             ORDER BY p.pmi_cabang ASC, u.id ASC',
+            [$date]
+        );
+        $allPosko = Database::fetchAll('SELECT id, pmi_cabang, nama_posko FROM nataru_posko ORDER BY pmi_cabang ASC');
+
+        $totPp = 0;
+        $totRujuk = 0;
+        $totTensi = 0;
+        $totIst = 0;
+        $totLain = 0;
+        $totBen = 0;
+        $reportedIds = [];
+
+        $lines = [];
+        foreach ($updates as $i => $u) {
+            $reportedIds[(int) $u['posko_id']] = true;
+            $pp = (int) $u['layanan_pp'];
+            $ru = (int) $u['layanan_rujukan'];
+            $tn = (int) $u['layanan_tensi'];
+            $is = (int) $u['layanan_istirahat'];
+            $la = (int) $u['layanan_lainnya'];
+            $bn = (int) $u['total_penerima_manfaat'];
+            $totPp += $pp;
+            $totRujuk += $ru;
+            $totTensi += $tn;
+            $totIst += $is;
+            $totLain += $la;
+            $totBen += $bn;
+
+            $photos = json_decode((string) ($u['photos_json'] ?? '[]'), true);
+            $photoCnt = is_array($photos) ? count($photos) : 0;
+
+            $lines[] = ($i + 1) . ". *{$u['nama_posko']}* — _{$u['pmi_cabang']}_ ({$u['shift_label']})\n"
+                . "   📊 *Layanan:* *{$bn} penerima manfaat* (PP: {$pp}, Rujukan: {$ru}, Tensi: {$tn}, Istirahat: {$is}" . ($la > 0 ? ", Lainnya: {$la}" : '') . ")\n"
+                . "   📝 *Kegiatan:* " . mb_strimwidth(trim((string) $u['ringkasan_kegiatan']), 0, 180, '...')
+                . (!empty($u['kendala']) ? "\n   ⚠️ *Kendala:* " . trim((string) $u['kendala']) : '')
+                . ($photoCnt > 0 ? "\n   📸 *Dokumentasi:* {$photoCnt} foto terlampir di dashboard" : '');
+        }
+
+        $notReported = [];
+        foreach ($allPosko as $p) {
+            if (!isset($reportedIds[(int) $p['id']])) {
+                $notReported[] = "{$p['nama_posko']} ({$p['pmi_cabang']})";
+            }
+        }
+
+        $out = "📊 *REKAP LAYANAN HARIAN POSKO NATARU — PMI JAWA TENGAH*\n"
+            . "📅 _{$dateId} • Update " . date('H:i') . " WIB_\n\n"
+            . "📌 *TOTAL LAYANAN HARI INI:*\n"
+            . "• Posko Melapor: *" . count($reportedIds) . " / " . count($allPosko) . " Posko*\n"
+            . "• Total Penerima Manfaat: *{$totBen} orang*\n"
+            . "  - Pertolongan Pertama (PP): *{$totPp}*\n"
+            . "  - Rujukan / Evakuasi Ambulans: *{$totRujuk}*\n"
+            . "  - Cek Kesehatan / Tensi: *{$totTensi}*\n"
+            . "  - Istirahat / Singgah: *{$totIst}*"
+            . ($totLain > 0 ? "\n  - Layanan Lainnya: *{$totLain}*" : '') . "\n\n";
+
+        if (!empty($lines)) {
+            $out .= "📋 *RINCIAN UPDATE PER POSKO:*\n\n" . implode("\n\n", $lines);
+        } else {
+            $out .= "_Belum ada posko yang mengirimkan update layanan untuk tanggal {$dateId}._";
+        }
+
+        if (!empty($notReported)) {
+            $out .= "\n\n⚠️ *Belum Kirim Update Hari Ini (" . count($notReported) . " posko):*\n- " . implode("\n- ", array_slice($notReported, 0, 15));
+            if (count($notReported) > 15) {
+                $out .= "\n_(+ " . (count($notReported) - 15) . " posko lainnya)_";
+            }
+        }
+
+        $pubUpdateUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . '/form/posko-nataru/update';
+        return $out . "\n\n📝 Form Update Harian + Foto: {$pubUpdateUrl}";
+    }
+
+    private function saveDailyUpdate(array $b, array $files): array
+    {
+        $poskoId = (int) ($b['posko_id'] ?? 0);
+        $posko = Database::fetch('SELECT * FROM nataru_posko WHERE id = ?', [$poskoId]);
+        if (!$posko) {
+            return ['success' => false, 'message' => 'Pilih Posko Nataru yang valid terlebih dahulu.', 'posko_name' => ''];
+        }
+
+        $ringkasan = trim((string) ($b['ringkasan_kegiatan'] ?? ''));
+        if ($ringkasan === '') {
+            return ['success' => false, 'message' => 'Ringkasan kegiatan / layanan wajib diisi.', 'posko_name' => $posko['nama_posko']];
+        }
+
+        $reportDate = trim((string) ($b['report_date'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $reportDate)) {
+            $reportDate = date('Y-m-d');
+        }
+
+        $pp = max(0, (int) ($b['layanan_pp'] ?? 0));
+        $rujukan = max(0, (int) ($b['layanan_rujukan'] ?? 0));
+        $tensi = max(0, (int) ($b['layanan_tensi'] ?? 0));
+        $istirahat = max(0, (int) ($b['layanan_istirahat'] ?? 0));
+        $lainnya = max(0, (int) ($b['layanan_lainnya'] ?? 0));
+        $totalBen = $pp + $rujukan + $tensi + $istirahat + $lainnya;
+
+        $photos = $this->uploadActivityPhotos($files);
+
+        $id = Database::insert('nataru_posko_updates', [
+            'posko_id' => $poskoId,
+            'report_date' => $reportDate,
+            'shift_label' => mb_substr(trim((string) ($b['shift_label'] ?? 'Harian (24 Jam)')) ?: 'Harian (24 Jam)', 0, 60),
+            'petugas_nama' => mb_substr(trim((string) ($b['petugas_nama'] ?? '')), 0, 150) ?: null,
+            'petugas_hp' => mb_substr(trim((string) ($b['petugas_hp'] ?? '')), 0, 40) ?: null,
+            'layanan_pp' => $pp,
+            'layanan_rujukan' => $rujukan,
+            'layanan_tensi' => $tensi,
+            'layanan_istirahat' => $istirahat,
+            'layanan_lainnya' => $lainnya,
+            'total_penerima_manfaat' => $totalBen,
+            'ringkasan_kegiatan' => $ringkasan,
+            'kendala' => trim((string) ($b['kendala'] ?? '')) ?: null,
+            'photos_json' => !empty($photos) ? json_encode($photos) : null,
+        ]);
+
+        if (Auth::check()) {
+            AuditLogger::log('nataru_update_created', 'information_center', 'nataru_posko_updates', (string) $id, "Update layanan harian {$posko['nama_posko']} ({$reportDate})");
+        }
+        $this->maybeNotifyDailyUpdate($id, $posko, $photos);
+
+        return [
+            'success' => true,
+            'message' => "Update layanan harian \"{$posko['nama_posko']}\" (" . count($photos) . " foto) berhasil disimpan!",
+            'posko_name' => (string) $posko['nama_posko'],
+        ];
+    }
+
+    /**
+     * Safe multi-photo upload without relying on finfo_open() (uses extension + getimagesize validation).
+     * @return string[] Relative web paths under /uploads/nataru/
+     */
+    private function uploadActivityPhotos(array $files): array
+    {
+        if (empty($files['photos']) || !is_array($files['photos'])) {
+            return [];
+        }
+        $f = $files['photos'];
+        $names = is_array($f['name'] ?? null) ? $f['name'] : [($f['name'] ?? '')];
+        $tmps = is_array($f['tmp_name'] ?? null) ? $f['tmp_name'] : [($f['tmp_name'] ?? '')];
+        $errs = is_array($f['error'] ?? null) ? $f['error'] : [($f['error'] ?? UPLOAD_ERR_NO_FILE)];
+        $sizes = is_array($f['size'] ?? null) ? $f['size'] : [($f['size'] ?? 0)];
+
+        $uploadDir = BASE_PATH . '/public/uploads/nataru';
+        if (!is_dir($uploadDir)) {
+            @mkdir($uploadDir, 0755, true);
+        }
+
+        $allowedExt = ['jpg', 'jpeg', 'png', 'webp'];
+        $saved = [];
+        $maxFiles = min(count($names), 6);
+
+        for ($i = 0; $i < $maxFiles; $i++) {
+            if (($errs[$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                continue;
+            }
+            $tmp = (string) ($tmps[$i] ?? '');
+            $size = (int) ($sizes[$i] ?? 0);
+            if ($tmp === '' || !is_uploaded_file($tmp) || $size <= 0 || $size > 8 * 1024 * 1024) {
+                continue;
+            }
+            $ext = strtolower(pathinfo((string) ($names[$i] ?? ''), PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowedExt, true)) {
+                continue;
+            }
+            if (@getimagesize($tmp) === false) {
+                continue;
+            }
+            $newName = 'nataru_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            if (@move_uploaded_file($tmp, $uploadDir . '/' . $newName)) {
+                $saved[] = 'uploads/nataru/' . $newName;
+            }
+        }
+        return $saved;
+    }
+
+    private function maybeNotifyDailyUpdate(int $updateId, array $posko, array $photos): void
+    {
+        $cfg = self::getWaConfig();
+        if (!$cfg['auto_notif_new']) {
+            return;
+        }
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return;
+        }
+        $u = Database::fetch('SELECT * FROM nataru_posko_updates WHERE id = ?', [$updateId]);
+        if (!$u) {
+            return;
+        }
+
+        $tglId = format_date_id((string) $u['report_date']);
+        $photoCount = count($photos);
+        $msg = "📋 *UPDATE LAYANAN HARIAN POSKO NATARU — PMI JATENG*\n\n"
+            . "• *Posko:* *{$posko['nama_posko']}* ({$posko['pmi_cabang']})\n"
+            . "• *Tanggal / Shift:* {$tglId} ({$u['shift_label']})\n"
+            . "• *Total Penerima Manfaat:* *{$u['total_penerima_manfaat']} orang*\n"
+            . "  - PP: {$u['layanan_pp']} | Rujukan Ambulan: {$u['layanan_rujukan']} | Tensi: {$u['layanan_tensi']} | Istirahat: {$u['layanan_istirahat']}" . ((int) $u['layanan_lainnya'] > 0 ? " | Lainnya: {$u['layanan_lainnya']}" : '') . "\n"
+            . "• *Ringkasan Kegiatan:* {$u['ringkasan_kegiatan']}\n"
+            . (!empty($u['kendala']) ? "• *Kendala:* {$u['kendala']}\n" : '')
+            . (!empty($u['petugas_nama']) ? "• *Pelapor:* {$u['petugas_nama']}" . (!empty($u['petugas_hp']) ? " ({$u['petugas_hp']})" : '') . "\n" : '')
+            . ($photoCount > 0 ? "• *Foto Kegiatan:* 📸 {$photoCount} foto tersimpan di dashboard\n" : '')
+            . "\n🔗 Lihat Galeri & Rekap: " . rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . '/posko-nataru';
+
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        foreach ($targets as $target => $cType) {
+            WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+        }
     }
 
     public static function composeRecapMessage(): string

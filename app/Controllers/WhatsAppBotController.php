@@ -814,7 +814,24 @@ final class WhatsAppBotController
             }
         }
 
-        // 3.43. REKAP POSKO NATAL & TAHUN BARU (NATARU)
+        // 3.43. REKAP POSKO NATAL & TAHUN BARU (NATARU) & LAYANAN HARIAN
+        if (preg_match('/\b(layanan\s+nataru|layanan\s+posko\s+nataru|update\s+posko\s+nataru|rekap\s+layanan\s+nataru)\b/iu', $cleanQuestion)) {
+            $nReply = NataruPoskoController::composeDailyUpdatesRecapMessage();
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $nReply,
+                false,
+                'Layanan Harian Posko Nataru',
+                'replied',
+                'Rekap Layanan Harian Posko Nataru'
+            );
+            return $this->buildCommandResponse($chatType, $nReply, 'Layanan Harian Posko Nataru');
+        }
         if (preg_match('/\b(posko\s+nataru|posko\s+natal|rekap\s+posko|data\s+posko\s+nataru|form\s+posko\s+nataru)\b/iu', $cleanQuestion)) {
             $nReply = NataruPoskoController::composeRecapMessage();
             $this->logMessage(

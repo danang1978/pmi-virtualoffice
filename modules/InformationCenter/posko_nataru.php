@@ -1,37 +1,61 @@
 <?php
-  $publicUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . '/form/posko-nataru';
+  $baseAppUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+  $publicUrl = $baseAppUrl . '/form/posko-nataru';
+  $publicUpdateUrl = $baseAppUrl . '/form/posko-nataru/update';
 ?>
+
+<style>
+  .nat-nav-pills .nav-link {
+    font-weight: 600; border-radius: 10px; padding: .55rem 1rem;
+    color: var(--text-muted, #475569); border: 1px solid transparent;
+  }
+  .nat-nav-pills .nav-link.active { background: #D71920; color: #fff; }
+  .nat-nav-pills .nav-link:not(.active):hover { background: rgba(215,25,32,.06); color: #D71920; }
+  .nat-photo-thumb {
+    width: 72px; height: 72px; object-fit: cover; border-radius: 8px;
+    border: 1px solid #cbd5e1; transition: transform .15s ease;
+  }
+  .nat-photo-thumb:hover { transform: scale(1.06); }
+</style>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <div>
-    <h4 class="fw-bold mb-1"><i class="fa-solid fa-tent text-danger me-2"></i>Pendataan Posko Natal &amp; Tahun Baru (Nataru)</h4>
-    <p class="text-muted small mb-0">Form pendataan posko se-Jawa Tengah, rekap kapasitas SDM &amp; Sarpras, dan kirim rekap otomatis ke Grup WhatsApp</p>
+    <h4 class="fw-bold mb-1"><i class="fa-solid fa-tent text-danger me-2"></i>Pendataan &amp; Update Layanan Posko Nataru</h4>
+    <p class="text-muted small mb-0">Pendataan posko se-Jawa Tengah, update layanan harian beserta foto kegiatan, dan kirim rekap ke Grup WhatsApp</p>
   </div>
   <div class="d-flex flex-wrap gap-2">
-    <a href="<?= e(url('/form/posko-nataru')) ?>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Buka Form Publik</a>
+    <a href="<?= e(url('/form/posko-nataru')) ?>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-tent me-1"></i>Form Posko</a>
+    <a href="<?= e(url('/form/posko-nataru/update')) ?>" target="_blank" rel="noopener" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-camera me-1"></i>Form Update Harian</a>
     <a href="<?= e(url('/posko-nataru/export')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-csv me-1"></i>Export CSV</a>
     <form method="POST" action="<?= e(url('/posko-nataru/send-recap')) ?>" class="d-inline">
       <?= csrf_field() ?>
-      <button type="submit" class="btn btn-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap ke Grup WA</button>
+      <button type="submit" class="btn btn-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Posko</button>
     </form>
   </div>
 </div>
 
-<!-- Link Form Publik Siap Bagikan -->
+<!-- Link Form Publik Siap Bagikan ke PMI Kab/Kota -->
 <div class="card-enterprise p-2 px-3 mb-3 bg-body-tertiary">
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-    <div class="small">
-      <i class="fa-solid fa-link text-danger me-1"></i><strong>Link Form Pendataan Publik (tanpa login, bisa dibagikan ke PMI Kab/Kota):</strong>
-      <code class="ms-1" id="nataruPublicLink"><?= e($publicUrl) ?></code>
+  <div class="row g-2 align-items-center small">
+    <div class="col-lg-6 d-flex flex-wrap align-items-center justify-content-between gap-1">
+      <div>
+        <i class="fa-solid fa-link text-primary me-1"></i><strong>Link Form Pendataan Posko:</strong>
+        <code id="nataruPublicLink"><?= e($publicUrl) ?></code>
+      </div>
+      <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(document.getElementById('nataruPublicLink').textContent.trim()); this.textContent='Tersalin!'; setTimeout(()=>this.textContent='Salin', 1800);">Salin</button>
     </div>
-    <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(document.getElementById('nataruPublicLink').textContent.trim()); this.innerHTML='<i class=\'fa-solid fa-check me-1\'></i>Tersalin!'; setTimeout(()=>this.innerHTML='<i class=\'fa-regular fa-copy me-1\'></i>Salin Link', 2000);">
-      <i class="fa-regular fa-copy me-1"></i>Salin Link
-    </button>
+    <div class="col-lg-6 d-flex flex-wrap align-items-center justify-content-between gap-1 border-start-lg">
+      <div>
+        <i class="fa-solid fa-camera text-danger me-1"></i><strong>Link Form Update Harian + Foto:</strong>
+        <code id="nataruUpdateLink"><?= e($publicUpdateUrl) ?></code>
+      </div>
+      <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(document.getElementById('nataruUpdateLink').textContent.trim()); this.textContent='Tersalin!'; setTimeout(()=>this.textContent='Salin', 1800);">Salin</button>
+    </div>
   </div>
 </div>
 
 <!-- KPI Summary -->
-<div class="row g-3 mb-4">
+<div class="row g-3 mb-3">
   <div class="col-6 col-md-3">
     <div class="card-enterprise p-3">
       <div class="kpi-label">Total Posko Terdata</div>
@@ -41,16 +65,16 @@
   </div>
   <div class="col-6 col-md-3">
     <div class="card-enterprise p-3">
-      <div class="kpi-label">Total SDM Siaga</div>
-      <div class="kpi-value text-primary"><?= (int) $stats['total_sdm'] ?></div>
-      <div class="text-muted" style="font-size:0.74rem;">Personil / Relawan / Medis</div>
+      <div class="kpi-label">Total SDM &amp; Ambulans</div>
+      <div class="kpi-value text-primary"><?= (int) $stats['total_sdm'] ?> <span class="fs-6 text-muted fw-normal">SDM</span> &bull; <?= (int) $stats['total_ambulan'] ?> <span class="fs-6 text-muted fw-normal">Amb</span></div>
+      <div class="text-muted" style="font-size:0.74rem;">Motor: <strong><?= (int) $stats['total_motor'] ?></strong> | Tenda: <strong><?= (int) $stats['total_tenda'] ?></strong></div>
     </div>
   </div>
   <div class="col-6 col-md-3">
     <div class="card-enterprise p-3">
-      <div class="kpi-label">Total Unit Ambulans</div>
-      <div class="kpi-value text-success"><?= (int) $stats['total_ambulan'] ?></div>
-      <div class="text-muted" style="font-size:0.74rem;">Motor: <strong><?= (int) $stats['total_motor'] ?></strong> | Tenda: <strong><?= (int) $stats['total_tenda'] ?></strong></div>
+      <div class="kpi-label">Penerima Manfaat</div>
+      <div class="kpi-value text-success"><?= (int) ($updateStats['total_beneficiaries'] ?? 0) ?></div>
+      <div class="text-muted" style="font-size:0.74rem;">Hari ini: <strong><?= (int) ($updateStats['today_beneficiaries'] ?? 0) ?></strong> (<?= (int) ($updateStats['today_updates'] ?? 0) ?> laporan)</div>
     </div>
   </div>
   <div class="col-6 col-md-3">
@@ -64,227 +88,424 @@
   </div>
 </div>
 
-<div class="row g-3 mb-4">
-  <!-- Form Tambah Posko Nataru -->
-  <div class="col-lg-7">
-    <form method="POST" action="<?= e(url('/posko-nataru')) ?>" class="card-enterprise p-3 h-100">
-      <?= csrf_field() ?>
-      <h6 class="fw-bold mb-3 pb-2 border-bottom"><i class="fa-solid fa-plus-circle text-danger me-2"></i>Input Data Posko Natal &amp; Tahun Baru</h6>
-
-      <div class="row g-2 mb-2">
-        <div class="col-md-6">
-          <label class="form-label small fw-semibold mb-1">PMI Cabang / Provinsi *</label>
-          <select name="pmi_cabang" class="form-select form-select-sm" required>
-            <?php foreach ($cabangList as $cab): ?>
-              <option value="<?= e($cab) ?>"><?= e($cab) ?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <div class="col-md-6">
-          <label class="form-label small fw-semibold mb-1">Nama Posko *</label>
-          <input type="text" name="nama_posko" class="form-control form-control-sm" placeholder="cth: Posko Nataru Rest Area KM 429" required>
-        </div>
-      </div>
-
-      <div class="row g-2 mb-2">
-        <div class="col-md-8">
-          <label class="form-label small fw-semibold mb-1">Lokasi Lengkap Posko *</label>
-          <input type="text" name="lokasi" class="form-control form-control-sm" placeholder="Alamat / Titik lokasi posko" required>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label small fw-semibold mb-1">Jam Operasional</label>
-          <input type="text" name="jam_operasional" class="form-control form-control-sm" value="24 Jam" placeholder="cth: 24 Jam / 08.00-20.00">
-        </div>
-      </div>
-
-      <div class="row g-2 mb-2">
-        <div class="col-md-4">
-          <label class="form-label small fw-semibold mb-1">Tanggal Mulai Beroperasi *</label>
-          <input type="date" name="tanggal_mulai" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label small fw-semibold mb-1">Tanggal Selesai Beroperasi *</label>
-          <input type="date" name="tanggal_selesai" class="form-control form-control-sm" value="<?= date('Y-m-d', strtotime('+7 days')) ?>" required>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label small fw-semibold mb-1">Sifat Posko *</label>
-          <select name="jenis_posko" id="jenisPoskoAdd" class="form-select form-select-sm" onchange="document.getElementById('instansiGabungWrap').style.display = this.value === 'gabung' ? 'block' : 'none';">
-            <option value="mandiri">Mandiri (PMI)</option>
-            <option value="gabung">Gabung (Lintas Instansi)</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="mb-2" id="instansiGabungWrap" style="display:none;">
-        <label class="form-label small fw-semibold mb-1">Gabung Dengan Instansi Apa Saja?</label>
-        <input type="text" name="instansi_gabung" class="form-control form-control-sm" placeholder="cth: Polri, TNI, Dishub, Dinkes, BPBD">
-      </div>
-
-      <div class="row g-2 mb-2">
-        <div class="col-md-4">
-          <label class="form-label small fw-semibold mb-1">Jumlah SDM Siaga *</label>
-          <input type="number" min="0" name="sdm_total" class="form-control form-control-sm" value="6" required>
-        </div>
-        <div class="col-md-8">
-          <label class="form-label small fw-semibold mb-1">Rincian SDM (opsional)</label>
-          <input type="text" name="sdm_rincian" class="form-control form-control-sm" placeholder="cth: 1 Dokter, 2 Perawat, 4 KSR/Relawan, 1 Driver">
-        </div>
-      </div>
-
-      <div class="row g-2 mb-2">
-        <div class="col-4">
-          <label class="form-label small fw-semibold mb-1">Unit Ambulans</label>
-          <input type="number" min="0" name="sarpras_ambulan" class="form-control form-control-sm" value="1">
-        </div>
-        <div class="col-4">
-          <label class="form-label small fw-semibold mb-1">Motor Respon</label>
-          <input type="number" min="0" name="sarpras_motor" class="form-control form-control-sm" value="0">
-        </div>
-        <div class="col-4">
-          <label class="form-label small fw-semibold mb-1">Tenda Posko</label>
-          <input type="number" min="0" name="sarpras_tenda" class="form-control form-control-sm" value="1">
-        </div>
-      </div>
-
-      <div class="mb-2">
-        <label class="form-label small fw-semibold mb-1">Sarpras Lainnya (Tandu, Oksigen, P3K, HT, dll.)</label>
-        <input type="text" name="sarpras_lainnya" class="form-control form-control-sm" placeholder="cth: 2 Tandu, 2 Tabung O2, Tas PP, HT, Obat-obatan">
-      </div>
-
-      <div class="row g-2 mb-3">
-        <div class="col-md-6">
-          <label class="form-label small fw-semibold mb-1">Nama PIC / Koordinator Posko</label>
-          <input type="text" name="pic_nama" class="form-control form-control-sm" placeholder="Nama koordinator">
-        </div>
-        <div class="col-md-6">
-          <label class="form-label small fw-semibold mb-1">No. HP / WA PIC</label>
-          <input type="text" name="pic_hp" class="form-control form-control-sm" placeholder="cth: 0812xxxx">
-        </div>
-      </div>
-
-      <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Data Posko Nataru</button>
-    </form>
-  </div>
-
-  <!-- Pengaturan Kirim Rekap WA ke Grup -->
-  <div class="col-lg-5">
-    <form method="POST" action="<?= e(url('/posko-nataru/config')) ?>" class="card-enterprise p-3 h-100">
-      <?= csrf_field() ?>
-      <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-        <h6 class="fw-bold mb-0"><i class="fa-brands fa-whatsapp text-success me-2"></i>Pengaturan Kirim Rekap ke Grup WA</h6>
-        <div class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" name="nataru_auto_notif_new" id="natAutoNew" <?= !empty($waConfig['auto_notif_new']) ? 'checked' : '' ?>>
-          <label class="form-check-label small fw-bold" for="natAutoNew">Auto-Notif Input Baru</label>
-        </div>
-      </div>
-
-      <div class="mb-2">
-        <label class="form-label small fw-semibold mb-1">Pilih Grup WA Tujuan Rekap (bisa lebih dari 1)</label>
-        <div class="border rounded p-2 bg-body-tertiary" style="max-height:175px;overflow:auto;">
-          <?php $selJids = $waConfig['group_jids'] ?? []; ?>
-          <?php foreach (($waGroups ?? []) as $wg): ?>
-            <label class="form-check small mb-1" style="cursor:pointer;">
-              <input class="form-check-input" type="checkbox" name="nataru_wa_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selJids, true) ? 'checked' : '' ?>>
-              <span class="fw-semibold"><?= e($wg['name']) ?></span>
-            </label>
-          <?php endforeach; ?>
-        </div>
-      </div>
-
-      <div class="mb-2">
-        <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
-        <input type="text" name="nataru_wa_group_jids_manual" class="form-control form-control-sm" placeholder="cth: 120363xxxx@g.us">
-      </div>
-
-      <div class="mb-3">
-        <label class="form-label small fw-semibold mb-1">Nomor WA Tujuan Tambahan (opsional, pisahkan koma)</label>
-        <textarea name="nataru_wa_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($waConfig['phones_raw'] ?? '') ?></textarea>
-      </div>
-
-      <div class="d-grid gap-2">
-        <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Tujuan Grup WA</button>
-        <button type="submit" formaction="<?= e(url('/posko-nataru/send-recap')) ?>" class="btn btn-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Lengkap Posko Nataru ke WA Sekarang</button>
-      </div>
-    </form>
-  </div>
+<!-- Navigasi Tab -->
+<div class="card-enterprise p-2 mb-3">
+  <ul class="nav nav-pills nat-nav-pills gap-1 flex-wrap" id="nataruTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" id="tab-posko-btn" data-bs-toggle="pill" data-bs-target="#tab-posko" type="button" role="tab">
+        <i class="fa-solid fa-tent me-1"></i>Data Posko &amp; Pengaturan WA
+        <span class="badge bg-light text-dark ms-1"><?= count($rows) ?> Posko</span>
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="tab-harian-btn" data-bs-toggle="pill" data-bs-target="#tab-harian" type="button" role="tab">
+        <i class="fa-solid fa-camera-retro me-1"></i>Update Layanan Harian &amp; Galeri Foto
+        <span class="badge bg-warning text-dark ms-1"><?= (int) ($updateStats['today_updates'] ?? 0) ?> Hari Ini • <?= count($updates ?? []) ?> Total</span>
+      </button>
+    </li>
+  </ul>
 </div>
 
-<!-- Tabel Rekap Data Posko Nataru -->
-<div class="card-enterprise p-3">
-  <h6 class="fw-bold mb-3"><i class="fa-solid fa-table-list text-danger me-2"></i>Rekap Data Posko Natal &amp; Tahun Baru (<?= count($rows) ?> Posko)</h6>
-  <?php if (empty($rows)): ?>
-    <div class="empty-state py-4">
-      <i class="fa-solid fa-tent"></i>
-      <div class="small">Belum ada data Posko Nataru. Silakan input melalui form di atas atau bagikan link form publik ke PMI Kab/Kota.</div>
+<div class="tab-content" id="nataruTabContent">
+  <!-- TAB 1: DATA POSKO & PENGATURAN WA -->
+  <div class="tab-pane fade show active" id="tab-posko" role="tabpanel">
+    <div class="row g-3 mb-4">
+      <!-- Form Tambah Posko Nataru -->
+      <div class="col-lg-7">
+        <form method="POST" action="<?= e(url('/posko-nataru')) ?>" class="card-enterprise p-3 h-100">
+          <?= csrf_field() ?>
+          <h6 class="fw-bold mb-3 pb-2 border-bottom"><i class="fa-solid fa-plus-circle text-danger me-2"></i>Input Data Posko Natal &amp; Tahun Baru</h6>
+
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">PMI Cabang / Provinsi *</label>
+              <select name="pmi_cabang" class="form-select form-select-sm" required>
+                <?php foreach ($cabangList as $cab): ?>
+                  <option value="<?= e($cab) ?>"><?= e($cab) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Nama Posko *</label>
+              <input type="text" name="nama_posko" class="form-control form-control-sm" placeholder="cth: Posko Nataru Rest Area KM 429" required>
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold mb-1">Lokasi Lengkap Posko *</label>
+              <input type="text" name="lokasi" class="form-control form-control-sm" placeholder="Alamat / Titik lokasi posko" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Jam Operasional</label>
+              <input type="text" name="jam_operasional" class="form-control form-control-sm" value="24 Jam">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Tanggal Mulai *</label>
+              <input type="date" name="tanggal_mulai" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Tanggal Selesai *</label>
+              <input type="date" name="tanggal_selesai" class="form-control form-control-sm" value="<?= date('Y-m-d', strtotime('+7 days')) ?>" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Sifat Posko *</label>
+              <select name="jenis_posko" class="form-select form-select-sm" onchange="document.getElementById('instansiGabungWrap').style.display = this.value === 'gabung' ? 'block' : 'none';">
+                <option value="mandiri">Mandiri (PMI)</option>
+                <option value="gabung">Gabung (Lintas Instansi)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-2" id="instansiGabungWrap" style="display:none;">
+            <label class="form-label small fw-semibold mb-1">Gabung Dengan Instansi Apa Saja?</label>
+            <input type="text" name="instansi_gabung" class="form-control form-control-sm" placeholder="cth: Polri, TNI, Dishub, Dinkes, BPBD">
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Jumlah SDM Siaga *</label>
+              <input type="number" min="0" name="sdm_total" class="form-control form-control-sm" value="6" required>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold mb-1">Rincian SDM (opsional)</label>
+              <input type="text" name="sdm_rincian" class="form-control form-control-sm" placeholder="cth: 1 Dokter, 2 Perawat, 4 KSR/Relawan, 1 Driver">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-4">
+              <label class="form-label small fw-semibold mb-1">Unit Ambulans</label>
+              <input type="number" min="0" name="sarpras_ambulan" class="form-control form-control-sm" value="1">
+            </div>
+            <div class="col-4">
+              <label class="form-label small fw-semibold mb-1">Motor Respon</label>
+              <input type="number" min="0" name="sarpras_motor" class="form-control form-control-sm" value="0">
+            </div>
+            <div class="col-4">
+              <label class="form-label small fw-semibold mb-1">Tenda Posko</label>
+              <input type="number" min="0" name="sarpras_tenda" class="form-control form-control-sm" value="1">
+            </div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">Sarpras Lainnya (Tandu, Oksigen, P3K, HT, dll.)</label>
+            <input type="text" name="sarpras_lainnya" class="form-control form-control-sm" placeholder="cth: 2 Tandu, 2 Tabung O2, Tas PP, HT, Obat-obatan">
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Nama PIC / Koordinator Posko</label>
+              <input type="text" name="pic_nama" class="form-control form-control-sm" placeholder="Nama koordinator">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">No. HP / WA PIC</label>
+              <input type="text" name="pic_hp" class="form-control form-control-sm" placeholder="cth: 0812xxxx">
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Data Posko Nataru</button>
+        </form>
+      </div>
+
+      <!-- Pengaturan Kirim Rekap WA ke Grup -->
+      <div class="col-lg-5">
+        <form method="POST" action="<?= e(url('/posko-nataru/config')) ?>" class="card-enterprise p-3 h-100">
+          <?= csrf_field() ?>
+          <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+            <h6 class="fw-bold mb-0"><i class="fa-brands fa-whatsapp text-success me-2"></i>Pengaturan Kirim Rekap ke Grup WA</h6>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" name="nataru_auto_notif_new" id="natAutoNew" <?= !empty($waConfig['auto_notif_new']) ? 'checked' : '' ?>>
+              <label class="form-check-label small fw-bold" for="natAutoNew">Auto-Notif Input &amp; Update Baru</label>
+            </div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">Pilih Grup WA Tujuan Rekap (bisa lebih dari 1)</label>
+            <div class="border rounded p-2 bg-body-tertiary" style="max-height:175px;overflow:auto;">
+              <?php $selJids = $waConfig['group_jids'] ?? []; ?>
+              <?php foreach (($waGroups ?? []) as $wg): ?>
+                <label class="form-check small mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="nataru_wa_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selJids, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
+            <input type="text" name="nataru_wa_group_jids_manual" class="form-control form-control-sm" placeholder="cth: 120363xxxx@g.us">
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">Nomor WA Tujuan Tambahan (opsional, pisahkan koma)</label>
+            <textarea name="nataru_wa_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($waConfig['phones_raw'] ?? '') ?></textarea>
+          </div>
+
+          <div class="d-grid gap-2">
+            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Tujuan Grup WA</button>
+            <button type="submit" formaction="<?= e(url('/posko-nataru/send-recap')) ?>" class="btn btn-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Data Posko ke WA</button>
+            <button type="submit" formaction="<?= e(url('/posko-nataru/updates/send-recap')) ?>" class="btn btn-outline-success btn-sm"><i class="fa-solid fa-chart-simple me-1"></i>Kirim Rekap Layanan Harian Hari Ini ke WA</button>
+          </div>
+        </form>
+      </div>
     </div>
-  <?php else: ?>
-    <div class="table-responsive">
-      <table class="table table-sm table-hover align-middle mb-0">
-        <thead>
-          <tr>
-            <th>PMI &amp; Nama Posko</th>
-            <th>Lokasi</th>
-            <th>Tanggal Beroperasi</th>
-            <th>Sifat Posko</th>
-            <th>Kapasitas SDM</th>
-            <th>Sarpras (Ambulan dll)</th>
-            <th>PIC</th>
-            <th class="text-end">Aksi</th>
-          </tr>
-        </thead>
-        <tbody>
-          <?php foreach ($rows as $r): ?>
-          <tr>
-            <td>
-              <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
-              <div class="text-muted small"><?= e($r['pmi_cabang']) ?></div>
-            </td>
-            <td class="small"><?= e($r['lokasi']) ?></td>
-            <td class="small text-nowrap">
-              <div><?= e(format_date_id((string) $r['tanggal_mulai'])) ?></div>
-              <div class="text-muted">s/d <?= e(format_date_id((string) $r['tanggal_selesai'])) ?></div>
-              <span class="badge bg-light text-dark border"><?= e($r['jam_operasional']) ?></span>
-            </td>
-            <td class="small">
-              <?php if ($r['jenis_posko'] === 'gabung'): ?>
-                <span class="badge bg-info text-dark">Gabung</span>
-                <?php if (!empty($r['instansi_gabung'])): ?>
-                  <div class="text-muted" style="font-size:0.78rem;"><?= e($r['instansi_gabung']) ?></div>
-                <?php endif; ?>
-              <?php else: ?>
-                <span class="badge bg-danger">Mandiri PMI</span>
-              <?php endif; ?>
-            </td>
-            <td class="small">
-              <div class="fw-semibold"><?= (int) $r['sdm_total'] ?> Personil</div>
-              <?php if (!empty($r['sdm_rincian'])): ?>
-                <div class="text-muted" style="font-size:0.78rem;"><?= e($r['sdm_rincian']) ?></div>
-              <?php endif; ?>
-            </td>
-            <td class="small">
-              <div>
-                <span class="badge bg-success-subtle text-success"><?= (int) $r['sarpras_ambulan'] ?> Ambulan</span>
-                <?php if ((int) $r['sarpras_motor'] > 0): ?><span class="badge bg-primary-subtle text-primary"><?= (int) $r['sarpras_motor'] ?> Motor</span><?php endif; ?>
-                <?php if ((int) $r['sarpras_tenda'] > 0): ?><span class="badge bg-warning-subtle text-dark"><?= (int) $r['sarpras_tenda'] ?> Tenda</span><?php endif; ?>
+
+    <!-- Tabel Rekap Data Posko Nataru -->
+    <div class="card-enterprise p-3">
+      <h6 class="fw-bold mb-3"><i class="fa-solid fa-table-list text-danger me-2"></i>Rekap Data Posko Natal &amp; Tahun Baru (<?= count($rows) ?> Posko)</h6>
+      <?php if (empty($rows)): ?>
+        <div class="empty-state py-4">
+          <i class="fa-solid fa-tent"></i>
+          <div class="small">Belum ada data Posko Nataru. Silakan input melalui form di atas atau bagikan link form publik ke PMI Kab/Kota.</div>
+        </div>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th>PMI &amp; Nama Posko</th>
+                <th>Lokasi</th>
+                <th>Tanggal Beroperasi</th>
+                <th>Sifat Posko</th>
+                <th>Kapasitas SDM</th>
+                <th>Sarpras (Ambulan dll)</th>
+                <th>PIC</th>
+                <th class="text-end">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($rows as $r): ?>
+              <?php $poskoUpdLink = $publicUpdateUrl . '?posko_id=' . (int) $r['id']; ?>
+              <tr>
+                <td>
+                  <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
+                  <div class="text-muted small"><?= e($r['pmi_cabang']) ?></div>
+                </td>
+                <td class="small"><?= e($r['lokasi']) ?></td>
+                <td class="small text-nowrap">
+                  <div><?= e(format_date_id((string) $r['tanggal_mulai'])) ?></div>
+                  <div class="text-muted">s/d <?= e(format_date_id((string) $r['tanggal_selesai'])) ?></div>
+                  <span class="badge bg-light text-dark border"><?= e($r['jam_operasional']) ?></span>
+                </td>
+                <td class="small">
+                  <?php if ($r['jenis_posko'] === 'gabung'): ?>
+                    <span class="badge bg-info text-dark">Gabung</span>
+                    <?php if (!empty($r['instansi_gabung'])): ?>
+                      <div class="text-muted" style="font-size:0.78rem;"><?= e($r['instansi_gabung']) ?></div>
+                    <?php endif; ?>
+                  <?php else: ?>
+                    <span class="badge bg-danger">Mandiri PMI</span>
+                  <?php endif; ?>
+                </td>
+                <td class="small">
+                  <div class="fw-semibold"><?= (int) $r['sdm_total'] ?> Personil</div>
+                  <?php if (!empty($r['sdm_rincian'])): ?>
+                    <div class="text-muted" style="font-size:0.78rem;"><?= e($r['sdm_rincian']) ?></div>
+                  <?php endif; ?>
+                </td>
+                <td class="small">
+                  <div>
+                    <span class="badge bg-success-subtle text-success"><?= (int) $r['sarpras_ambulan'] ?> Ambulan</span>
+                    <?php if ((int) $r['sarpras_motor'] > 0): ?><span class="badge bg-primary-subtle text-primary"><?= (int) $r['sarpras_motor'] ?> Motor</span><?php endif; ?>
+                    <?php if ((int) $r['sarpras_tenda'] > 0): ?><span class="badge bg-warning-subtle text-dark"><?= (int) $r['sarpras_tenda'] ?> Tenda</span><?php endif; ?>
+                  </div>
+                  <?php if (!empty($r['sarpras_lainnya'])): ?>
+                    <div class="text-muted" style="font-size:0.78rem;"><?= e($r['sarpras_lainnya']) ?></div>
+                  <?php endif; ?>
+                </td>
+                <td class="small text-nowrap">
+                  <div class="fw-semibold"><?= e($r['pic_nama'] ?: '-') ?></div>
+                  <div class="text-muted" style="font-size:0.78rem;"><?= e($r['pic_hp'] ?: '') ?></div>
+                </td>
+                <td class="text-end text-nowrap">
+                  <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" title="Salin Link Update Harian khusus posko ini" onclick="navigator.clipboard.writeText('<?= e($poskoUpdLink) ?>'); this.innerHTML='<i class=\'fa-solid fa-check\'></i>'; setTimeout(()=>this.innerHTML='<i class=\'fa-solid fa-link\'></i>', 1800);"><i class="fa-solid fa-link"></i></button>
+                  <form method="POST" action="<?= e(url('/posko-nataru/' . $r['id'] . '/delete')) ?>" class="d-inline" onsubmit="return confirm('Hapus data posko ini?');">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Hapus"><i class="fa-solid fa-trash"></i></button>
+                  </form>
+                </td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <!-- TAB 2: UPDATE LAYANAN HARIAN & GALERI FOTO KEGIATAN -->
+  <div class="tab-pane fade" id="tab-harian" role="tabpanel">
+    <div class="row g-3 mb-4">
+      <!-- Form Input Update Harian + Foto -->
+      <div class="col-lg-5">
+        <form method="POST" action="<?= e(url('/posko-nataru/updates')) ?>" enctype="multipart/form-data" class="card-enterprise p-3 h-100">
+          <?= csrf_field() ?>
+          <h6 class="fw-bold mb-3 pb-2 border-bottom"><i class="fa-solid fa-camera text-danger me-2"></i>Input Update Layanan Harian + Foto</h6>
+          <?php if (empty($rows)): ?>
+            <div class="alert alert-warning small">Tambahkan minimal 1 Posko Nataru dulu di Tab 1 sebelum menginput update layanan harian.</div>
+          <?php else: ?>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold mb-1">Pilih Posko *</label>
+              <select name="posko_id" class="form-select form-select-sm" required>
+                <?php foreach ($rows as $p): ?>
+                  <option value="<?= (int) $p['id'] ?>"><?= e($p['pmi_cabang']) ?> — <?= e($p['nama_posko']) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <label class="form-label small fw-semibold mb-1">Tanggal *</label>
+                <input type="date" name="report_date" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
               </div>
-              <?php if (!empty($r['sarpras_lainnya'])): ?>
-                <div class="text-muted" style="font-size:0.78rem;"><?= e($r['sarpras_lainnya']) ?></div>
-              <?php endif; ?>
-            </td>
-            <td class="small text-nowrap">
-              <div class="fw-semibold"><?= e($r['pic_nama'] ?: '-') ?></div>
-              <div class="text-muted" style="font-size:0.78rem;"><?= e($r['pic_hp'] ?: '') ?></div>
-            </td>
-            <td class="text-end text-nowrap">
-              <form method="POST" action="<?= e(url('/posko-nataru/' . $r['id'] . '/delete')) ?>" class="d-inline" onsubmit="return confirm('Hapus data posko ini?');">
-                <?= csrf_field() ?>
-                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Hapus"><i class="fa-solid fa-trash"></i></button>
-              </form>
-            </td>
-          </tr>
-          <?php endforeach; ?>
-        </tbody>
-      </table>
+              <div class="col-6">
+                <label class="form-label small fw-semibold mb-1">Shift</label>
+                <select name="shift_label" class="form-select form-select-sm">
+                  <option value="Harian (24 Jam)">Harian (24 Jam)</option>
+                  <option value="Pagi (08:00-14:00)">Pagi (08:00–14:00)</option>
+                  <option value="Siang/Sore (14:00-20:00)">Siang/Sore (14:00–20:00)</option>
+                  <option value="Malam (20:00-08:00)">Malam (20:00–08:00)</option>
+                </select>
+              </div>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <label class="form-label small fw-semibold mb-1">Petugas Pelapor</label>
+                <input type="text" name="petugas_nama" class="form-control form-control-sm" placeholder="Nama pelapor">
+              </div>
+              <div class="col-6">
+                <label class="form-label small fw-semibold mb-1">No. HP Pelapor</label>
+                <input type="text" name="petugas_hp" class="form-control form-control-sm" placeholder="0812xxx">
+              </div>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-4">
+                <label class="form-label small fw-semibold mb-1">PP / Medis</label>
+                <input type="number" min="0" name="layanan_pp" class="form-control form-control-sm" value="0">
+              </div>
+              <div class="col-4">
+                <label class="form-label small fw-semibold mb-1">Rujukan Amb</label>
+                <input type="number" min="0" name="layanan_rujukan" class="form-control form-control-sm" value="0">
+              </div>
+              <div class="col-4">
+                <label class="form-label small fw-semibold mb-1">Cek Tensi</label>
+                <input type="number" min="0" name="layanan_tensi" class="form-control form-control-sm" value="0">
+              </div>
+              <div class="col-6">
+                <label class="form-label small fw-semibold mb-1">Istirahat / Singgah</label>
+                <input type="number" min="0" name="layanan_istirahat" class="form-control form-control-sm" value="0">
+              </div>
+              <div class="col-6">
+                <label class="form-label small fw-semibold mb-1">Layanan Lainnya</label>
+                <input type="number" min="0" name="layanan_lainnya" class="form-control form-control-sm" value="0">
+              </div>
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold mb-1">Ringkasan Kegiatan *</label>
+              <textarea name="ringkasan_kegiatan" rows="2" class="form-control form-control-sm" placeholder="Uraian kegiatan & kejadian menonjol..." required></textarea>
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold mb-1">Kendala (opsional)</label>
+              <input type="text" name="kendala" class="form-control form-control-sm" placeholder="Kendala / kebutuhan mendesak">
+            </div>
+            <div class="mb-3">
+              <label class="form-label small fw-semibold mb-1">Foto-Foto Kegiatan (Maks. 6 foto)</label>
+              <input type="file" name="photos[]" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" multiple>
+            </div>
+            <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Update Harian</button>
+          <?php endif; ?>
+        </form>
+      </div>
+
+      <!-- Daftar Update Layanan Harian & Galeri Foto -->
+      <div class="col-lg-7">
+        <div class="card-enterprise p-3 h-100">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <h6 class="fw-bold mb-0"><i class="fa-solid fa-images text-danger me-2"></i>Laporan Layanan Harian &amp; Foto Kegiatan (<?= count($updates ?? []) ?>)</h6>
+            <form method="POST" action="<?= e(url('/posko-nataru/updates/send-recap')) ?>" class="d-flex align-items-center gap-1">
+              <?= csrf_field() ?>
+              <input type="date" name="report_date" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" style="width:140px;">
+              <button type="submit" class="btn btn-success btn-sm text-nowrap"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Harian</button>
+            </form>
+          </div>
+
+          <?php if (empty($updates)): ?>
+            <div class="empty-state py-4">
+              <i class="fa-solid fa-camera-retro"></i>
+              <div class="small">Belum ada update layanan harian. Bagikan link <code><?= e($publicUpdateUrl) ?></code> ke petugas posko di lapangan.</div>
+            </div>
+          <?php else: ?>
+            <div style="max-height:560px;overflow:auto;" class="pe-1">
+              <?php foreach ($updates as $u): ?>
+              <?php $photos = json_decode((string) ($u['photos_json'] ?? '[]'), true); if (!is_array($photos)) $photos = []; ?>
+              <div class="border rounded p-3 mb-2 bg-body-tertiary">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                  <div>
+                    <div class="fw-bold"><?= e($u['nama_posko']) ?> <span class="badge bg-danger-subtle text-danger ms-1"><?= e($u['pmi_cabang']) ?></span></div>
+                    <div class="small text-muted">
+                      <i class="fa-regular fa-calendar me-1"></i><?= e(format_date_id((string) $u['report_date'])) ?> &bull; <?= e($u['shift_label']) ?>
+                      <?php if (!empty($u['petugas_nama'])): ?> &bull; Pelapor: <strong><?= e($u['petugas_nama']) ?></strong><?php endif; ?>
+                    </div>
+                  </div>
+                  <form method="POST" action="<?= e(url('/posko-nataru/updates/' . $u['id'] . '/delete')) ?>" onsubmit="return confirm('Hapus laporan harian ini?');">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2"><i class="fa-solid fa-trash"></i></button>
+                  </form>
+                </div>
+
+                <div class="d-flex flex-wrap gap-1 my-2">
+                  <span class="badge bg-success">Total: <?= (int) $u['total_penerima_manfaat'] ?> orang</span>
+                  <span class="badge bg-light text-dark border">PP: <?= (int) $u['layanan_pp'] ?></span>
+                  <span class="badge bg-light text-dark border">Rujukan: <?= (int) $u['layanan_rujukan'] ?></span>
+                  <span class="badge bg-light text-dark border">Tensi: <?= (int) $u['layanan_tensi'] ?></span>
+                  <span class="badge bg-light text-dark border">Istirahat: <?= (int) $u['layanan_istirahat'] ?></span>
+                  <?php if ((int) $u['layanan_lainnya'] > 0): ?><span class="badge bg-light text-dark border">Lainnya: <?= (int) $u['layanan_lainnya'] ?></span><?php endif; ?>
+                </div>
+
+                <div class="small mb-1"><?= nl2br(e((string) $u['ringkasan_kegiatan'])) ?></div>
+                <?php if (!empty($u['kendala'])): ?>
+                  <div class="small text-danger mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i><strong>Kendala:</strong> <?= e($u['kendala']) ?></div>
+                <?php endif; ?>
+
+                <?php if (!empty($photos)): ?>
+                  <div class="d-flex flex-wrap gap-2 mt-2">
+                    <?php foreach ($photos as $ph): ?>
+                      <a href="<?= e(url('/' . ltrim((string) $ph, '/'))) ?>" target="_blank" rel="noopener" title="Klik untuk memperbesar foto">
+                        <img src="<?= e(url('/' . ltrim((string) $ph, '/'))) ?>" alt="Foto Kegiatan Posko" class="nat-photo-thumb">
+                      </a>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              </div>
+              <?php endforeach; ?>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
     </div>
-  <?php endif; ?>
+  </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var savedTab = window.location.hash || sessionStorage.getItem('nataru_active_tab');
+  if (savedTab) {
+    var btn = document.querySelector('#nataruTabs button[data-bs-target="' + savedTab + '"]');
+    if (btn && window.bootstrap) {
+      new bootstrap.Tab(btn).show();
+    }
+  }
+  document.querySelectorAll('#nataruTabs button[data-bs-toggle="pill"]').forEach(function (el) {
+    el.addEventListener('shown.bs.tab', function (ev) {
+      var target = ev.target.getAttribute('data-bs-target');
+      if (target) {
+        sessionStorage.setItem('nataru_active_tab', target);
+      }
+    });
+  });
+});
+</script>

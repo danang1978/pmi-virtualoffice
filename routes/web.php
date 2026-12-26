@@ -131,8 +131,13 @@ $router->post('/posko-nataru/{id}/delete', [NataruPoskoController::class, 'delet
 $router->post('/posko-nataru/config', [NataruPoskoController::class, 'saveWaConfig'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/posko-nataru/send-recap', [NataruPoskoController::class, 'sendRecapWa'], ['auth', 'csrf', 'can:info.view']);
 $router->get('/posko-nataru/export', [NataruPoskoController::class, 'exportCsv'], ['auth', 'can:info.view']);
+$router->post('/posko-nataru/updates', [NataruPoskoController::class, 'storeUpdate'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/updates/{id}/delete', [NataruPoskoController::class, 'deleteUpdate'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/updates/send-recap', [NataruPoskoController::class, 'sendDailyUpdatesRecapWa'], ['auth', 'csrf', 'can:info.view']);
 $router->get('/form/posko-nataru', [NataruPoskoController::class, 'publicForm']);
 $router->post('/form/posko-nataru', [NataruPoskoController::class, 'submitPublicForm'], ['csrf', 'rate:30']);
+$router->get('/form/posko-nataru/update', [NataruPoskoController::class, 'publicUpdateForm']);
+$router->post('/form/posko-nataru/update', [NataruPoskoController::class, 'submitPublicUpdate'], ['csrf', 'rate:40']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);
