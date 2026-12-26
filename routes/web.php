@@ -118,6 +118,9 @@ $router->post('/bmkg-alert/config', [BmkgController::class, 'saveConfig'], ['aut
 $router->post('/bmkg-alert/poll', [BmkgController::class, 'pollNow'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/bmkg-alert/{id}/send', [BmkgController::class, 'sendAlert'], ['auth', 'csrf', 'can:info.view']);
 $router->get('/bmkg-alert/shakemap/{id}', [BmkgController::class, 'shakemap'], ['auth', 'can:info.view']);
+$router->post('/bmkg-alert/weather/config', [BmkgController::class, 'saveWeatherConfig'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/bmkg-alert/weather/poll', [BmkgController::class, 'pollWeatherNow'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/bmkg-alert/weather/{id}/send', [BmkgController::class, 'sendWeatherAlert'], ['auth', 'csrf', 'can:info.view']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);

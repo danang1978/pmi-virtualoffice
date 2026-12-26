@@ -25,17 +25,22 @@ final class BmkgController
 
         $earthquakes = Database::fetchAll('SELECT * FROM bmkg_earthquakes ORDER BY event_datetime DESC, id DESC LIMIT 25');
         $latest = $earthquakes[0] ?? null;
+        $weatherWarnings = Database::fetchAll('SELECT * FROM bmkg_weather_warnings ORDER BY id DESC LIMIT 25');
+        $latestWeather = $weatherWarnings[0] ?? null;
 
         View::render('InformationCenter/bmkg_alert', [
-            'pageTitle' => 'Alert Gempa Real-Time BMKG — Auto-Broadcast Grup WA',
+            'pageTitle' => 'Alert BMKG — Gempa Bumi & Peringatan Dini Cuaca Jawa Tengah',
             'activeMenu' => 'bmkg-alert',
             'breadcrumbs' => [
                 ['label' => 'Communication & Media', 'url' => url('/information-center')],
-                ['label' => 'Alert Gempa BMKG', 'url' => url('/bmkg-alert')],
+                ['label' => 'Alert BMKG (Gempa & Cuaca)', 'url' => url('/bmkg-alert')],
             ],
             'config' => BmkgAlertService::getConfig(),
+            'weatherConfig' => BmkgAlertService::getWeatherAlertConfig(),
             'earthquakes' => $earthquakes,
             'latest' => $latest,
+            'weatherWarnings' => $weatherWarnings,
+            'latestWeather' => $latestWeather,
             'lastPoll' => $lastPoll,
             'waGroups' => WhatsAppBotController::getKnownGroups(),
         ]);
@@ -96,6 +101,55 @@ final class BmkgController
             flash('error', 'Gagal mengirim alert WA: ' . implode('; ', $res['errors']));
         }
         Response::redirect('/bmkg-alert');
+    }
+
+    public function saveWeatherConfig(Request $request): void
+    {
+        $b = $request->body;
+        $enabled = isset($b['bmkg_weather_alert_enabled']) ? '1' : '0';
+        $phones = trim((string) ($b['bmkg_weather_phones'] ?? ''));
+
+        $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['bmkg_weather_group_jids'] ?? []))));
+        $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['bmkg_weather_group_jids_manual'] ?? ''))) ?: [];
+        foreach ($manualJids as $mj) {
+            $mj = trim($mj);
+            if ($mj !== '') {
+                $selectedJids[] = $mj;
+            }
+        }
+        $selectedJids = array_values(array_unique($selectedJids));
+
+        self::upsert('bmkg_weather_alert_enabled', $enabled);
+        self::upsert('bmkg_weather_group_jids', json_encode($selectedJids));
+        self::upsert('bmkg_weather_phones', $phones);
+
+        AuditLogger::log('bmkg_weather_config_updated', 'information_center', 'settings', 'bmkg_weather', 'Memperbarui konfigurasi Alert Peringatan Dini Cuaca Jateng BMKG (' . count($selectedJids) . ' grup WA)');
+        flash('success', 'Pengaturan Alert UPDATE Peringatan Dini Cuaca Jawa Tengah berhasil disimpan.');
+        Response::redirect('/bmkg-alert#tab-cuaca');
+    }
+
+    public function pollWeatherNow(Request $request): void
+    {
+        $res = BmkgAlertService::pollWeatherWarnings(true);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/bmkg-alert#tab-cuaca');
+    }
+
+    public function sendWeatherAlert(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $w = Database::fetch('SELECT * FROM bmkg_weather_warnings WHERE id = ?', [$id]);
+        if (!$w) {
+            flash('error', 'Data peringatan dini cuaca tidak ditemukan.');
+            Response::redirect('/bmkg-alert#tab-cuaca');
+        }
+        $res = BmkgAlertService::broadcastWeatherWarning($w);
+        if ($res['sent'] > 0) {
+            flash('success', "Alert Peringatan Dini Cuaca ({$w['headline']}) berhasil dikirim ke {$res['sent']} tujuan WA!");
+        } else {
+            flash('error', 'Gagal mengirim alert WA: ' . implode('; ', $res['errors']));
+        }
+        Response::redirect('/bmkg-alert#tab-cuaca');
     }
 
     /**

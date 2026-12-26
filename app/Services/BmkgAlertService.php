@@ -13,6 +13,7 @@ final class BmkgAlertService
     public const DIRASAKAN_URL = 'https://data.bmkg.go.id/DataMKG/TEWS/gempadirasakan.json';
     public const TERKINI_URL = 'https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json';
     public const SHAKEMAP_BASE = 'https://data.bmkg.go.id/DataMKG/TEWS/';
+    public const NOWCAST_RSS_URL = 'https://www.bmkg.go.id/alerts/nowcast/id';
 
     public static function ensureTableExists(): void
     {
@@ -24,6 +25,60 @@ final class BmkgAlertService
                 Database::connect()->exec($sql);
             }
         }
+        try {
+            Database::fetchColumn('SELECT 1 FROM bmkg_weather_warnings LIMIT 1');
+        } catch (\Throwable) {
+            Database::connect()->exec(
+                "CREATE TABLE IF NOT EXISTS bmkg_weather_warnings (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    alert_key VARCHAR(160) NOT NULL UNIQUE,
+                    headline VARCHAR(255) NOT NULL,
+                    province VARCHAR(100) NOT NULL DEFAULT 'Jawa Tengah',
+                    severity VARCHAR(60) NULL,
+                    effective_at VARCHAR(80) NULL,
+                    expires_at VARCHAR(80) NULL,
+                    pub_date VARCHAR(80) NULL,
+                    description TEXT NULL,
+                    area_desc TEXT NULL,
+                    source_url VARCHAR(255) NULL,
+                    infographic_url VARCHAR(255) NULL,
+                    alert_sent TINYINT(1) NOT NULL DEFAULT 0,
+                    sent_to_groups TEXT NULL,
+                    sent_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_bww_created (created_at)
+                ) ENGINE=InnoDB"
+            );
+        }
+    }
+
+    public static function getWeatherAlertConfig(): array
+    {
+        $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_alert_enabled' LIMIT 1");
+        if ($rawEn === false || $rawEn === null || $rawEn === '') {
+            $eqCfg = self::getConfig();
+            return [
+                'enabled' => $eqCfg['enabled'],
+                'group_jids' => $eqCfg['group_jids'],
+                'phones_raw' => '',
+                'last_poll' => (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1") ?: ''),
+            ];
+        }
+
+        $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($groupsRaw, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_phones' LIMIT 1") ?: ''));
+        $lastPoll = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1") ?: '');
+
+        return [
+            'enabled' => ((int) $rawEn) === 1,
+            'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
+            'phones_raw' => $phones,
+            'last_poll' => $lastPoll,
+        ];
     }
 
     public static function getConfig(): array
@@ -166,11 +221,17 @@ final class BmkgAlertService
             Database::insert('settings', ['setting_group' => 'bmkg', 'setting_key' => 'bmkg_last_poll', 'setting_value' => $now]);
         }
 
+        // Also poll BMKG Jawa Tengah Nowcasting Weather Warnings
+        $wRes = self::pollWeatherWarnings($sendAlerts);
+        $wNew = (int) ($wRes['new_count'] ?? 0);
+        $wSent = (int) ($wRes['alerts_sent'] ?? 0);
+
         return [
             'success' => true,
-            'message' => "Cek BMKG selesai: {$newCount} gempa baru tercatat, {$alertsSent} alert terkirim ke Grup WA.",
+            'message' => "Cek BMKG selesai — Gempa: {$newCount} baru ({$alertsSent} alert WA), Cuaca Jateng: {$wNew} update ({$wSent} alert WA).",
             'new_count' => $newCount,
-            'alerts_sent' => $alertsSent,
+            'alerts_sent' => $alertsSent + $wSent,
+            'weather' => $wRes,
         ];
     }
 
@@ -258,6 +319,272 @@ final class BmkgAlertService
             return 'Maaf, data gempa terkini dari BMKG belum dapat diambil saat ini.';
         }
         return self::formatWhatsAppAlert($latest);
+    }
+
+    public static function isWeatherWarningQuery(string $text): bool
+    {
+        return (bool) preg_match('/\b(peringatan\s+dini(\s+cuaca)?|cuaca\s+ekstr[ei]m|nowcast(ing)?|alert\s+cuaca|update\s+cuaca\s+jateng|peringatan\s+cuaca)\b/iu', $text);
+    }
+
+    public static function answerWeatherWarningWhatsApp(): string
+    {
+        self::pollWeatherWarnings(false);
+        $latest = Database::fetch('SELECT * FROM bmkg_weather_warnings ORDER BY id DESC LIMIT 1');
+        if (!$latest) {
+            return "🌤️ *Peringatan Dini Cuaca Jawa Tengah — BMKG*\n\nSaat ini *tidak ada* peringatan dini cuaca ekstrem aktif untuk wilayah Jawa Tengah dari BMKG.\n🔗 Portal Nowcasting: https://nowcasting.bmkg.go.id";
+        }
+        return self::formatWeatherWarningWhatsApp($latest);
+    }
+
+    /**
+     * Poll BMKG Nowcasting RSS (https://www.bmkg.go.id/alerts/nowcast/id) specifically for Jawa Tengah
+     * and auto-broadcast UPDATE Peringatan Dini Cuaca Jawa Tengah to configured WA groups & numbers.
+     */
+    public static function pollWeatherWarnings(bool $sendAlerts = true): array
+    {
+        self::ensureTableExists();
+        $cfg = self::getWeatherAlertConfig();
+        $rawRss = self::fetchRaw(self::NOWCAST_RSS_URL);
+
+        // Save last poll timestamp regardless
+        $now = date('Y-m-d H:i:s');
+        $setRow = Database::fetch("SELECT id FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1");
+        if ($setRow) {
+            Database::update('settings', ['setting_value' => $now], 'id = ?', [(int) $setRow['id']]);
+        } else {
+            Database::insert('settings', ['setting_group' => 'bmkg', 'setting_key' => 'bmkg_weather_last_poll', 'setting_value' => $now]);
+        }
+
+        if ($rawRss === null || trim($rawRss) === '') {
+            return ['success' => false, 'message' => 'Gagal mengakses feed Peringatan Dini Cuaca BMKG (bmkg.go.id/alerts/nowcast/id).', 'new_count' => 0, 'alerts_sent' => 0];
+        }
+
+        $prevErr = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($rawRss, 'SimpleXMLElement', LIBXML_NOCDATA | LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+
+        if (!$xml || empty($xml->channel->item)) {
+            return ['success' => true, 'message' => 'Tidak ada peringatan dini cuaca aktif saat ini dari BMKG.', 'new_count' => 0, 'alerts_sent' => 0];
+        }
+
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $newCount = 0;
+        $alertsSent = 0;
+
+        foreach ($xml->channel->item as $item) {
+            $title = trim((string) ($item->title ?? ''));
+            $link = trim((string) ($item->link ?? ''));
+            $desc = trim((string) ($item->description ?? ''));
+            $pubDate = trim((string) ($item->pubDate ?? ''));
+
+            $hay = mb_strtolower($title . ' ' . $desc);
+            if (!str_contains($hay, 'jawa tengah') && !str_contains($hay, 'jateng')) {
+                continue;
+            }
+
+            $identifier = '';
+            $headline = $title !== '' ? $title : 'UPDATE Peringatan Dini Cuaca Jawa Tengah';
+            $severity = '';
+            $effective = '';
+            $expires = '';
+            $fullDesc = $desc;
+            $areaDesc = '';
+            $infographicUrl = '';
+
+            // Fetch CAP XML detail for complete kabupaten/kecamatan breakdown & validity times
+            if ($link !== '' && str_contains($link, 'bmkg.go.id')) {
+                $capRaw = self::fetchRaw($link);
+                if ($capRaw !== null && trim($capRaw) !== '') {
+                    $prevCap = libxml_use_internal_errors(true);
+                    $capXml = simplexml_load_string($capRaw, 'SimpleXMLElement', LIBXML_NOCDATA | LIBXML_NONET);
+                    libxml_clear_errors();
+                    libxml_use_internal_errors($prevCap);
+
+                    if ($capXml) {
+                        $identifier = trim((string) ($capXml->identifier ?? ''));
+                        $info = $capXml->info ?? null;
+                        if ($info) {
+                            $h = trim((string) ($info->headline ?? ''));
+                            if ($h !== '') {
+                                $headline = $h;
+                            }
+                            $severity = trim((string) ($info->severity ?? ''));
+                            $effective = trim((string) ($info->effective ?? ''));
+                            $expires = trim((string) ($info->expires ?? ''));
+                            $d = trim((string) ($info->description ?? ''));
+                            if ($d !== '') {
+                                $fullDesc = $d;
+                            }
+                            $w = trim((string) ($info->web ?? ''));
+                            if ($w !== '') {
+                                $infographicUrl = $w;
+                            }
+                            if (!empty($info->area->areaDesc)) {
+                                $areaDesc = trim((string) $info->area->areaDesc);
+                            }
+                        }
+                    }
+                }
+            }
+
+            $alertKey = $identifier !== ''
+                ? substr('cap:' . $identifier, 0, 160)
+                : 'rss:' . sha1($link . '|' . $pubDate . '|' . $headline . '|' . $fullDesc);
+
+            $existing = Database::fetch('SELECT * FROM bmkg_weather_warnings WHERE alert_key = ? LIMIT 1', [$alertKey]);
+            if ($existing) {
+                if ($sendAlerts && $cfg['enabled'] && empty($existing['alert_sent'])) {
+                    $createdTs = strtotime((string) ($existing['created_at'] ?? '')) ?: 0;
+                    if ($createdTs === 0 || (time() - $createdTs) <= 10800) {
+                        $bRes = self::broadcastWeatherWarning($existing, $cfg, $waSettings);
+                        if ($bRes['sent'] > 0) {
+                            $alertsSent++;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            $id = Database::insert('bmkg_weather_warnings', [
+                'alert_key' => $alertKey,
+                'headline' => mb_substr($headline, 0, 250),
+                'province' => 'Jawa Tengah',
+                'severity' => mb_substr($severity, 0, 60) ?: null,
+                'effective_at' => mb_substr($effective, 0, 80) ?: null,
+                'expires_at' => mb_substr($expires, 0, 80) ?: null,
+                'pub_date' => mb_substr($pubDate, 0, 80) ?: null,
+                'description' => $fullDesc ?: null,
+                'area_desc' => $areaDesc ?: null,
+                'source_url' => mb_substr($link, 0, 250) ?: null,
+                'infographic_url' => mb_substr($infographicUrl, 0, 250) ?: null,
+                'alert_sent' => 0,
+            ]);
+            $newCount++;
+
+            if ($sendAlerts && $cfg['enabled']) {
+                $rec = Database::fetch('SELECT * FROM bmkg_weather_warnings WHERE id = ?', [$id]);
+                if ($rec) {
+                    $bRes = self::broadcastWeatherWarning($rec, $cfg, $waSettings);
+                    if ($bRes['sent'] > 0) {
+                        $alertsSent++;
+                    }
+                }
+            }
+        }
+
+        return [
+            'success' => true,
+            'message' => $newCount > 0
+                ? "Cek Peringatan Dini Cuaca Jateng selesai: {$newCount} update baru, {$alertsSent} alert WA terkirim."
+                : 'Cek Peringatan Dini Cuaca Jateng selesai: belum ada update baru dari BMKG.',
+            'new_count' => $newCount,
+            'alerts_sent' => $alertsSent,
+        ];
+    }
+
+    public static function formatWeatherWarningWhatsApp(array $w): string
+    {
+        $headline = trim((string) ($w['headline'] ?: 'UPDATE Peringatan Dini Cuaca Jawa Tengah'));
+        $desc = trim((string) ($w['description'] ?? ''));
+        $eff = trim((string) ($w['effective_at'] ?? ''));
+        $exp = trim((string) ($w['expires_at'] ?? ''));
+        $pub = trim((string) ($w['pub_date'] ?? ''));
+
+        $timeLine = '';
+        if ($eff !== '' && $exp !== '') {
+            $timeLine = '🕒 *Berlaku:* ' . format_date_id($eff, true) . ' s/d ' . format_date_id($exp, true) . " WIB\n";
+        } elseif ($pub !== '') {
+            $timeLine = '🕒 *Waktu Rilis:* ' . format_date_id($pub, true) . " WIB\n";
+        }
+
+        $sevLine = !empty($w['severity']) ? '⚠️ *Tingkat:* ' . $w['severity'] . "\n" : '';
+        $mapUrl = !empty($w['infographic_url']) ? $w['infographic_url'] : 'https://nowcasting.bmkg.go.id';
+
+        $msg = "⛈️ *UPDATE PERINGATAN DINI CUACA JAWA TENGAH — BMKG* ⛈️\n\n"
+            . "*{$headline}*\n"
+            . $timeLine
+            . $sevLine
+            . "\n{$desc}\n\n"
+            . "🔗 *Peta Nowcasting BMKG:* {$mapUrl}\n\n"
+            . "_Sumber resmi: BMKG (bmkg.go.id/alerts/nowcast/id) — Diteruskan otomatis oleh Posko PMI Provinsi Jawa Tengah._";
+        return $msg;
+    }
+
+    public static function broadcastWeatherWarning(array $w, ?array $cfg = null, ?array $waSettings = null): array
+    {
+        $cfg = $cfg ?? self::getWeatherAlertConfig();
+        $targets = [];
+        foreach (($cfg['group_jids'] ?? []) as $g) {
+            $g = trim((string) $g);
+            if ($g !== '') {
+                $targets[$g] = 'group';
+            }
+        }
+        $rawPhones = preg_split('/[\r\n,;]+/', (string) ($cfg['phones_raw'] ?? '')) ?: [];
+        foreach ($rawPhones as $p) {
+            $norm = \App\Controllers\EmployeesController::normalizeWaPhone(trim($p));
+            if ($norm) {
+                $targets[$norm] = 'private';
+            }
+        }
+
+        if (empty($targets)) {
+            return ['sent' => 0, 'errors' => ['Belum ada Grup atau Nomor WA tujuan untuk Peringatan Dini Cuaca.']];
+        }
+
+        $waSettings = $waSettings ?? (Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: []);
+        $msg = self::formatWeatherWarningWhatsApp($w);
+
+        $sentTargets = [];
+        $errors = [];
+        foreach ($targets as $target => $cType) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sentTargets[] = $target;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $cType,
+                'chat_jid' => $target,
+                'sender_name' => 'BMKG Peringatan Dini Cuaca',
+                'incoming_text' => '[BMKG Cuaca Jateng #' . $w['id'] . ']',
+                'reply_text' => $msg,
+                'model_used' => 'BMKG Nowcast Alert',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Alert Peringatan Dini Cuaca Jateng terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if (!empty($sentTargets)) {
+            Database::update('bmkg_weather_warnings', [
+                'alert_sent' => 1,
+                'sent_to_groups' => implode(', ', $sentTargets),
+                'sent_at' => date('Y-m-d H:i:s'),
+            ], 'id = ?', [(int) $w['id']]);
+            AuditLogger::log('bmkg_weather_alert_sent', 'information_center', 'bmkg_weather_warning', (string) $w['id'], "Alert Peringatan Dini Cuaca Jateng ({$w['headline']}) dikirim ke " . count($sentTargets) . " tujuan WA");
+        }
+
+        return ['sent' => count($sentTargets), 'errors' => $errors];
+    }
+
+    private static function fetchRaw(string $url): ?string
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; PMIVirtualOfficeBMKG/1.0)',
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if (!is_string($raw) || $raw === '' || $code >= 400) {
+            return null;
+        }
+        return $raw;
     }
 
     private static function matchesAlertFilter(array $eq, array $cfg): bool

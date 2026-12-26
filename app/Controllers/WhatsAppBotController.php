@@ -814,6 +814,25 @@ final class WhatsAppBotController
             }
         }
 
+        // 3.44. PERINGATAN DINI CUACA JAWA TENGAH (BMKG NOWCASTING)
+        if (BmkgAlertService::isWeatherWarningQuery($cleanQuestion)) {
+            $wReply = BmkgAlertService::answerWeatherWarningWhatsApp();
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $wReply,
+                false,
+                'BMKG Nowcast Jateng',
+                'replied',
+                'Peringatan Dini Cuaca Jawa Tengah BMKG'
+            );
+            return $this->buildCommandResponse($chatType, $wReply, 'BMKG Nowcast Jateng');
+        }
+
         // 3.45. INFO GEMPA BMKG REAL-TIME
         if (BmkgAlertService::isEarthquakeQuery($cleanQuestion)) {
             $eqReply = BmkgAlertService::answerWhatsAppQuery();
