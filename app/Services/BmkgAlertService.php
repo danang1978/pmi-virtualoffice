@@ -55,13 +55,22 @@ final class BmkgAlertService
     public static function getWeatherAlertConfig(): array
     {
         $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_alert_enabled' LIMIT 1");
+        $formatMode = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_format_mode' LIMIT 1") ?: 'full'));
+        if (!in_array($formatMode, ['full', 'summary'], true)) {
+            $formatMode = 'full';
+        }
+        $filterRegencies = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_filter_regencies' LIMIT 1") ?: ''));
+        $lastPoll = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1") ?: '');
+
         if ($rawEn === false || $rawEn === null || $rawEn === '') {
             $eqCfg = self::getConfig();
             return [
                 'enabled' => $eqCfg['enabled'],
                 'group_jids' => $eqCfg['group_jids'],
                 'phones_raw' => '',
-                'last_poll' => (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1") ?: ''),
+                'format_mode' => $formatMode,
+                'filter_regencies' => $filterRegencies,
+                'last_poll' => $lastPoll,
             ];
         }
 
@@ -71,12 +80,13 @@ final class BmkgAlertService
             $groups = [];
         }
         $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_phones' LIMIT 1") ?: ''));
-        $lastPoll = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1") ?: '');
 
         return [
             'enabled' => ((int) $rawEn) === 1,
             'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
             'phones_raw' => $phones,
+            'format_mode' => $formatMode,
+            'filter_regencies' => $filterRegencies,
             'last_poll' => $lastPoll,
         ];
     }
@@ -436,7 +446,7 @@ final class BmkgAlertService
             if ($existing) {
                 if ($sendAlerts && $cfg['enabled'] && empty($existing['alert_sent'])) {
                     $createdTs = strtotime((string) ($existing['created_at'] ?? '')) ?: 0;
-                    if ($createdTs === 0 || (time() - $createdTs) <= 10800) {
+                    if (($createdTs === 0 || (time() - $createdTs) <= 10800) && self::matchesWeatherRegencyFilter($existing, (string) ($cfg['filter_regencies'] ?? ''))) {
                         $bRes = self::broadcastWeatherWarning($existing, $cfg, $waSettings);
                         if ($bRes['sent'] > 0) {
                             $alertsSent++;
@@ -464,7 +474,7 @@ final class BmkgAlertService
 
             if ($sendAlerts && $cfg['enabled']) {
                 $rec = Database::fetch('SELECT * FROM bmkg_weather_warnings WHERE id = ?', [$id]);
-                if ($rec) {
+                if ($rec && self::matchesWeatherRegencyFilter($rec, (string) ($cfg['filter_regencies'] ?? ''))) {
                     $bRes = self::broadcastWeatherWarning($rec, $cfg, $waSettings);
                     if ($bRes['sent'] > 0) {
                         $alertsSent++;
@@ -483,10 +493,118 @@ final class BmkgAlertService
         ];
     }
 
-    public static function formatWeatherWarningWhatsApp(array $w): string
+    private static function matchesWeatherRegencyFilter(array $w, string $filterStr): bool
     {
+        $filterStr = trim($filterStr);
+        if ($filterStr === '') {
+            return true;
+        }
+        $hay = mb_strtolower(($w['headline'] ?? '') . ' ' . ($w['description'] ?? '') . ' ' . ($w['area_desc'] ?? ''));
+        $terms = array_filter(array_map('trim', preg_split('/[\r\n,;]+/', $filterStr) ?: []));
+        if (empty($terms)) {
+            return true;
+        }
+        foreach ($terms as $t) {
+            if (str_contains($hay, mb_strtolower($t))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Format BMKG Nowcast description cleanly for WhatsApp:
+     * - mode 'full': bolds each Kabupaten/Kota/Perairan with bullets & clear sections
+     * - mode 'summary': lists impacted & expanding Kabupaten/Kota names concisely
+     */
+    public static function formatNowcastDescription(string $desc, string $mode = 'full'): string
+    {
+        $desc = trim(str_replace(["\r\n", "\r"], "\n", $desc));
+        if ($desc === '') {
+            return '-';
+        }
+
+        // Split primary area vs expansion ("Dan dapat meluas ke wilayah ...")
+        $parts = preg_split('/\n*\s*(Dan\s+dapat\s+meluas\s+ke\s+wilayah[^\n]*)/i', $desc, 2, PREG_SPLIT_DELIM_CAPTURE);
+        $mainPart = trim((string) ($parts[0] ?? $desc));
+        $expandHeader = trim((string) ($parts[1] ?? ''));
+        $expandBody = trim((string) ($parts[2] ?? ''));
+
+        // Extract opening sentence before first Kabupaten/Kota/Perairan
+        $opening = '';
+        $mainRegionsText = $mainPart;
+        if (preg_match('/^(.*?\bdi\b\s*:?\s*)(?=(?:(?:Kabupaten|Kota)\s+[^:\n]+|Perairan[^:\n]*):)/is', $mainPart, $m)) {
+            $opening = trim($m[1]);
+            $mainRegionsText = trim(substr($mainPart, strlen($m[0])));
+        }
+
+        $parseRegions = static function (string $text): array {
+            $regions = [];
+            if (preg_match_all('/((?:(?:Kabupaten|Kota)\s+[^:\n]+|Perairan[^:\n]*)):\s*([^;\n]+(?:\n(?!(?:(?:Kabupaten|Kota)\s+[^:\n]+|Perairan[^:\n]*):|Kondisi\s+ini)[^\n]+)*)/iu', $text, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $mm) {
+                    $name = trim($mm[1]);
+                    $subs = trim(preg_replace('/\s+/', ' ', (string) $mm[2]));
+                    $subs = rtrim($subs, ", ");
+                    if ($name !== '') {
+                        $regions[] = ['name' => $name, 'sub' => $subs];
+                    }
+                }
+            }
+            return $regions;
+        };
+
+        $mainRegions = $parseRegions($mainRegionsText);
+        $expandRegions = $expandBody !== '' ? $parseRegions($expandBody) : [];
+
+        // Extract closing sentence ("Kondisi ini diperkirakan masih akan berlangsung hingga ...")
+        $closing = '';
+        if (preg_match('/(Kondisi\s+ini\s+diperkirakan[^\n]+(?:\n[^\n]+)?)/i', $desc, $mc)) {
+            $closing = trim($mc[1]);
+        }
+
+        if (empty($mainRegions) && empty($expandRegions)) {
+            return $desc;
+        }
+
+        $out = [];
+        if ($opening !== '') {
+            $out[] = $opening;
+        }
+
+        if ($mode === 'summary') {
+            if (!empty($mainRegions)) {
+                $names = array_map(fn($r) => str_replace(['Kabupaten ', 'Kota '], ['Kab. ', 'Kota '], $r['name']), $mainRegions);
+                $out[] = "📍 *Wilayah Terdampak (" . count($names) . " Wilayah):*\n" . implode(', ', $names) . '.';
+            }
+            if (!empty($expandRegions)) {
+                $eNames = array_map(fn($r) => str_replace(['Kabupaten ', 'Kota '], ['Kab. ', 'Kota '], $r['name']), $expandRegions);
+                $out[] = "🔄 *Berpotensi Meluas ke (" . count($eNames) . " Wilayah):*\n" . implode(', ', $eNames) . '.';
+            }
+        } else {
+            if (!empty($mainRegions)) {
+                $lines = array_map(fn($r) => "• *{$r['name']}:* {$r['sub']}", $mainRegions);
+                $out[] = "📍 *Wilayah Terdampak (" . count($mainRegions) . " Wilayah):*\n" . implode("\n", $lines);
+            }
+            if (!empty($expandRegions)) {
+                $eLines = array_map(fn($r) => "• *{$r['name']}:* {$r['sub']}", $expandRegions);
+                $out[] = "🔄 *Berpotensi Meluas ke (" . count($expandRegions) . " Wilayah):*\n" . implode("\n", $eLines);
+            }
+        }
+
+        if ($closing !== '') {
+            $out[] = "⏳ _{$closing}_";
+        }
+
+        return implode("\n\n", $out);
+    }
+
+    public static function formatWeatherWarningWhatsApp(array $w, ?string $mode = null): string
+    {
+        $cfg = self::getWeatherAlertConfig();
+        $mode = $mode ?? ($cfg['format_mode'] ?? 'full');
         $headline = trim((string) ($w['headline'] ?: 'UPDATE Peringatan Dini Cuaca Jawa Tengah'));
-        $desc = trim((string) ($w['description'] ?? ''));
+        $rawDesc = trim((string) ($w['description'] ?? ''));
+        $desc = self::formatNowcastDescription($rawDesc, $mode);
         $eff = trim((string) ($w['effective_at'] ?? ''));
         $exp = trim((string) ($w['expires_at'] ?? ''));
         $pub = trim((string) ($w['pub_date'] ?? ''));
@@ -506,7 +624,7 @@ final class BmkgAlertService
             . $timeLine
             . $sevLine
             . "\n{$desc}\n\n"
-            . "🔗 *Peta Nowcasting BMKG:* {$mapUrl}\n\n"
+            . "🔗 *Detail & Peta Nowcasting BMKG:* {$mapUrl}\n\n"
             . "_Sumber resmi: BMKG (bmkg.go.id/alerts/nowcast/id) — Diteruskan otomatis oleh Posko PMI Provinsi Jawa Tengah._";
         return $msg;
     }

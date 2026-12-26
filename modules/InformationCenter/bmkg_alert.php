@@ -275,6 +275,21 @@
             </div>
           </div>
 
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Format Pesan WhatsApp</label>
+              <?php $wMode = (string) ($weatherConfig['format_mode'] ?? 'full'); ?>
+              <select name="bmkg_weather_format_mode" class="form-select form-select-sm">
+                <option value="full" <?= $wMode === 'full' ? 'selected' : '' ?>>Lengkap Rapi (Per Kabupaten &amp; Kecamatan)</option>
+                <option value="summary" <?= $wMode === 'summary' ? 'selected' : '' ?>>Ringkas (Daftar Kabupaten/Kota + Link BMKG)</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Filter Kab/Kota (opsional)</label>
+              <input type="text" name="bmkg_weather_filter_regencies" class="form-control form-control-sm" value="<?= e((string) ($weatherConfig['filter_regencies'] ?? '')) ?>" placeholder="Kosong = Semua 35 Kab/Kota Jateng">
+            </div>
+          </div>
+
           <div class="mb-2">
             <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Pilih Grup WhatsApp Tujuan Alert Cuaca Jateng (bisa lebih dari 1)</label>
             <div class="border rounded p-2 bg-body-tertiary" style="max-height:140px;overflow:auto;">

@@ -108,6 +108,11 @@ final class BmkgController
         $b = $request->body;
         $enabled = isset($b['bmkg_weather_alert_enabled']) ? '1' : '0';
         $phones = trim((string) ($b['bmkg_weather_phones'] ?? ''));
+        $formatMode = trim((string) ($b['bmkg_weather_format_mode'] ?? 'full'));
+        if (!in_array($formatMode, ['full', 'summary'], true)) {
+            $formatMode = 'full';
+        }
+        $filterRegencies = trim((string) ($b['bmkg_weather_filter_regencies'] ?? ''));
 
         $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['bmkg_weather_group_jids'] ?? []))));
         $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['bmkg_weather_group_jids_manual'] ?? ''))) ?: [];
@@ -122,6 +127,8 @@ final class BmkgController
         self::upsert('bmkg_weather_alert_enabled', $enabled);
         self::upsert('bmkg_weather_group_jids', json_encode($selectedJids));
         self::upsert('bmkg_weather_phones', $phones);
+        self::upsert('bmkg_weather_format_mode', $formatMode);
+        self::upsert('bmkg_weather_filter_regencies', $filterRegencies);
 
         AuditLogger::log('bmkg_weather_config_updated', 'information_center', 'settings', 'bmkg_weather', 'Memperbarui konfigurasi Alert Peringatan Dini Cuaca Jateng BMKG (' . count($selectedJids) . ' grup WA)');
         flash('success', 'Pengaturan Alert UPDATE Peringatan Dini Cuaca Jawa Tengah berhasil disimpan.');
