@@ -52,6 +52,10 @@ final class NataruPoskoController
             if (!$col) {
                 Database::connect()->exec('ALTER TABLE nataru_posko ADD COLUMN foto_depan VARCHAR(255) NULL AFTER keterangan');
             }
+            $colShift = Database::fetch("SHOW COLUMNS FROM nataru_posko LIKE 'shift_info'");
+            if (!$colShift) {
+                Database::connect()->exec('ALTER TABLE nataru_posko ADD COLUMN shift_info VARCHAR(150) NULL AFTER jam_operasional');
+            }
         } catch (\Throwable) {
         }
         try {
@@ -314,14 +318,14 @@ final class NataruPoskoController
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, [
             'No', 'PMI Cabang', 'Nama Posko', 'Lokasi', 'Koordinat', 'Link Google Maps', 'Tanggal Mulai', 'Tanggal Selesai',
-            'Jam Operasional', 'Jenis Posko', 'Instansi Gabung', 'Total SDM', 'Rincian SDM',
+            'Jam Operasional', 'Shift', 'Jenis Posko', 'Instansi Gabung', 'Total SDM', 'Rincian SDM',
             'Ambulan', 'Motor Respon', 'Tenda', 'Sarpras Lainnya', 'PIC / Koordinator', 'No HP PIC', 'Status', 'Keterangan',
         ]);
         foreach ($rows as $i => $r) {
             fputcsv($out, [
                 $i + 1, $r['pmi_cabang'], $r['nama_posko'], $r['lokasi'], $r['koordinat'], self::mapsUrl($r['koordinat'] ?? null),
                 $r['tanggal_mulai'], $r['tanggal_selesai'],
-                $r['jam_operasional'], strtoupper((string) $r['jenis_posko']), $r['instansi_gabung'],
+                $r['jam_operasional'], $r['shift_info'] ?? '', strtoupper((string) $r['jenis_posko']), $r['instansi_gabung'],
                 $r['sdm_total'], $r['sdm_rincian'], $r['sarpras_ambulan'], $r['sarpras_motor'],
                 $r['sarpras_tenda'], $r['sarpras_lainnya'], $r['pic_nama'], $r['pic_hp'], $r['status'], $r['keterangan'],
             ]);
@@ -995,9 +999,10 @@ final class NataruPoskoController
             $mapsLink = self::mapsUrl($r['koordinat'] ?? null);
             $mapsTxt = $mapsLink !== '' ? "\n   🗺️ *Maps:* {$mapsLink}" : '';
 
+            $shiftTxt = !empty($r['shift_info']) ? " | Shift: {$r['shift_info']}" : '';
             $lines[] = ($i + 1) . ". *{$r['nama_posko']}* — _{$r['pmi_cabang']}_\n"
                 . "   📍 *Lokasi:* {$r['lokasi']}{$mapsTxt}\n"
-                . "   📅 *Operasional:* {$tglRange} ({$r['jam_operasional']})\n"
+                . "   📅 *Operasional:* {$tglRange} ({$r['jam_operasional']}{$shiftTxt})\n"
                 . "   🏕️ *Sifat Posko:* *{$jenisTxt}*\n"
                 . "   👥 *SDM:* {$sdmTxt}\n"
                 . "   🚑 *Sarpras:* {$sarprasTxt}{$picTxt}";
@@ -1047,7 +1052,7 @@ final class NataruPoskoController
             . "• *Nama Posko:* *{$r['nama_posko']}*\n"
             . "• *Lokasi:* {$r['lokasi']}\n"
             . ($mapsLink !== '' ? "• *Link Lokasi (Maps):* {$mapsLink}\n" : '')
-            . "• *Operasional:* {$tglRange} ({$r['jam_operasional']})\n"
+            . "• *Operasional:* {$tglRange} ({$r['jam_operasional']}" . (!empty($r['shift_info']) ? " | Shift: {$r['shift_info']}" : '') . ")\n"
             . "• *Sifat Posko:* *{$jenisTxt}*\n"
             . "• *Kapasitas SDM:* {$r['sdm_total']} personil" . (!empty($r['sdm_rincian']) ? " ({$r['sdm_rincian']})" : '') . "\n"
             . "• *Sarpras:* {$r['sarpras_ambulan']} Ambulan, {$r['sarpras_motor']} Motor, {$r['sarpras_tenda']} Tenda"
@@ -1083,6 +1088,7 @@ final class NataruPoskoController
             'tanggal_mulai' => $tglMulai,
             'tanggal_selesai' => $tglSelesai,
             'jam_operasional' => mb_substr(trim((string) ($b['jam_operasional'] ?? '24 Jam')) ?: '24 Jam', 0, 80),
+            'shift_info' => mb_substr(trim((string) ($b['shift_info'] ?? '')), 0, 150) ?: null,
             'jenis_posko' => $jenis,
             'instansi_gabung' => $jenis === 'gabung' ? (mb_substr(trim((string) ($b['instansi_gabung'] ?? '')), 0, 255) ?: null) : null,
             'sdm_total' => max(0, (int) ($b['sdm_total'] ?? 0)),

@@ -147,13 +147,21 @@
           </div>
 
           <div class="row g-2 mb-2">
-            <div class="col-md-8">
+            <div class="col-md-6">
               <label class="form-label small fw-semibold mb-1">Lokasi Lengkap Posko *</label>
               <input type="text" name="lokasi" class="form-control form-control-sm" placeholder="Alamat / Titik lokasi posko" required>
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
               <label class="form-label small fw-semibold mb-1">Jam Operasional</label>
               <input type="text" name="jam_operasional" class="form-control form-control-sm" value="24 Jam">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold mb-1">Pola Shift</label>
+              <select name="shift_info" class="form-select form-select-sm">
+                <option value="2 Shift (Pagi & Malam)">2 Shift (Pagi &amp; Malam)</option>
+                <option value="3 Shift (Pagi, Siang, Malam)">3 Shift (Pagi, Siang, Malam)</option>
+                <option value="1 Shift (Harian / Penuh)">1 Shift (Harian / Penuh)</option>
+              </select>
             </div>
           </div>
 
@@ -336,6 +344,9 @@
                   <div><?= e(format_date_id((string) $r['tanggal_mulai'])) ?></div>
                   <div class="text-muted">s/d <?= e(format_date_id((string) $r['tanggal_selesai'])) ?></div>
                   <span class="badge bg-light text-dark border"><?= e($r['jam_operasional']) ?></span>
+                  <?php if (!empty($r['shift_info'])): ?>
+                    <div><span class="badge bg-info-subtle text-dark mt-1"><?= e($r['shift_info']) ?></span></div>
+                  <?php endif; ?>
                 </td>
                 <td class="small">
                   <?php if ($r['jenis_posko'] === 'gabung'): ?>

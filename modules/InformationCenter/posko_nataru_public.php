@@ -69,17 +69,25 @@
             </div>
 
             <div class="row g-3 mb-3">
-              <div class="col-md-4">
-                <label class="form-label fw-semibold small">Tanggal Mulai Beroperasi *</label>
+              <div class="col-md-3">
+                <label class="form-label fw-semibold small">Tanggal Mulai *</label>
                 <input type="date" name="tanggal_mulai" class="form-control" value="<?= date('Y-m-d') ?>" required>
               </div>
-              <div class="col-md-4">
-                <label class="form-label fw-semibold small">Tanggal Selesai Beroperasi *</label>
+              <div class="col-md-3">
+                <label class="form-label fw-semibold small">Tanggal Selesai *</label>
                 <input type="date" name="tanggal_selesai" class="form-control" value="<?= date('Y-m-d', strtotime('+7 days')) ?>" required>
               </div>
-              <div class="col-md-4">
+              <div class="col-md-3">
                 <label class="form-label fw-semibold small">Jam Operasional</label>
                 <input type="text" name="jam_operasional" class="form-control" value="24 Jam">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label fw-semibold small">Pola Shift *</label>
+                <select name="shift_info" class="form-select">
+                  <option value="2 Shift (Pagi & Malam)">2 Shift (Pagi &amp; Malam)</option>
+                  <option value="3 Shift (Pagi, Siang, Malam)">3 Shift (Pagi, Siang, Malam)</option>
+                  <option value="1 Shift (Harian / Penuh)">1 Shift (Harian / Penuh)</option>
+                </select>
               </div>
             </div>
 
