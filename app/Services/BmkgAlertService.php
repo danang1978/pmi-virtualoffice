@@ -499,7 +499,8 @@ final class BmkgAlertService
         if ($filterStr === '') {
             return true;
         }
-        $hay = mb_strtolower(($w['headline'] ?? '') . ' ' . ($w['description'] ?? '') . ' ' . ($w['area_desc'] ?? ''));
+        $formatted = self::formatNowcastDescription((string) ($w['description'] ?? ''), 'grouped');
+        $hay = mb_strtolower(($w['headline'] ?? '') . ' ' . ($w['description'] ?? '') . ' ' . ($w['area_desc'] ?? '') . ' ' . $formatted);
         $terms = array_filter(array_map('trim', preg_split('/[\r\n,;]+/', $filterStr) ?: []));
         if (empty($terms)) {
             return true;
@@ -569,8 +570,42 @@ final class BmkgAlertService
         $mainRegions = $parseRegions($mainRegionsText);
         $expandRegions = $expandBody !== '' ? $parseRegions($expandBody) : [];
 
+        // Fallback for BMKG CAP XML flat district list ("khususnya di AJIBARANG, ALIAN, AMPEL, ...")
         if (empty($mainRegions) && empty($expandRegions)) {
-            return $desc;
+            $monthEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            $monthId = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            $monthPatterns = array_map(static fn(string $m): string => '/\b' . $m . '\b/i', $monthEn);
+            $descId = (string) (preg_replace($monthPatterns, $monthId, $descClean) ?? $descClean);
+            if (preg_match('/^(.*?\bkhususnya\s+di\s+)([^\n.]+)\.(.*)$/is', $descId, $mf)) {
+                $openFlat = trim($mf[1]);
+                $distCsv = trim($mf[2]);
+                $tailText = trim($mf[3]);
+                $rawDists = array_filter(array_map('trim', explode(',', $distCsv)));
+                $groupedMap = JatengDistrictMap::groupDistrictsByRegency($rawDists);
+
+                if (!empty($groupedMap)) {
+                    $outFlat = [rtrim($openFlat, ' :') . ':'];
+                    if ($mode === 'summary') {
+                        $regNames = array_map(fn($r) => str_replace('Kabupaten ', 'Kab. ', $r), array_keys($groupedMap));
+                        $outFlat[] = "📍 *Wilayah Terdampak (" . count($regNames) . " Kab/Kota):*\n" . implode(', ', $regNames) . '.';
+                    } else {
+                        $regLines = [];
+                        foreach ($groupedMap as $regName => $dList) {
+                            $regLines[] = "*{$regName}:* " . implode(', ', $dList);
+                        }
+                        $outFlat[] = "📍 *Wilayah Terdampak (" . count($groupedMap) . " Kab/Kota):*\n" . implode("\n", $regLines);
+                    }
+                    if ($tailText !== '') {
+                        $outFlat[] = trim((string) preg_replace('/\n\s+/', "\n", $tailText));
+                    }
+                    if ($closing !== '') {
+                        $closingId = (string) (preg_replace($monthPatterns, $monthId, $closing) ?? $closing);
+                        $outFlat[] = "⏳ *{$closingId}*";
+                    }
+                    return implode("\n\n", $outFlat);
+                }
+            }
+            return $descId;
         }
 
         $out = [];

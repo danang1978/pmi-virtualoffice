@@ -248,7 +248,7 @@
               <?php if (!empty($latestWeather['severity'])): ?>
                 <span class="badge bg-warning text-dark mb-2">Tingkat: <?= e($latestWeather['severity']) ?></span>
               <?php endif; ?>
-              <div class="border rounded p-2 bg-body-tertiary small" style="max-height:200px;overflow:auto;white-space:pre-line;"><?= e((string) ($latestWeather['description'] ?? '-')) ?></div>
+              <div class="border rounded p-2 bg-body-tertiary small" style="max-height:220px;overflow:auto;white-space:pre-line;"><?= e(App\Services\BmkgAlertService::formatNowcastDescription((string) ($latestWeather['description'] ?? '-'), (string) ($weatherConfig['format_mode'] ?? 'grouped'))) ?></div>
             </div>
             <div class="d-flex flex-wrap gap-2 mt-2">
               <form method="POST" action="<?= e(url('/bmkg-alert/weather/' . $latestWeather['id'] . '/send')) ?>" class="d-inline">
