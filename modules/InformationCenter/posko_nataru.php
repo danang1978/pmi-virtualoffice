@@ -29,6 +29,7 @@
     <p class="text-muted small mb-0">Pendataan posko se-Jawa Tengah, update layanan harian beserta foto kegiatan, dan kirim rekap ke Grup WhatsApp</p>
   </div>
   <div class="d-flex flex-wrap gap-2">
+    <a href="<?= e(url('/posko-nataru/infografis')) ?>" target="_blank" rel="noopener" class="btn btn-pmi btn-sm"><i class="fa-solid fa-chart-pie me-1"></i>Infografis &amp; Export PDF</a>
     <a href="<?= e(url('/form/posko-nataru')) ?>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-tent me-1"></i>Form Posko</a>
     <a href="<?= e(url('/form/posko-nataru/update')) ?>" target="_blank" rel="noopener" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-camera me-1"></i>Form Update Harian</a>
     <a href="<?= e(url('/posko-nataru/export')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-csv me-1"></i>Export CSV</a>

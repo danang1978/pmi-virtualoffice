@@ -331,6 +331,140 @@ final class NataruPoskoController
     }
 
     /**
+     * Interactive Infographic & Print-Ready PDF / PNG Export — GET /posko-nataru/infografis
+     */
+    public function infografis(Request $request): void
+    {
+        self::ensureTableExists();
+        $cabangFilter = trim((string) $request->input('cabang', ''));
+
+        $poskoSql = 'SELECT * FROM nataru_posko';
+        $poskoParams = [];
+        if ($cabangFilter !== '') {
+            $poskoSql .= ' WHERE pmi_cabang = ?';
+            $poskoParams[] = $cabangFilter;
+        }
+        $poskoSql .= ' ORDER BY pmi_cabang ASC, id ASC';
+        $rows = Database::fetchAll($poskoSql, $poskoParams);
+
+        $updSql = 'SELECT u.*, p.pmi_cabang, p.nama_posko
+                   FROM nataru_posko_updates u
+                   JOIN nataru_posko p ON p.id = u.posko_id';
+        $updParams = [];
+        if ($cabangFilter !== '') {
+            $updSql .= ' WHERE p.pmi_cabang = ?';
+            $updParams[] = $cabangFilter;
+        }
+        $updSql .= ' ORDER BY u.report_date DESC, u.id DESC';
+        $updates = Database::fetchAll($updSql, $updParams);
+
+        $stats = [
+            'total_posko' => count($rows),
+            'mandiri' => 0,
+            'gabung' => 0,
+            'total_sdm' => 0,
+            'total_ambulan' => 0,
+            'total_motor' => 0,
+            'total_tenda' => 0,
+            'total_beneficiaries' => 0,
+            'layanan_pp' => 0,
+            'layanan_rujukan' => 0,
+            'layanan_tensi' => 0,
+            'layanan_istirahat' => 0,
+            'layanan_lainnya' => 0,
+            'total_updates' => count($updates),
+            'total_photos' => 0,
+        ];
+
+        $byCabang = [];
+        $mapPoints = [];
+        $gallery = [];
+
+        foreach ($rows as $r) {
+            if (($r['jenis_posko'] ?? 'mandiri') === 'gabung') {
+                $stats['gabung']++;
+            } else {
+                $stats['mandiri']++;
+            }
+            $sdm = (int) ($r['sdm_total'] ?? 0);
+            $amb = (int) ($r['sarpras_ambulan'] ?? 0);
+            $stats['total_sdm'] += $sdm;
+            $stats['total_ambulan'] += $amb;
+            $stats['total_motor'] += (int) ($r['sarpras_motor'] ?? 0);
+            $stats['total_tenda'] += (int) ($r['sarpras_tenda'] ?? 0);
+
+            $cab = (string) ($r['pmi_cabang'] ?: 'Lainnya');
+            if (!isset($byCabang[$cab])) {
+                $byCabang[$cab] = ['posko' => 0, 'sdm' => 0, 'ambulan' => 0];
+            }
+            $byCabang[$cab]['posko']++;
+            $byCabang[$cab]['sdm'] += $sdm;
+            $byCabang[$cab]['ambulan'] += $amb;
+
+            // Extract lat, lng if present for Leaflet map
+            $k = trim((string) ($r['koordinat'] ?? ''));
+            if (preg_match('/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/', $k, $m)) {
+                $mapPoints[] = [
+                    'lat' => (float) $m[1],
+                    'lng' => (float) $m[2],
+                    'name' => (string) $r['nama_posko'],
+                    'cabang' => $cab,
+                    'lokasi' => (string) $r['lokasi'],
+                    'jenis' => ($r['jenis_posko'] === 'gabung') ? 'Gabung' : 'Mandiri PMI',
+                    'sdm' => $sdm,
+                    'ambulan' => $amb,
+                    'maps_url' => self::mapsUrl($k),
+                ];
+            }
+
+            if (!empty($r['foto_depan'])) {
+                $stats['total_photos']++;
+                $gallery[] = [
+                    'url' => url('/' . ltrim((string) $r['foto_depan'], '/')),
+                    'caption' => $r['nama_posko'] . ' (' . $cab . ') — Tampak Depan',
+                ];
+            }
+        }
+
+        foreach ($updates as $u) {
+            $stats['total_beneficiaries'] += (int) ($u['total_penerima_manfaat'] ?? 0);
+            $stats['layanan_pp'] += (int) ($u['layanan_pp'] ?? 0);
+            $stats['layanan_rujukan'] += (int) ($u['layanan_rujukan'] ?? 0);
+            $stats['layanan_tensi'] += (int) ($u['layanan_tensi'] ?? 0);
+            $stats['layanan_istirahat'] += (int) ($u['layanan_istirahat'] ?? 0);
+            $stats['layanan_lainnya'] += (int) ($u['layanan_lainnya'] ?? 0);
+
+            $photos = json_decode((string) ($u['photos_json'] ?? '[]'), true);
+            if (is_array($photos)) {
+                foreach ($photos as $ph) {
+                    $stats['total_photos']++;
+                    if (count($gallery) < 12) {
+                        $gallery[] = [
+                            'url' => url('/' . ltrim((string) $ph, '/')),
+                            'caption' => $u['nama_posko'] . ' — ' . format_date_id((string) $u['report_date']),
+                        ];
+                    }
+                }
+            }
+        }
+
+        $stats['total_cabang'] = count($byCabang);
+
+        View::render('InformationCenter/posko_nataru_infografis', [
+            'pageTitle' => 'Infografis Operasional Posko Nataru — PMI Jawa Tengah',
+            'rows' => $rows,
+            'updates' => $updates,
+            'stats' => $stats,
+            'byCabang' => $byCabang,
+            'mapPoints' => $mapPoints,
+            'gallery' => array_slice($gallery, 0, 12),
+            'cabangFilter' => $cabangFilter,
+            'allCabang' => Database::fetchAll('SELECT DISTINCT pmi_cabang FROM nataru_posko ORDER BY pmi_cabang ASC'),
+            'waPmi' => self::getPmiWaContact(),
+        ], null);
+    }
+
+    /**
      * Public Form (No Login Required) for PMI Kab/Kota se-Jawa Tengah
      */
     public function publicForm(Request $request): void
