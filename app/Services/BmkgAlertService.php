@@ -55,9 +55,9 @@ final class BmkgAlertService
     public static function getWeatherAlertConfig(): array
     {
         $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_alert_enabled' LIMIT 1");
-        $formatMode = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_format_mode' LIMIT 1") ?: 'full'));
-        if (!in_array($formatMode, ['full', 'summary'], true)) {
-            $formatMode = 'full';
+        $formatMode = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_format_mode' LIMIT 1") ?: 'grouped'));
+        if (!in_array($formatMode, ['grouped', 'full', 'summary'], true)) {
+            $formatMode = 'grouped';
         }
         $filterRegencies = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_filter_regencies' LIMIT 1") ?: ''));
         $lastPoll = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'bmkg_weather_last_poll' LIMIT 1") ?: '');
@@ -514,20 +514,30 @@ final class BmkgAlertService
 
     /**
      * Format BMKG Nowcast description cleanly for WhatsApp:
-     * - mode 'full': bolds each Kabupaten/Kota/Perairan with bullets & clear sections
+     * - mode 'grouped': merges Terdampak & Meluas under each unique Kabupaten/Kota (cleanest for PMI Kab/Kota)
+     * - mode 'full': official 2-section BMKG style with clean bolded Kabupaten/Kota lines
      * - mode 'summary': lists impacted & expanding Kabupaten/Kota names concisely
      */
-    public static function formatNowcastDescription(string $desc, string $mode = 'full'): string
+    public static function formatNowcastDescription(string $desc, string $mode = 'grouped'): string
     {
-        $desc = trim(str_replace(["\r\n", "\r"], "\n", $desc));
+        $desc = trim(str_replace(["\r\n", "\r", '*'], ["\n", "\n", ''], $desc));
         if ($desc === '') {
             return '-';
         }
 
+        // Remove trailing signature/URL if already embedded in raw text (we append our clean footer)
+        $descClean = preg_replace('/\n*\s*Prakirawan\s+BMKG[^\n]*(\n\s*https?:\/\/\S+)?\s*$/i', '', $desc) ?? $desc;
+
+        // Extract closing sentence ("Kondisi ini diperkirakan masih akan berlangsung ...")
+        $closing = '';
+        if (preg_match('/(Kondisi\s+ini\s+diperkirakan[^\n]+)/i', $descClean, $mc)) {
+            $closing = trim($mc[1]);
+            $descClean = trim(str_replace($mc[0], '', $descClean));
+        }
+
         // Split primary area vs expansion ("Dan dapat meluas ke wilayah ...")
-        $parts = preg_split('/\n*\s*(Dan\s+dapat\s+meluas\s+ke\s+wilayah[^\n]*)/i', $desc, 2, PREG_SPLIT_DELIM_CAPTURE);
-        $mainPart = trim((string) ($parts[0] ?? $desc));
-        $expandHeader = trim((string) ($parts[1] ?? ''));
+        $parts = preg_split('/\n*\s*(Dan\s+dapat\s+meluas\s+ke\s+wilayah[^\n]*)/i', $descClean, 2, PREG_SPLIT_DELIM_CAPTURE);
+        $mainPart = trim((string) ($parts[0] ?? $descClean));
         $expandBody = trim((string) ($parts[2] ?? ''));
 
         // Extract opening sentence before first Kabupaten/Kota/Perairan
@@ -535,6 +545,8 @@ final class BmkgAlertService
         $mainRegionsText = $mainPart;
         if (preg_match('/^(.*?\bdi\b\s*:?\s*)(?=(?:(?:Kabupaten|Kota)\s+[^:\n]+|Perairan[^:\n]*):)/is', $mainPart, $m)) {
             $opening = trim($m[1]);
+            // Bold leading "UPDATE Peringatan Dini Cuaca Jawa Tengah" if present
+            $opening = preg_replace('/^(UPDATE\s+Peringatan\s+Dini\s+Cuaca\s+Jawa\s+Tengah)/i', '*$1*', $opening) ?? $opening;
             $mainRegionsText = trim(substr($mainPart, strlen($m[0])));
         }
 
@@ -544,8 +556,9 @@ final class BmkgAlertService
                 foreach ($matches as $mm) {
                     $name = trim($mm[1]);
                     $subs = trim(preg_replace('/\s+/', ' ', (string) $mm[2]));
-                    $subs = rtrim($subs, ", ");
-                    if ($name !== '') {
+                    $subs = preg_replace('/,?\s*dan\s+sekitarnya\.?\s*$/i', '', $subs) ?? $subs;
+                    $subs = rtrim($subs, ", .");
+                    if ($name !== '' && $subs !== '') {
                         $regions[] = ['name' => $name, 'sub' => $subs];
                     }
                 }
@@ -555,12 +568,6 @@ final class BmkgAlertService
 
         $mainRegions = $parseRegions($mainRegionsText);
         $expandRegions = $expandBody !== '' ? $parseRegions($expandBody) : [];
-
-        // Extract closing sentence ("Kondisi ini diperkirakan masih akan berlangsung hingga ...")
-        $closing = '';
-        if (preg_match('/(Kondisi\s+ini\s+diperkirakan[^\n]+(?:\n[^\n]+)?)/i', $desc, $mc)) {
-            $closing = trim($mc[1]);
-        }
 
         if (empty($mainRegions) && empty($expandRegions)) {
             return $desc;
@@ -580,19 +587,51 @@ final class BmkgAlertService
                 $eNames = array_map(fn($r) => str_replace(['Kabupaten ', 'Kota '], ['Kab. ', 'Kota '], $r['name']), $expandRegions);
                 $out[] = "🔄 *Berpotensi Meluas ke (" . count($eNames) . " Wilayah):*\n" . implode(', ', $eNames) . '.';
             }
+        } elseif ($mode === 'grouped') {
+            // Group & merge by Kabupaten/Kota so each Kab/Kota appears cleanly once with Terdampak & Meluas
+            $grouped = [];
+            foreach ($mainRegions as $r) {
+                $k = mb_strtolower($r['name']);
+                if (!isset($grouped[$k])) {
+                    $grouped[$k] = ['name' => $r['name'], 'main' => [], 'expand' => []];
+                }
+                $grouped[$k]['main'][] = $r['sub'];
+            }
+            foreach ($expandRegions as $r) {
+                $k = mb_strtolower($r['name']);
+                if (!isset($grouped[$k])) {
+                    $grouped[$k] = ['name' => $r['name'], 'main' => [], 'expand' => []];
+                }
+                $grouped[$k]['expand'][] = $r['sub'];
+            }
+
+            $blocks = [];
+            foreach ($grouped as $g) {
+                $b = "*{$g['name']}:*";
+                if (!empty($g['main'])) {
+                    $b .= "\n  • _Terdampak:_ " . implode(', ', $g['main']);
+                }
+                if (!empty($g['expand'])) {
+                    $b .= "\n  • _Meluas:_ " . implode(', ', $g['expand']);
+                }
+                $blocks[] = $b;
+            }
+            $out[] = "📍 *Daftar Wilayah Terdampak & Potensi Meluas (" . count($grouped) . " Kab/Kota):*\n\n" . implode("\n\n", $blocks);
         } else {
+            // Mode 'full': official 2-section BMKG style, neatly bolded per Kab/Kota
             if (!empty($mainRegions)) {
-                $lines = array_map(fn($r) => "• *{$r['name']}:* {$r['sub']}", $mainRegions);
-                $out[] = "📍 *Wilayah Terdampak (" . count($mainRegions) . " Wilayah):*\n" . implode("\n", $lines);
+                $lines = array_map(fn($r) => "*{$r['name']}:* {$r['sub']}", $mainRegions);
+                $out[] = implode("\n", $lines) . ", dan sekitarnya.";
             }
             if (!empty($expandRegions)) {
-                $eLines = array_map(fn($r) => "• *{$r['name']}:* {$r['sub']}", $expandRegions);
-                $out[] = "🔄 *Berpotensi Meluas ke (" . count($expandRegions) . " Wilayah):*\n" . implode("\n", $eLines);
+                $eLines = array_map(fn($r) => "*{$r['name']}:* {$r['sub']}", $expandRegions);
+                $out[] = "*Dan dapat meluas ke* wilayah\n" . implode("\n", $eLines) . ", dan sekitarnya.";
             }
         }
 
         if ($closing !== '') {
-            $out[] = "⏳ _{$closing}_";
+            $closingFmt = preg_replace('/^(Kondisi\s+ini\s+diperkirakan\s+masih\s+akan\s+berlangsung)/i', '*$1*', $closing) ?? $closing;
+            $out[] = "⏳ {$closingFmt}";
         }
 
         return implode("\n\n", $out);

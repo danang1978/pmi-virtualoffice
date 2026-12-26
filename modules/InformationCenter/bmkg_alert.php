@@ -278,9 +278,10 @@
           <div class="row g-2 mb-2">
             <div class="col-md-6">
               <label class="form-label small fw-semibold mb-1">Format Pesan WhatsApp</label>
-              <?php $wMode = (string) ($weatherConfig['format_mode'] ?? 'full'); ?>
+              <?php $wMode = (string) ($weatherConfig['format_mode'] ?? 'grouped'); ?>
               <select name="bmkg_weather_format_mode" class="form-select form-select-sm">
-                <option value="full" <?= $wMode === 'full' ? 'selected' : '' ?>>Lengkap Rapi (Per Kabupaten &amp; Kecamatan)</option>
+                <option value="grouped" <?= $wMode === 'grouped' ? 'selected' : '' ?>>Dikelompokkan per Kab/Kota (Terdampak &amp; Meluas digabung rapi)</option>
+                <option value="full" <?= $wMode === 'full' ? 'selected' : '' ?>>Format Resmi BMKG (2 Seksi: Terdampak &amp; Meluas)</option>
                 <option value="summary" <?= $wMode === 'summary' ? 'selected' : '' ?>>Ringkas (Daftar Kabupaten/Kota + Link BMKG)</option>
               </select>
             </div>

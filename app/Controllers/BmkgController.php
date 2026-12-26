@@ -108,9 +108,9 @@ final class BmkgController
         $b = $request->body;
         $enabled = isset($b['bmkg_weather_alert_enabled']) ? '1' : '0';
         $phones = trim((string) ($b['bmkg_weather_phones'] ?? ''));
-        $formatMode = trim((string) ($b['bmkg_weather_format_mode'] ?? 'full'));
-        if (!in_array($formatMode, ['full', 'summary'], true)) {
-            $formatMode = 'full';
+        $formatMode = trim((string) ($b['bmkg_weather_format_mode'] ?? 'grouped'));
+        if (!in_array($formatMode, ['grouped', 'full', 'summary'], true)) {
+            $formatMode = 'grouped';
         }
         $filterRegencies = trim((string) ($b['bmkg_weather_filter_regencies'] ?? ''));
 
