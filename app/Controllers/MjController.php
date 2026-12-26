@@ -200,6 +200,17 @@ final class MjController
             }
         }
 
+        // Verify Anti-Bot Captcha
+        if (!\App\Core\Captcha::verify('mj_public', $b)) {
+            View::render('InformationCenter/mj_public_form', [
+                'pageTitle' => 'Formulir Permintaan Mobil Jenazah',
+                'submitted' => null,
+                'error' => 'Verifikasi keamanan (Captcha) salah atau kadaluarsa. Silakan hitung ulang dan kirim kembali.',
+                'old' => $old,
+            ], null);
+            return;
+        }
+
         // Validate & upload KTP Pemohon (required)
         $ktpPath = null;
         $ktpFile = $request->files['applicant_ktp'] ?? null;

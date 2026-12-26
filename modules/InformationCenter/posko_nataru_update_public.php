@@ -43,6 +43,11 @@
             <a href="<?= e(url('/form/posko-nataru')) ?>" class="btn btn-danger btn-sm"><i class="fa-solid fa-tent me-1"></i>Daftarkan Posko Sekarang</a>
           </div>
         <?php else: ?>
+          <?php if (($_GET['captcha_err'] ?? '') === '1'): ?>
+            <div class="alert alert-danger small"><i class="fa-solid fa-shield-halved me-1"></i><strong>Verifikasi Captcha gagal!</strong> Jawaban hitungan keamanan salah atau kadaluarsa. Silakan ulangi kembali.</div>
+          <?php elseif (!empty($_GET['err'])): ?>
+            <div class="alert alert-danger small"><?= e((string) $_GET['err']) ?></div>
+          <?php endif; ?>
           <form method="POST" action="<?= e(url('/form/posko-nataru/update')) ?>" enctype="multipart/form-data">
             <?= csrf_field() ?>
 
@@ -125,6 +130,8 @@
               <input type="file" name="photos[]" class="form-control" accept="image/jpeg,image/png,image/webp" multiple>
               <div class="form-text">Bisa langsung pilih beberapa foto kegiatan sekaligus dari galeri HP.</div>
             </div>
+
+            <?= \App\Core\Captcha::renderBlock('nataru_update') ?>
 
             <button type="submit" class="btn btn-danger w-100 py-2 fw-bold"><i class="fa-solid fa-paper-plane me-1"></i>Kirim Update Layanan Harian</button>
           </form>

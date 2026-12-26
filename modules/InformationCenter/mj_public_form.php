@@ -211,6 +211,8 @@ $logoPath = $appSettings['official_logo_path'] ?? '';
             </div>
           </div>
 
+          <?= \App\Core\Captcha::renderBlock('mj_public') ?>
+
           <button type="submit" class="btn btn-pmi w-100 py-2 fw-bold">
             <i class="fa-brands fa-whatsapp me-2"></i>Kirim Permintaan Mobil Jenazah
           </button>

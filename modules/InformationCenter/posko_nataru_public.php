@@ -36,6 +36,11 @@
             <a href="<?= e(url('/form/posko-nataru')) ?>" class="btn btn-danger btn-sm"><i class="fa-solid fa-plus me-1"></i>Input Posko Lainnya</a>
           </div>
         <?php else: ?>
+          <?php if (($_GET['captcha_err'] ?? '') === '1'): ?>
+            <div class="alert alert-danger small"><i class="fa-solid fa-shield-halved me-1"></i><strong>Verifikasi Captcha gagal!</strong> Jawaban hitungan keamanan salah atau kadaluarsa. Silakan ulangi kembali.</div>
+          <?php elseif (($_GET['err'] ?? '') === '1'): ?>
+            <div class="alert alert-danger small">Nama Posko dan Lokasi wajib diisi.</div>
+          <?php endif; ?>
           <form method="POST" action="<?= e(url('/form/posko-nataru')) ?>" enctype="multipart/form-data">
             <?= csrf_field() ?>
 
@@ -155,6 +160,8 @@
               <input type="file" name="foto_depan" class="form-control" accept="image/jpeg,image/png,image/webp" capture="environment">
               <div class="form-text">Ambil langsung foto posko dari bagian depan menggunakan kamera HP atau pilih dari galeri (maks. 8 MB).</div>
             </div>
+
+            <?= \App\Core\Captcha::renderBlock('nataru_posko') ?>
 
             <button type="submit" class="btn btn-danger w-100 py-2 fw-bold"><i class="fa-solid fa-paper-plane me-1"></i>Kirim Data Posko Nataru</button>
           </form>

@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Core\AuditLogger;
 use App\Core\Auth;
+use App\Core\Captcha;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
@@ -487,10 +488,12 @@ final class NataruPoskoController
     public function submitPublicForm(Request $request): void
     {
         self::ensureTableExists();
+        if (!Captcha::verify('nataru_posko', $request->body)) {
+            Response::redirect('/form/posko-nataru?captcha_err=1');
+        }
         $data = $this->extractPayload($request->body);
         if ($data['nama_posko'] === '' || $data['lokasi'] === '') {
-            flash('error', 'Nama Posko dan Lokasi wajib diisi.');
-            Response::redirect('/form/posko-nataru');
+            Response::redirect('/form/posko-nataru?err=1');
         }
         $data['created_by'] = null;
         $frontPhoto = $this->uploadSingleFrontPhoto($request->files);
@@ -525,10 +528,12 @@ final class NataruPoskoController
     public function submitPublicUpdate(Request $request): void
     {
         self::ensureTableExists();
+        if (!Captcha::verify('nataru_update', $request->body)) {
+            Response::redirect('/form/posko-nataru/update?captcha_err=1');
+        }
         $res = $this->saveDailyUpdate($request->body, $request->files);
         if (!$res['success']) {
-            flash('error', $res['message']);
-            Response::redirect('/form/posko-nataru/update');
+            Response::redirect('/form/posko-nataru/update?err=' . urlencode($res['message']));
         }
         Response::redirect('/form/posko-nataru/update?submitted=1&posko=' . urlencode($res['posko_name']));
     }
