@@ -59,6 +59,15 @@
               <textarea name="lokasi" rows="2" class="form-control" placeholder="Alamat / nama jalan / rest area / alun-alun / titik posko" required></textarea>
             </div>
 
+            <div class="mb-3">
+              <label class="form-label fw-semibold small"><i class="fa-solid fa-location-crosshairs text-danger me-1"></i>Koordinat Lokasi (Latitude, Longitude) / Link Google Maps</label>
+              <div class="input-group">
+                <input type="text" name="koordinat" id="pubKoordinat" class="form-control" placeholder="cth: -7.030166, 110.455333 atau tempel link Maps">
+                <button type="button" class="btn btn-outline-primary" onclick="ambilGpsPub(this)"><i class="fa-solid fa-location-dot me-1"></i>Ambil GPS Saya</button>
+              </div>
+              <div class="form-text">Klik <strong>Ambil GPS Saya</strong> jika sedang berada di lokasi posko, atau tempel koordinat / link Google Maps agar lokasi bisa diklik langsung.</div>
+            </div>
+
             <div class="row g-3 mb-3">
               <div class="col-md-4">
                 <label class="form-label fw-semibold small">Tanggal Mulai Beroperasi *</label>
@@ -139,5 +148,25 @@
       </div>
     </div>
   </div>
+  <script>
+  function ambilGpsPub(btn) {
+    if (!navigator.geolocation) {
+      alert('Browser tidak mendukung GPS. Silakan tempel koordinat atau link Google Maps.');
+      return;
+    }
+    var oldHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Mencari...';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      document.getElementById('pubKoordinat').value = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+    }, function () {
+      alert('Gagal mengambil GPS. Pastikan izin lokasi browser aktif atau ketik koordinat manual.');
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+    }, { enableHighAccuracy: true, timeout: 10000 });
+  }
+  </script>
 </body>
 </html>

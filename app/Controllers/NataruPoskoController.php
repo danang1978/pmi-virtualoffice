@@ -302,13 +302,14 @@ final class NataruPoskoController
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, [
-            'No', 'PMI Cabang', 'Nama Posko', 'Lokasi', 'Tanggal Mulai', 'Tanggal Selesai',
+            'No', 'PMI Cabang', 'Nama Posko', 'Lokasi', 'Koordinat', 'Link Google Maps', 'Tanggal Mulai', 'Tanggal Selesai',
             'Jam Operasional', 'Jenis Posko', 'Instansi Gabung', 'Total SDM', 'Rincian SDM',
             'Ambulan', 'Motor Respon', 'Tenda', 'Sarpras Lainnya', 'PIC / Koordinator', 'No HP PIC', 'Status', 'Keterangan',
         ]);
         foreach ($rows as $i => $r) {
             fputcsv($out, [
-                $i + 1, $r['pmi_cabang'], $r['nama_posko'], $r['lokasi'], $r['tanggal_mulai'], $r['tanggal_selesai'],
+                $i + 1, $r['pmi_cabang'], $r['nama_posko'], $r['lokasi'], $r['koordinat'], self::mapsUrl($r['koordinat'] ?? null),
+                $r['tanggal_mulai'], $r['tanggal_selesai'],
                 $r['jam_operasional'], strtoupper((string) $r['jenis_posko']), $r['instansi_gabung'],
                 $r['sdm_total'], $r['sdm_rincian'], $r['sarpras_ambulan'], $r['sarpras_motor'],
                 $r['sarpras_tenda'], $r['sarpras_lainnya'], $r['pic_nama'], $r['pic_hp'], $r['status'], $r['keterangan'],
@@ -667,6 +668,19 @@ final class NataruPoskoController
         }
     }
 
+    public static function mapsUrl(?string $koordinat): string
+    {
+        $k = trim((string) ($koordinat ?? ''));
+        if ($k === '') {
+            return '';
+        }
+        if (preg_match('/^https?:\/\//i', $k)) {
+            return $k;
+        }
+        $clean = preg_replace('/\s+/', '', $k) ?? $k;
+        return 'https://www.google.com/maps?q=' . rawurlencode($clean);
+    }
+
     public static function composeMenuMessage(): string
     {
         $base = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
@@ -765,9 +779,11 @@ final class NataruPoskoController
 
             $sdmTxt = "{$sdm} personil" . (!empty($r['sdm_rincian']) ? " ({$r['sdm_rincian']})" : '');
             $picTxt = !empty($r['pic_nama']) ? "\n   📞 PIC: {$r['pic_nama']}" . (!empty($r['pic_hp']) ? " ({$r['pic_hp']})" : '') : '';
+            $mapsLink = self::mapsUrl($r['koordinat'] ?? null);
+            $mapsTxt = $mapsLink !== '' ? "\n   🗺️ *Maps:* {$mapsLink}" : '';
 
             $lines[] = ($i + 1) . ". *{$r['nama_posko']}* — _{$r['pmi_cabang']}_\n"
-                . "   📍 *Lokasi:* {$r['lokasi']}\n"
+                . "   📍 *Lokasi:* {$r['lokasi']}{$mapsTxt}\n"
                 . "   📅 *Operasional:* {$tglRange} ({$r['jam_operasional']})\n"
                 . "   🏕️ *Sifat Posko:* *{$jenisTxt}*\n"
                 . "   👥 *SDM:* {$sdmTxt}\n"
@@ -807,10 +823,12 @@ final class NataruPoskoController
             ? 'Gabung' . (!empty($r['instansi_gabung']) ? " ({$r['instansi_gabung']})" : '')
             : 'Mandiri PMI';
 
+        $mapsLink = self::mapsUrl($r['koordinat'] ?? null);
         $msg = "🎄 *DATA POSKO NATARU BARU MASUK — PMI JATENG*\n\n"
             . "• *PMI Cabang:* *{$r['pmi_cabang']}*\n"
             . "• *Nama Posko:* *{$r['nama_posko']}*\n"
             . "• *Lokasi:* {$r['lokasi']}\n"
+            . ($mapsLink !== '' ? "• *Link Lokasi (Maps):* {$mapsLink}\n" : '')
             . "• *Operasional:* {$tglRange} ({$r['jam_operasional']})\n"
             . "• *Sifat Posko:* *{$jenisTxt}*\n"
             . "• *Kapasitas SDM:* {$r['sdm_total']} personil" . (!empty($r['sdm_rincian']) ? " ({$r['sdm_rincian']})" : '') . "\n"

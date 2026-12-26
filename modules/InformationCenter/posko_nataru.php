@@ -142,6 +142,14 @@
             </div>
           </div>
 
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-location-crosshairs text-danger me-1"></i>Koordinat Lokasi / Link Google Maps</label>
+            <div class="input-group input-group-sm">
+              <input type="text" name="koordinat" id="admKoordinat" class="form-control" placeholder="cth: -7.030166, 110.455333 atau tempel link Google Maps">
+              <button type="button" class="btn btn-outline-primary" onclick="ambilGpsKoordinat('admKoordinat', this)"><i class="fa-solid fa-location-dot me-1"></i>Ambil GPS</button>
+            </div>
+          </div>
+
           <div class="row g-2 mb-2">
             <div class="col-md-4">
               <label class="form-label small fw-semibold mb-1">Tanggal Mulai *</label>
@@ -286,7 +294,15 @@
                   <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
                   <div class="text-muted small"><?= e($r['pmi_cabang']) ?></div>
                 </td>
-                <td class="small"><?= e($r['lokasi']) ?></td>
+                <td class="small">
+                  <div><?= e($r['lokasi']) ?></div>
+                  <?php $mUrl = \App\Controllers\NataruPoskoController::mapsUrl($r['koordinat'] ?? null); ?>
+                  <?php if ($mUrl !== ''): ?>
+                    <a href="<?= e($mUrl) ?>" target="_blank" rel="noopener" class="badge bg-primary-subtle text-primary text-decoration-none mt-1">
+                      <i class="fa-solid fa-map-location-dot me-1"></i>Buka Google Maps
+                    </a>
+                  <?php endif; ?>
+                </td>
                 <td class="small text-nowrap">
                   <div><?= e(format_date_id((string) $r['tanggal_mulai'])) ?></div>
                   <div class="text-muted">s/d <?= e(format_date_id((string) $r['tanggal_selesai'])) ?></div>
@@ -491,6 +507,27 @@
 </div>
 
 <script>
+function ambilGpsKoordinat(inputId, btn) {
+  if (!navigator.geolocation) {
+    alert('Browser tidak mendukung GPS. Silakan ketik koordinat manual atau tempel link Google Maps.');
+    return;
+  }
+  var oldHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Mencari...';
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    var val = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
+    var inp = document.getElementById(inputId);
+    if (inp) inp.value = val;
+    btn.disabled = false;
+    btn.innerHTML = oldHtml;
+  }, function () {
+    alert('Gagal mengambil lokasi GPS. Pastikan izin lokasi aktif atau ketik koordinat secara manual.');
+    btn.disabled = false;
+    btn.innerHTML = oldHtml;
+  }, { enableHighAccuracy: true, timeout: 10000 });
+}
+
 document.addEventListener('DOMContentLoaded', function () {
   var savedTab = window.location.hash || sessionStorage.getItem('nataru_active_tab');
   if (savedTab) {
