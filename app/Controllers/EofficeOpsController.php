@@ -31,6 +31,8 @@ final class EofficeOpsController
         $attendanceRecapConfig = EofficeOpsService::getAttendanceRecapConfig();
         $taxConfig = EofficeOpsService::getTaxAlertConfig();
         $taxDueData = EofficeOpsService::getVehicleTaxDueList((int) ($taxConfig['days_before'] ?? 30));
+        $inspectionConfig = EofficeOpsService::getInspectionAlertConfig();
+        $inspectionSummary = EofficeOpsService::getTodayInspectionSummary();
         $financeAlerts = Database::fetchAll('SELECT * FROM eoffice_finance_alerts ORDER BY id DESC LIMIT 25');
         $financeConfig = EofficeOpsService::getFinanceAlertConfig();
         $vehicles = Database::fetchAll(
@@ -59,6 +61,8 @@ final class EofficeOpsController
             'approvalConfig' => $approvalConfig,
             'taxConfig' => $taxConfig,
             'taxDueData' => $taxDueData,
+            'inspectionConfig' => $inspectionConfig,
+            'inspectionSummary' => $inspectionSummary,
             'financeAlerts' => $financeAlerts,
             'financeConfig' => $financeConfig,
             'waGroups' => WhatsAppBotController::getKnownGroups(),
@@ -307,6 +311,48 @@ final class EofficeOpsController
     public function sendTaxAlertNow(Request $request): void
     {
         $res = EofficeOpsService::sendVehicleTaxAlert(true);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function saveInspectionConfig(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+        $enabled = isset($b['inspection_alert_enabled']) ? '1' : '0';
+        $recapEnabled = isset($b['inspection_recap_enabled']) ? '1' : '0';
+        $weekdaysOnly = isset($b['inspection_recap_weekdays_only']) ? '1' : '0';
+        $recapTime = trim((string) ($b['inspection_recap_time'] ?? '11:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $recapTime)) {
+            $recapTime = '11:00';
+        }
+        $phones = trim((string) ($b['inspection_alert_phones'] ?? ''));
+
+        $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['inspection_alert_group_jids'] ?? []))));
+        $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['inspection_alert_group_jids_manual'] ?? ''))) ?: [];
+        foreach ($manualJids as $mj) {
+            $mj = trim($mj);
+            if ($mj !== '') {
+                $selectedJids[] = $mj;
+            }
+        }
+        $selectedJids = array_values(array_unique($selectedJids));
+
+        EofficeOpsService::upsertSetting('inspection_alert_enabled', $enabled, $uid);
+        EofficeOpsService::upsertSetting('inspection_recap_enabled', $recapEnabled, $uid);
+        EofficeOpsService::upsertSetting('inspection_recap_time', $recapTime, $uid);
+        EofficeOpsService::upsertSetting('inspection_recap_weekdays_only', $weekdaysOnly, $uid);
+        EofficeOpsService::upsertSetting('inspection_alert_group_jids', json_encode($selectedJids), $uid);
+        EofficeOpsService::upsertSetting('inspection_alert_phones', $phones, $uid);
+
+        AuditLogger::log('vehicle_inspection_config_updated', 'administration', 'settings', 'inspection_alert', "Pengaturan Notif Inspeksi & Perawatan Kendaraan diperbarui (rekap {$recapTime} WIB)");
+        flash('success', "Pengaturan Notif WA Inspeksi Harian (P2H) & Perawatan Kendaraan berhasil disimpan.");
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function sendInspectionRecapNow(Request $request): void
+    {
+        $res = EofficeOpsService::sendInspectionRecap(true);
         flash($res['success'] ? 'success' : 'error', $res['message']);
         Response::redirect('/eoffice-ops');
     }

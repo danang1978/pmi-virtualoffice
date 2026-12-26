@@ -12,6 +12,9 @@
   $taxOverdueCount = count($taxDueData['overdue'] ?? []);
   $taxDueSoonCount = count($taxDueData['due_soon'] ?? []);
   $taxUrgentCount = $taxOverdueCount + $taxDueSoonCount;
+  $inspDoneCount = count($inspectionSummary['inspected'] ?? []);
+  $inspServCount = count($inspectionSummary['serviced'] ?? []);
+  $inspNotDoneCount = count($inspectionSummary['not_inspected'] ?? []);
 ?>
 
 <style>
@@ -71,6 +74,7 @@
         <span class="badge bg-<?= !empty($vehicleConfig['enabled']) ? 'success' : 'secondary' ?>">Kendaraan: <?= !empty($vehicleConfig['enabled']) ? 'ON' : 'OFF' ?></span>
         <span class="badge bg-<?= !empty($vehicleConfig['letter_enabled']) ? 'primary' : 'secondary' ?>">Surat: <?= !empty($vehicleConfig['letter_enabled']) ? 'ON' : 'OFF' ?></span>
         <span class="badge bg-<?= !empty($taxConfig['enabled']) ? 'warning text-dark' : 'secondary' ?>">Pajak: <?= !empty($taxConfig['enabled']) ? 'ON' : 'OFF' ?></span>
+        <span class="badge bg-<?= (!empty($inspectionConfig['enabled']) || !empty($inspectionConfig['recap_enabled'])) ? 'success' : 'secondary' ?>">Inspeksi: <?= (!empty($inspectionConfig['enabled']) || !empty($inspectionConfig['recap_enabled'])) ? 'ON' : 'OFF' ?></span>
       </div>
     </div>
   </div>
@@ -101,6 +105,12 @@
       <button class="nav-link" id="tab-pajak-btn" data-bs-toggle="pill" data-bs-target="#tab-pajak" type="button" role="tab">
         <i class="fa-solid fa-file-invoice-dollar me-1"></i>Pajak &amp; KIR Kendaraan
         <span class="badge bg-<?= $taxUrgentCount > 0 ? 'danger' : 'light text-dark' ?> ms-1"><?= $taxUrgentCount ?> Perlu Perpanjangan</span>
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="tab-inspeksi-btn" data-bs-toggle="pill" data-bs-target="#tab-inspeksi" type="button" role="tab">
+        <i class="fa-solid fa-screwdriver-wrench me-1"></i>Inspeksi &amp; Perawatan
+        <span class="badge bg-<?= $inspNotDoneCount > 0 ? 'warning text-dark' : 'success' ?> ms-1"><?= $inspDoneCount ?> Sudah • <?= $inspNotDoneCount ?> Belum</span>
       </button>
     </li>
   </ul>
@@ -743,6 +753,185 @@
           <?php endif; ?>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- TAB 5: INSPEKSI HARIAN (P2H) & PERAWATAN / SERVIS KENDARAAN -->
+  <div class="tab-pane fade" id="tab-inspeksi" role="tabpanel">
+    <!-- Pengaturan Notif WA Inspeksi & Perawatan -->
+    <form method="POST" action="<?= e(url('/eoffice-ops/inspection/config')) ?>" class="card-enterprise p-3 mb-4">
+      <?= csrf_field() ?>
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-2 border-bottom gap-2">
+        <div>
+          <h6 class="fw-bold mb-0"><i class="fa-solid fa-screwdriver-wrench text-danger me-2"></i>Notif WA Inspeksi Harian (P2H) &amp; Perawatan Kendaraan</h6>
+          <div class="text-muted small">Notifikasi real-time saat kendaraan selesai diinspeksi/diservis + rekap otomatis harian kendaraan yang sudah &amp; belum diinspeksi</div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-3">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" name="inspection_alert_enabled" id="inspAlertEn" <?= !empty($inspectionConfig['enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-bold" for="inspAlertEn">Notif Real-time P2H &amp; Servis</label>
+          </div>
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" name="inspection_recap_enabled" id="inspRecapEn" <?= !empty($inspectionConfig['recap_enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-bold" for="inspRecapEn">Rekap Harian Otomatis</label>
+          </div>
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" name="inspection_recap_weekdays_only" id="inspWdEn" <?= !empty($inspectionConfig['weekdays_only']) ? 'checked' : '' ?>>
+            <label class="form-check-label small" for="inspWdEn">Senin–Jumat</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-3 align-items-start">
+        <div class="col-lg-3">
+          <label class="form-label small fw-semibold mb-1"><i class="fa-regular fa-clock me-1"></i>Jam Kirim Rekap Harian (WIB)</label>
+          <input type="time" name="inspection_recap_time" class="form-control form-control-sm mb-2" value="<?= e((string) ($inspectionConfig['recap_time'] ?? '11:00')) ?>">
+          <div class="form-text" style="font-size:0.74rem;">Berisi daftar kendaraan yang sudah inspeksi/servis dan yang belum diinspeksi hari ini.</div>
+          <?php if (!empty($inspectionConfig['last_sent_date'])): ?>
+            <div class="text-muted mt-1" style="font-size:0.74rem;">Rekap terakhir: <strong><?= e(format_date_id($inspectionConfig['last_sent_date'])) ?></strong></div>
+          <?php endif; ?>
+        </div>
+
+        <div class="col-lg-4">
+          <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Grup WA Tujuan (bisa lebih dari 1)</label>
+          <div class="border rounded p-2 bg-body-tertiary" style="max-height:125px;overflow:auto;">
+            <?php $selInspJids = $inspectionConfig['group_jids'] ?? []; ?>
+            <?php foreach (($waGroups ?? []) as $wg): ?>
+              <label class="form-check small mb-1" style="cursor:pointer;">
+                <input class="form-check-input" type="checkbox" name="inspection_alert_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selInspJids, true) ? 'checked' : '' ?>>
+                <span class="fw-semibold"><?= e($wg['name']) ?></span>
+              </label>
+            <?php endforeach; ?>
+          </div>
+          <input type="text" name="inspection_alert_group_jids_manual" class="form-control form-control-sm mt-2" placeholder="JID Grup tambahan (opsional): 120363xxxx@g.us">
+        </div>
+
+        <div class="col-lg-5">
+          <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Nomor-Nomor WA Tujuan (opsional, pisahkan koma/baris)</label>
+          <textarea name="inspection_alert_phones" rows="3" class="form-control form-control-sm mb-2" placeholder="cth: 08123456789, 62818296667"><?= e((string) ($inspectionConfig['phones_raw'] ?? '')) ?></textarea>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan</button>
+            <button type="submit" formaction="<?= e(url('/eoffice-ops/inspection/recap/send')) ?>" class="btn btn-outline-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Inspeksi Sekarang</button>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <!-- 2 Kolom: Sudah Inspeksi/Dirawat Hari Ini vs Belum Diinspeksi Hari Ini -->
+    <div class="row g-3 mb-4">
+      <div class="col-lg-6">
+        <div class="card-enterprise p-3 h-100">
+          <h6 class="fw-bold mb-3">
+            <i class="fa-solid fa-circle-check text-success me-2"></i>Sudah Inspeksi / Dirawat Hari Ini (<?= $inspDoneCount + $inspServCount ?>)
+          </h6>
+          <?php if (empty($inspectionSummary['inspected']) && empty($inspectionSummary['serviced'])): ?>
+            <div class="small text-muted py-3 text-center">Belum ada kendaraan yang tercatat inspeksi harian (P2H) atau perawatan hari ini.</div>
+          <?php else: ?>
+            <div class="table-responsive" style="max-height:320px;overflow:auto;">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Kendaraan &amp; Plat</th><th>Jenis &amp; Petugas</th><th>Waktu / Kondisi</th></tr></thead>
+                <tbody>
+                  <?php foreach (($inspectionSummary['inspected'] ?? []) as $ir): ?>
+                  <tr>
+                    <td>
+                      <div class="fw-semibold"><?= e((string) ($ir['vehicle_name'] ?: '-')) ?></div>
+                      <code style="font-size:0.78rem;"><?= e((string) ($ir['license_plate'] ?: '-')) ?></code>
+                    </td>
+                    <td>
+                      <span class="badge bg-success-subtle text-success">Inspeksi P2H</span>
+                      <div class="small text-muted"><?= e((string) ($ir['inspector_name'] ?: '-')) ?></div>
+                    </td>
+                    <td class="text-nowrap">
+                      <div class="small fw-semibold"><?= e(substr((string) ($ir['inspection_time'] ?? '-'), 0, 5)) ?> WIB</div>
+                      <span class="badge bg-<?= strtolower((string) ($ir['overall_condition'] ?? '')) === 'good' ? 'success' : 'warning text-dark' ?>"><?= e(strtoupper((string) ($ir['overall_condition'] ?: 'GOOD'))) ?></span>
+                      <?php if (!empty($ir['issues'])): ?>
+                        <div class="text-danger" style="font-size:0.74rem;"><?= e(implode(', ', $ir['issues'])) ?></div>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                  <?php endforeach; ?>
+                  <?php foreach (($inspectionSummary['serviced'] ?? []) as $sr): ?>
+                  <tr>
+                    <td>
+                      <div class="fw-semibold"><?= e((string) ($sr['vehicle_name'] ?: '-')) ?></div>
+                      <code style="font-size:0.78rem;"><?= e((string) ($sr['license_plate'] ?: '-')) ?></code>
+                    </td>
+                    <td>
+                      <span class="badge bg-primary-subtle text-primary">Perawatan / Servis</span>
+                      <div class="small text-muted"><?= e((string) ($sr['service_type'] ?: '-')) ?> <?= !empty($sr['workshop_name']) ? '@ ' . e((string) $sr['workshop_name']) : '' ?></div>
+                    </td>
+                    <td class="text-nowrap">
+                      <div class="small fw-semibold">Rp <?= number_format((float) ($sr['total_cost'] ?? 0), 0, ',', '.') ?></div>
+                      <div class="small text-muted"><?= e((string) ($sr['driver_name'] ?: '-')) ?></div>
+                    </td>
+                  </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        <div class="card-enterprise p-3 h-100">
+          <h6 class="fw-bold mb-3">
+            <i class="fa-solid fa-triangle-exclamation text-warning me-2"></i>Belum Diinspeksi Hari Ini (<?= $inspNotDoneCount ?> unit)
+          </h6>
+          <?php if (empty($inspectionSummary['not_inspected'])): ?>
+            <div class="small text-success py-3 text-center"><i class="fa-solid fa-circle-check me-1"></i>Seluruh kendaraan aktif sudah diinspeksi hari ini!</div>
+          <?php else: ?>
+            <div class="table-responsive" style="max-height:320px;overflow:auto;">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Kendaraan</th><th>Plat Nomor</th><th>Lokasi / Kategori</th></tr></thead>
+                <tbody>
+                  <?php foreach (($inspectionSummary['not_inspected'] ?? []) as $ni): ?>
+                  <tr>
+                    <td class="fw-semibold"><?= e((string) ($ni['name'] ?: '-')) ?></td>
+                    <td><code style="font-size:0.78rem;"><?= e((string) ($ni['license_plate'] ?: '-')) ?></code></td>
+                    <td class="small text-muted"><?= e((string) ($ni['location'] ?: '-')) ?> (<?= e((string) ($ni['vehicle_category'] ?: '-')) ?>)</td>
+                  </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+
+    <!-- Riwayat Perawatan / Servis Kendaraan Terbaru -->
+    <div class="card-enterprise p-3">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-wrench text-primary me-2"></i>Riwayat Perawatan / Servis Kendaraan Terbaru (E-Office)</h6>
+        <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Kelola di E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+      </div>
+      <?php if (empty($inspectionSummary['recent_services'])): ?>
+        <div class="small text-muted py-3 text-center">Belum ada catatan perawatan / servis kendaraan di E-Office.</div>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Tanggal</th><th>Kendaraan &amp; Plat</th><th>Jenis Perawatan &amp; Bengkel</th><th>Odometer</th><th>Biaya</th></tr></thead>
+            <tbody>
+              <?php foreach ($inspectionSummary['recent_services'] as $rs): ?>
+              <tr>
+                <td class="text-nowrap"><?= e(format_date_id((string) ($rs['service_date'] ?: '-'))) ?></td>
+                <td>
+                  <div class="fw-semibold"><?= e((string) ($rs['vehicle_name'] ?: '-')) ?></div>
+                  <code style="font-size:0.78rem;"><?= e((string) ($rs['license_plate'] ?: '-')) ?></code>
+                </td>
+                <td>
+                  <div class="fw-semibold"><?= e((string) ($rs['service_type'] ?: '-')) ?></div>
+                  <div class="small text-muted"><?= e((string) ($rs['workshop_name'] ?: '-')) ?> &bull; <?= e((string) ($rs['driver_name'] ?: '-')) ?></div>
+                </td>
+                <td class="text-nowrap"><?= !empty($rs['odometer_km']) ? number_format((int) $rs['odometer_km'], 0, ',', '.') . ' km' : '-' ?></td>
+                <td class="text-nowrap fw-semibold">Rp <?= number_format((float) ($rs['total_cost'] ?? 0), 0, ',', '.') ?></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
     </div>
   </div>
 </div>

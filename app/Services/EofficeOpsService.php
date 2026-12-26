@@ -22,6 +22,7 @@ final class EofficeOpsService
             Database::fetchColumn('SELECT 1 FROM eoffice_letter_alerts LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM eoffice_finance_alerts LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM eoffice_approval_alerts LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM eoffice_maintenance_alerts LIMIT 1');
         } catch (\Throwable) {
             $pdo->exec(
                 "CREATE TABLE IF NOT EXISTS eoffice_vehicle_alerts (
@@ -99,6 +100,28 @@ final class EofficeOpsService
                     UNIQUE KEY uq_eaa_type_ext (req_type, external_id),
                     INDEX idx_eaa_created (created_at),
                     INDEX idx_eaa_needs (needs_approval)
+                ) ENGINE=InnoDB"
+            );
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS eoffice_maintenance_alerts (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    log_type ENUM('inspection','service') NOT NULL,
+                    external_id BIGINT UNSIGNED NOT NULL,
+                    vehicle_name VARCHAR(180) NOT NULL,
+                    license_plate VARCHAR(40) NULL,
+                    actor_name VARCHAR(150) NULL,
+                    log_date VARCHAR(32) NULL,
+                    log_time VARCHAR(32) NULL,
+                    odometer_km INT NULL,
+                    condition_or_type VARCHAR(120) NULL,
+                    workshop_name VARCHAR(180) NULL,
+                    total_cost DECIMAL(15,2) NOT NULL DEFAULT 0,
+                    notes TEXT NULL,
+                    alert_sent TINYINT(1) NOT NULL DEFAULT 0,
+                    sent_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY uq_ema_type_ext (log_type, external_id),
+                    INDEX idx_ema_created (created_at)
                 ) ENGINE=InnoDB"
             );
         }
@@ -302,6 +325,49 @@ final class EofficeOpsService
         ];
     }
 
+    public static function getInspectionAlertConfig(): array
+    {
+        $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_alert_enabled' LIMIT 1");
+        if ($rawEn === false || $rawEn === null || $rawEn === '') {
+            $vehCfg = self::getVehicleAlertConfig();
+            return [
+                'enabled' => false,
+                'recap_enabled' => false,
+                'recap_time' => '11:00',
+                'weekdays_only' => true,
+                'last_sent_date' => '',
+                'group_jids' => $vehCfg['group_jids'],
+                'phones_raw' => $vehCfg['phones_raw'],
+            ];
+        }
+
+        $recapEn = (int) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_recap_enabled' LIMIT 1") ?: 0);
+        $recapTime = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_recap_time' LIMIT 1") ?: '11:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $recapTime)) {
+            $recapTime = '11:00';
+        }
+        $rawWd = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_recap_weekdays_only' LIMIT 1");
+        $weekdaysOnly = ($rawWd === false || $rawWd === null || $rawWd === '') ? 1 : (int) $rawWd;
+        $lastSent = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_recap_last_sent_date' LIMIT 1") ?: '');
+
+        $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_alert_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($groupsRaw, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'inspection_alert_phones' LIMIT 1") ?: ''));
+
+        return [
+            'enabled' => ((int) $rawEn) === 1,
+            'recap_enabled' => $recapEn === 1,
+            'recap_time' => $recapTime,
+            'weekdays_only' => $weekdaysOnly === 1,
+            'last_sent_date' => $lastSent,
+            'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
+            'phones_raw' => $phones,
+        ];
+    }
+
     private static function connectEoffice(): ?PDO
     {
         $dbName = trim((string) Env::get('EOFFICE_DB_NAME', ''));
@@ -336,10 +402,12 @@ final class EofficeOpsService
         $vRes = self::pollVehicleUsage($sendAlerts);
         $lRes = self::pollNewLetters($sendAlerts);
         $aRes = self::pollApprovalRequests($sendAlerts);
+        $mRes = self::pollInspectionAndService($sendAlerts);
         $fRes = self::pollFinanceRequests(false); // keep legacy table synced without double-sending WA
         $recapSent = 0;
         $attRecapSent = 0;
         $taxSent = 0;
+        $inspRecapSent = 0;
         if ($sendAlerts) {
             $rRes = self::sendVehicleRecap(false);
             $recapSent = (int) ($rRes['sent'] ?? 0);
@@ -347,21 +415,27 @@ final class EofficeOpsService
             $attRecapSent = (int) ($attRes['sent'] ?? 0);
             $taxRes = self::sendVehicleTaxAlert(false);
             $taxSent = (int) ($taxRes['sent'] ?? 0);
+            $inspRes = self::sendInspectionRecap(false);
+            $inspRecapSent = (int) ($inspRes['sent'] ?? 0);
         }
 
         $totalSent = (int) ($vRes['alerts_sent'] ?? 0)
             + (int) ($lRes['alerts_sent'] ?? 0)
             + (int) ($aRes['alerts_sent'] ?? 0)
+            + (int) ($mRes['alerts_sent'] ?? 0)
             + $recapSent
             + $attRecapSent
-            + $taxSent;
+            + $taxSent
+            + $inspRecapSent;
         return [
-            'success' => !empty($vRes['success']) || !empty($lRes['success']) || !empty($aRes['success']),
+            'success' => !empty($vRes['success']) || !empty($lRes['success']) || !empty($aRes['success']) || !empty($mRes['success']),
             'message' => "Cek E-Office selesai — Kendaraan: " . (int) ($vRes['new_count'] ?? 0) . " baru (notif: " . (int) ($vRes['alerts_sent'] ?? 0) . "), "
                 . "Surat: " . (int) ($lRes['new_count'] ?? 0) . " baru (notif: " . (int) ($lRes['alerts_sent'] ?? 0) . "), "
-                . "Approval (Cuti/Ijin/DL/Pengadaan/Kasbon): " . (int) ($aRes['new_count'] ?? 0) . " baru (notif: " . (int) ($aRes['alerts_sent'] ?? 0) . ")"
-                . ($attRecapSent > 0 ? ", Rekap Presensi: terkirim ({$attRecapSent} tujuan)" : '')
-                . ($taxSent > 0 ? ", Pengingat Pajak: terkirim ({$taxSent} tujuan)" : '') . ".",
+                . "Approval: " . (int) ($aRes['new_count'] ?? 0) . " baru (notif: " . (int) ($aRes['alerts_sent'] ?? 0) . "), "
+                . "Inspeksi/Servis: " . (int) ($mRes['new_count'] ?? 0) . " baru (notif: " . (int) ($mRes['alerts_sent'] ?? 0) . ")"
+                . ($attRecapSent > 0 ? ", Rekap Presensi: terkirim" : '')
+                . ($taxSent > 0 ? ", Pengingat Pajak: terkirim" : '')
+                . ($inspRecapSent > 0 ? ", Rekap Inspeksi: terkirim" : '') . ".",
             'alerts_sent' => $totalSent,
             'vehicles' => $vRes,
             'letters' => $lRes,
@@ -2292,10 +2366,444 @@ final class EofficeOpsService
         return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim pengingat pajak kendaraan: ' . implode('; ', $errors)];
     }
 
+    private static function normalizePlateKey(string $plate): string
+    {
+        return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $plate));
+    }
+
+    /**
+     * Extract non-OK findings from daily_inspections.checklist_json if any.
+     */
+    private static function extractInspectionIssues(?string $json): array
+    {
+        if (!$json) {
+            return [];
+        }
+        $dec = json_decode($json, true);
+        if (!is_array($dec)) {
+            return [];
+        }
+        $issues = [];
+        foreach ($dec as $group => $items) {
+            if (!is_array($items)) {
+                continue;
+            }
+            foreach ($items as $k => $v) {
+                $val = strtoupper(trim((string) $v));
+                if ($val !== '' && !in_array($val, ['OK', 'BAIK', 'NORMAL', 'GOOD', 'YA', 'YES'], true)) {
+                    $issues[] = ucwords(str_replace('_', ' ', (string) $k)) . ': ' . trim((string) $v);
+                }
+            }
+        }
+        return $issues;
+    }
+
+    /**
+     * Fetch Today's Vehicle Daily Inspection (P2H) & Service summary + list of vehicles NOT YET inspected today.
+     */
+    public static function getTodayInspectionSummary(): array
+    {
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['connected' => false, 'inspected' => [], 'serviced' => [], 'not_inspected' => [], 'recent_services' => [], 'total_vehicles' => 0];
+        }
+
+        try {
+            $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+            $vehicles = isset($tables['vehicles'])
+                ? ($ePdo->query('SELECT id, name, license_plate, vehicle_category, location, status FROM vehicles WHERE is_active = 1 OR is_active IS NULL ORDER BY name ASC')->fetchAll() ?: [])
+                : [];
+
+            $inspected = [];
+            $inspectedPlates = [];
+            $inspectedNames = [];
+            if (isset($tables['daily_inspections'])) {
+                $iRows = $ePdo->query(
+                    'SELECT id, vehicle_id, vehicle_name, license_plate, inspector_name, inspection_date, inspection_time, odometer_km, overall_condition, checklist_json, notes
+                     FROM daily_inspections
+                     WHERE inspection_date = CURDATE()
+                     ORDER BY id DESC LIMIT 100'
+                )->fetchAll() ?: [];
+                foreach ($iRows as $ir) {
+                    $pk = self::normalizePlateKey((string) ($ir['license_plate'] ?? ''));
+                    $nk = mb_strtolower(trim((string) ($ir['vehicle_name'] ?? '')));
+                    if ($pk !== '') {
+                        $inspectedPlates[$pk] = true;
+                    }
+                    if ($nk !== '') {
+                        $inspectedNames[$nk] = true;
+                    }
+                    $ir['issues'] = self::extractInspectionIssues((string) ($ir['checklist_json'] ?? ''));
+                    $inspected[] = $ir;
+                }
+            }
+
+            $serviced = [];
+            $recentServices = [];
+            if (isset($tables['service_logs'])) {
+                $serviced = $ePdo->query(
+                    'SELECT id, vehicle_id, vehicle_name, license_plate, driver_name, service_date, next_service_date, odometer_km, next_service_km, service_type, workshop_name, total_cost, description, status
+                     FROM service_logs
+                     WHERE service_date = CURDATE()
+                     ORDER BY id DESC LIMIT 50'
+                )->fetchAll() ?: [];
+                foreach ($serviced as $sr) {
+                    $pk = self::normalizePlateKey((string) ($sr['license_plate'] ?? ''));
+                    $nk = mb_strtolower(trim((string) ($sr['vehicle_name'] ?? '')));
+                    if ($pk !== '') {
+                        $inspectedPlates[$pk] = true;
+                    }
+                    if ($nk !== '') {
+                        $inspectedNames[$nk] = true;
+                    }
+                }
+                $recentServices = $ePdo->query(
+                    'SELECT id, vehicle_name, license_plate, driver_name, service_date, next_service_date, odometer_km, service_type, workshop_name, total_cost, description, status
+                     FROM service_logs
+                     ORDER BY service_date DESC, id DESC LIMIT 15'
+                )->fetchAll() ?: [];
+            }
+
+            $notInspected = [];
+            foreach ($vehicles as $v) {
+                $pk = self::normalizePlateKey((string) ($v['license_plate'] ?? ''));
+                $nk = mb_strtolower(trim((string) ($v['name'] ?? '')));
+                if (($pk !== '' && isset($inspectedPlates[$pk])) || ($nk !== '' && isset($inspectedNames[$nk]))) {
+                    continue;
+                }
+                $notInspected[] = $v;
+            }
+
+            return [
+                'connected' => true,
+                'inspected' => $inspected,
+                'serviced' => $serviced,
+                'not_inspected' => $notInspected,
+                'recent_services' => $recentServices,
+                'total_vehicles' => count($vehicles),
+            ];
+        } catch (\Throwable) {
+            return ['connected' => true, 'inspected' => [], 'serviced' => [], 'not_inspected' => [], 'recent_services' => [], 'total_vehicles' => 0];
+        }
+    }
+
+    /**
+     * Poll new daily_inspections & service_logs from E-Office and send real-time WA alerts when enabled.
+     */
+    public static function pollInspectionAndService(bool $sendAlerts = true): array
+    {
+        self::ensureTableExists();
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['success' => false, 'message' => 'Database E-Office belum terhubung.', 'new_count' => 0, 'alerts_sent' => 0];
+        }
+
+        $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+        $cfg = self::getInspectionAlertConfig();
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $isFirstSeed = ((int) Database::fetchColumn('SELECT COUNT(*) FROM eoffice_maintenance_alerts')) === 0;
+
+        $items = [];
+
+        if (isset($tables['daily_inspections'])) {
+            try {
+                $iRows = $ePdo->query(
+                    'SELECT id, vehicle_name, license_plate, inspector_name, inspection_date, inspection_time, odometer_km, overall_condition, checklist_json, notes
+                     FROM daily_inspections ORDER BY id DESC LIMIT 25'
+                )->fetchAll() ?: [];
+                foreach ($iRows as $ir) {
+                    $issues = self::extractInspectionIssues((string) ($ir['checklist_json'] ?? ''));
+                    $noteStr = trim((string) ($ir['notes'] ?? ''));
+                    if (!empty($issues)) {
+                        $noteStr = 'Temuan: ' . implode(', ', $issues) . ($noteStr !== '' ? ' | ' . $noteStr : '');
+                    }
+                    $items[] = [
+                        'log_type' => 'inspection',
+                        'external_id' => (int) $ir['id'],
+                        'vehicle_name' => trim((string) ($ir['vehicle_name'] ?: 'Kendaraan PMI')),
+                        'license_plate' => trim((string) ($ir['license_plate'] ?? '')),
+                        'actor_name' => trim((string) ($ir['inspector_name'] ?: 'Petugas')),
+                        'log_date' => trim((string) ($ir['inspection_date'] ?? '')),
+                        'log_time' => substr(trim((string) ($ir['inspection_time'] ?? '')), 0, 5),
+                        'odometer_km' => (int) ($ir['odometer_km'] ?? 0),
+                        'condition_or_type' => trim((string) ($ir['overall_condition'] ?: 'good')),
+                        'workshop_name' => null,
+                        'total_cost' => 0.0,
+                        'notes' => $noteStr ?: null,
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        if (isset($tables['service_logs'])) {
+            try {
+                $sRows = $ePdo->query(
+                    'SELECT id, vehicle_name, license_plate, driver_name, service_date, next_service_date, odometer_km, service_type, workshop_name, total_cost, description
+                     FROM service_logs ORDER BY id DESC LIMIT 20'
+                )->fetchAll() ?: [];
+                foreach ($sRows as $sr) {
+                    $noteParts = [];
+                    if (!empty($sr['description'])) {
+                        $noteParts[] = trim((string) $sr['description']);
+                    }
+                    if (!empty($sr['next_service_date'])) {
+                        $noteParts[] = 'Servis berikutnya: ' . format_date_id((string) $sr['next_service_date']);
+                    }
+                    $items[] = [
+                        'log_type' => 'service',
+                        'external_id' => (int) $sr['id'],
+                        'vehicle_name' => trim((string) ($sr['vehicle_name'] ?: 'Kendaraan PMI')),
+                        'license_plate' => trim((string) ($sr['license_plate'] ?? '')),
+                        'actor_name' => trim((string) ($sr['driver_name'] ?: 'Petugas')),
+                        'log_date' => trim((string) ($sr['service_date'] ?? '')),
+                        'log_time' => null,
+                        'odometer_km' => (int) ($sr['odometer_km'] ?? 0),
+                        'condition_or_type' => trim((string) ($sr['service_type'] ?: 'Perawatan / Servis')),
+                        'workshop_name' => trim((string) ($sr['workshop_name'] ?? '')) ?: null,
+                        'total_cost' => (float) ($sr['total_cost'] ?? 0),
+                        'notes' => implode(' | ', $noteParts) ?: null,
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $newCount = 0;
+        $alertsSent = 0;
+
+        foreach ($items as $it) {
+            $existing = Database::fetch(
+                'SELECT * FROM eoffice_maintenance_alerts WHERE log_type = ? AND external_id = ? LIMIT 1',
+                [$it['log_type'], $it['external_id']]
+            );
+            if ($existing) {
+                if ($sendAlerts && $cfg['enabled'] && empty($existing['alert_sent'])) {
+                    $createdTs = strtotime((string) ($existing['created_at'] ?? '')) ?: 0;
+                    if ($createdTs === 0 || (time() - $createdTs) <= 86400) {
+                        $bRes = self::broadcastMaintenanceAlert($existing, $cfg, $waSettings);
+                        if ($bRes['sent'] > 0) {
+                            $alertsSent++;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            $id = Database::insert('eoffice_maintenance_alerts', [
+                'log_type' => $it['log_type'],
+                'external_id' => $it['external_id'],
+                'vehicle_name' => mb_substr($it['vehicle_name'], 0, 180),
+                'license_plate' => mb_substr($it['license_plate'], 0, 40) ?: null,
+                'actor_name' => mb_substr($it['actor_name'], 0, 150) ?: null,
+                'log_date' => mb_substr($it['log_date'], 0, 32) ?: null,
+                'log_time' => $it['log_time'] ? mb_substr($it['log_time'], 0, 32) : null,
+                'odometer_km' => $it['odometer_km'] > 0 ? $it['odometer_km'] : null,
+                'condition_or_type' => mb_substr($it['condition_or_type'], 0, 120) ?: null,
+                'workshop_name' => $it['workshop_name'] ? mb_substr($it['workshop_name'], 0, 180) : null,
+                'total_cost' => $it['total_cost'],
+                'notes' => $it['notes'],
+                'alert_sent' => $isFirstSeed ? 1 : 0,
+            ]);
+            $newCount++;
+
+            if ($sendAlerts && $cfg['enabled'] && !$isFirstSeed) {
+                $rec = Database::fetch('SELECT * FROM eoffice_maintenance_alerts WHERE id = ?', [$id]);
+                if ($rec) {
+                    $bRes = self::broadcastMaintenanceAlert($rec, $cfg, $waSettings);
+                    if ($bRes['sent'] > 0) {
+                        $alertsSent++;
+                    }
+                }
+            }
+        }
+
+        return ['success' => true, 'new_count' => $newCount, 'alerts_sent' => $alertsSent];
+    }
+
+    public static function broadcastMaintenanceAlert(array $rec, ?array $cfg = null, ?array $waSettings = null): array
+    {
+        $cfg = $cfg ?? self::getInspectionAlertConfig();
+        $waSettings = $waSettings ?? (Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: []);
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['sent' => 0, 'errors' => ['Belum ada grup atau nomor WA tujuan untuk Notif Inspeksi & Perawatan.']];
+        }
+
+        $isInsp = ($rec['log_type'] ?? 'inspection') === 'inspection';
+        $plate = !empty($rec['license_plate']) ? " (`{$rec['license_plate']}`)" : '';
+        $tglStr = !empty($rec['log_date']) ? format_date_id((string) $rec['log_date']) : format_date_id(date('Y-m-d'));
+        $kmStr = !empty($rec['odometer_km']) ? number_format((int) $rec['odometer_km'], 0, ',', '.') . ' km' : '-';
+
+        if ($isInsp) {
+            $condRaw = strtolower((string) ($rec['condition_or_type'] ?? 'good'));
+            $condLabel = match ($condRaw) {
+                'good', 'baik' => '✅ BAIK / SIAP OPERASIONAL',
+                'fair', 'cukup', 'warning' => '⚠️ PERLU PERHATIAN',
+                'poor', 'rusak', 'bad' => '🔴 RUSAK / PERLU PERBAIKAN',
+                default => strtoupper($condRaw),
+            };
+            $msg = "🔧 *INSPEKSI HARIAN (P2H) KENDARAAN — PMI JATENG*\n\n"
+                . "• *Kendaraan:* *{$rec['vehicle_name']}*{$plate}\n"
+                . "• *Petugas Inspeksi:* {$rec['actor_name']}\n"
+                . "• *Waktu:* {$tglStr}" . (!empty($rec['log_time']) ? " ({$rec['log_time']} WIB)" : '') . "\n"
+                . "• *Odometer:* {$kmStr}\n"
+                . "• *Kondisi:* *{$condLabel}*\n"
+                . (!empty($rec['notes']) ? "• *Catatan / Temuan:* {$rec['notes']}\n" : '')
+                . "• *Detail E-Office:* " . self::EOFFICE_URL;
+        } else {
+            $costStr = ((float) ($rec['total_cost'] ?? 0)) > 0 ? 'Rp ' . number_format((float) $rec['total_cost'], 0, ',', '.') : '-';
+            $msg = "🛠️ *PERAWATAN / SERVIS KENDARAAN — PMI JATENG*\n\n"
+                . "• *Kendaraan:* *{$rec['vehicle_name']}*{$plate}\n"
+                . "• *Driver / Penanggung Jawab:* {$rec['actor_name']}\n"
+                . "• *Jenis Perawatan:* *{$rec['condition_or_type']}*\n"
+                . (!empty($rec['workshop_name']) ? "• *Bengkel:* {$rec['workshop_name']}\n" : '')
+                . "• *Tanggal:* {$tglStr} | *Odometer:* {$kmStr}\n"
+                . "• *Biaya:* *{$costStr}*\n"
+                . (!empty($rec['notes']) ? "• *Keterangan:* {$rec['notes']}\n" : '')
+                . "• *Detail E-Office:* " . self::EOFFICE_URL;
+        }
+
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => $isInsp ? 'Notif Inspeksi Harian Kendaraan' : 'Notif Perawatan Kendaraan',
+                'incoming_text' => '[' . ($isInsp ? 'Inspeksi' : 'Servis') . ' #' . $rec['external_id'] . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Maintenance Alert',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Notif inspeksi/perawatan terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            Database::update('eoffice_maintenance_alerts', ['alert_sent' => 1, 'sent_at' => date('Y-m-d H:i:s')], 'id = ?', [(int) $rec['id']]);
+            AuditLogger::log('maintenance_alert_sent', 'administration', 'eoffice_maintenance_alert', (string) $rec['id'], "Notifikasi {$rec['log_type']} {$rec['vehicle_name']} dikirim ke {$sent} tujuan WA");
+        }
+        return ['sent' => $sent, 'errors' => $errors];
+    }
+
+    public static function composeInspectionRecapMessage(): string
+    {
+        $todayId = format_date_id(date('Y-m-d'));
+        $jamNow = date('H:i');
+        $sum = self::getTodayInspectionSummary();
+        if (!$sum['connected']) {
+            return "🔧 *REKAP INSPEKSI HARIAN & PERAWATAN KENDARAAN*\n📅 _{$todayId}_\n\nDatabase E-Office belum terhubung.";
+        }
+
+        $insp = $sum['inspected'] ?? [];
+        $serv = $sum['serviced'] ?? [];
+        $notInsp = $sum['not_inspected'] ?? [];
+
+        $out = "🔧 *REKAP INSPEKSI HARIAN (P2H) & PERAWATAN KENDARAAN — PMI JATENG*\n"
+            . "📅 _{$todayId} • Pukul {$jamNow} WIB_\n"
+            . "✅ Sudah Inspeksi: *" . count($insp) . "* | 🛠️ Dirawat/Servis: *" . count($serv) . "* | ⚠️ Belum Inspeksi: *" . count($notInsp) . "*\n\n";
+
+        if (!empty($insp)) {
+            $lines = [];
+            foreach ($insp as $i => $r) {
+                $jam = substr((string) ($r['inspection_time'] ?? '-'), 0, 5);
+                $cond = strtolower((string) ($r['overall_condition'] ?? 'good')) === 'good' ? '✅ Baik' : '⚠️ ' . strtoupper((string) $r['overall_condition']);
+                $iss = !empty($r['issues']) ? ' — Temuan: ' . implode(', ', $r['issues']) : '';
+                $lines[] = ($i + 1) . ". *{$r['vehicle_name']}* (`{$r['license_plate']}`) — {$cond}\n   👤 {$r['inspector_name']} | 🕒 {$jam} WIB{$iss}";
+            }
+            $out .= "*✅ Kendaraan Sudah Diinspeksi Hari Ini:*\n" . implode("\n", $lines);
+        } else {
+            $out .= "_Belum ada kendaraan yang dilakukan inspeksi harian (P2H) hari ini._";
+        }
+
+        if (!empty($serv)) {
+            $sLines = [];
+            foreach ($serv as $i => $s) {
+                $sLines[] = ($i + 1) . ". *{$s['vehicle_name']}* (`{$s['license_plate']}`) — {$s['service_type']}" . (!empty($s['workshop_name']) ? " @ {$s['workshop_name']}" : '');
+            }
+            $out .= "\n\n*🛠️ Kendaraan Dirawat / Servis Hari Ini:*\n" . implode("\n", $sLines);
+        }
+
+        if (!empty($notInsp)) {
+            $nLines = [];
+            foreach ($notInsp as $i => $n) {
+                $nLines[] = ($i + 1) . ". *{$n['name']}* (`" . ($n['license_plate'] ?: '-') . "`)" . (!empty($n['location']) ? " — {$n['location']}" : '');
+            }
+            $out .= "\n\n*⚠️ Kendaraan BELUM Diinspeksi Hari Ini (" . count($notInsp) . " unit):*\n" . implode("\n", $nLines);
+        } else {
+            $out .= "\n\n🎉 *Seluruh kendaraan aktif sudah diinspeksi hari ini!*";
+        }
+
+        return $out . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+    }
+
+    public static function sendInspectionRecap(bool $force = false): array
+    {
+        $cfg = self::getInspectionAlertConfig();
+        if (!$force && !$cfg['recap_enabled']) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Rekap inspeksi harian otomatis sedang nonaktif.'];
+        }
+        $today = date('Y-m-d');
+        if (!$force) {
+            if ($cfg['weekdays_only'] && (int) date('N') > 5) {
+                return ['success' => true, 'sent' => 0, 'message' => 'Akhir pekan (rekap inspeksi diatur Senin–Jumat).'];
+            }
+            if ($cfg['last_sent_date'] === $today) {
+                return ['success' => true, 'sent' => 0, 'message' => 'Rekap inspeksi hari ini sudah terkirim.'];
+            }
+            if (date('H:i') < $cfg['recap_time']) {
+                return ['success' => true, 'sent' => 0, 'message' => "Menunggu jadwal rekap inspeksi ({$cfg['recap_time']} WIB)."];
+            }
+        }
+
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Belum ada grup atau nomor WA tujuan untuk Rekap Inspeksi & Perawatan Kendaraan.'];
+        }
+
+        $msg = self::composeInspectionRecapMessage();
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => 'Rekap Inspeksi Kendaraan',
+                'incoming_text' => '[Rekap Inspeksi ' . $today . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Inspection Recap',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Rekap inspeksi terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            if (!$force) {
+                self::upsertSetting('inspection_recap_last_sent_date', $today);
+            }
+            AuditLogger::log('inspection_recap_sent', 'administration', 'eoffice_inspection_recap', $today, "Rekap inspeksi harian kendaraan dikirim ke {$sent} tujuan WA");
+            return ['success' => true, 'sent' => $sent, 'message' => "Rekap inspeksi harian & perawatan kendaraan berhasil dikirim ke {$sent} tujuan WA!"];
+        }
+        return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim rekap inspeksi: ' . implode('; ', $errors)];
+    }
+
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan|dirawat)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir|inspeksi(\s+harian|\s+kendaraan)?|p2h|belum\s+inspeksi|perawatan\s+kendaraan|servis\s+kendaraan|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -2306,6 +2814,11 @@ final class EofficeOpsService
             return null;
         }
         $low = mb_strtolower($query);
+
+        // A000. Inspeksi Harian (P2H) & Perawatan / Servis Kendaraan
+        if (preg_match('/\b(inspeksi|p2h|belum\s+inspeksi|perawatan\s+kendaraan|servis\s+kendaraan|kendaraan\s+(yang\s+)?dirawat)\b/i', $low)) {
+            return self::composeInspectionRecapMessage();
+        }
 
         // A00. Cek Pajak & KIR Kendaraan
         if (preg_match('/\b(pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir)\b/i', $low)) {
