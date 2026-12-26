@@ -29,6 +29,8 @@ final class EofficeOpsController
         $approvalAlerts = Database::fetchAll('SELECT * FROM eoffice_approval_alerts ORDER BY needs_approval DESC, id DESC LIMIT 40');
         $approvalConfig = EofficeOpsService::getApprovalAlertConfig();
         $attendanceRecapConfig = EofficeOpsService::getAttendanceRecapConfig();
+        $taxConfig = EofficeOpsService::getTaxAlertConfig();
+        $taxDueData = EofficeOpsService::getVehicleTaxDueList((int) ($taxConfig['days_before'] ?? 30));
         $financeAlerts = Database::fetchAll('SELECT * FROM eoffice_finance_alerts ORDER BY id DESC LIMIT 25');
         $financeConfig = EofficeOpsService::getFinanceAlertConfig();
         $vehicles = Database::fetchAll(
@@ -55,6 +57,8 @@ final class EofficeOpsController
             'vehicleConfig' => $cfg,
             'approvalAlerts' => $approvalAlerts,
             'approvalConfig' => $approvalConfig,
+            'taxConfig' => $taxConfig,
+            'taxDueData' => $taxDueData,
             'financeAlerts' => $financeAlerts,
             'financeConfig' => $financeConfig,
             'waGroups' => WhatsAppBotController::getKnownGroups(),
@@ -260,6 +264,49 @@ final class EofficeOpsController
     public function sendAttendanceRecapNow(Request $request): void
     {
         $res = EofficeOpsService::sendAttendanceRecap(true);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function saveTaxConfig(Request $request): void
+    {
+        $b = $request->body;
+        $uid = Auth::id();
+        $enabled = isset($b['tax_alert_enabled']) ? '1' : '0';
+        $daysBefore = (int) ($b['tax_alert_days_before'] ?? 30);
+        if ($daysBefore < 1 || $daysBefore > 180) {
+            $daysBefore = 30;
+        }
+        $sendTime = trim((string) ($b['tax_alert_send_time'] ?? '08:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $sendTime)) {
+            $sendTime = '08:00';
+        }
+        $phones = trim((string) ($b['tax_alert_phones'] ?? ''));
+
+        $selectedJids = array_values(array_filter(array_map('trim', (array) ($b['tax_alert_group_jids'] ?? []))));
+        $manualJids = preg_split('/[\r\n,;]+/', trim((string) ($b['tax_alert_group_jids_manual'] ?? ''))) ?: [];
+        foreach ($manualJids as $mj) {
+            $mj = trim($mj);
+            if ($mj !== '') {
+                $selectedJids[] = $mj;
+            }
+        }
+        $selectedJids = array_values(array_unique($selectedJids));
+
+        EofficeOpsService::upsertSetting('tax_alert_enabled', $enabled, $uid);
+        EofficeOpsService::upsertSetting('tax_alert_days_before', (string) $daysBefore, $uid);
+        EofficeOpsService::upsertSetting('tax_alert_send_time', $sendTime, $uid);
+        EofficeOpsService::upsertSetting('tax_alert_group_jids', json_encode($selectedJids), $uid);
+        EofficeOpsService::upsertSetting('tax_alert_phones', $phones, $uid);
+
+        AuditLogger::log('vehicle_tax_config_updated', 'administration', 'settings', 'tax_alert', "Pengaturan Pengingat Pajak Kendaraan diperbarui (H-{$daysBefore}, {$sendTime} WIB)");
+        flash('success', "Pengaturan Notif WA Pengingat Pajak & KIR Kendaraan berhasil disimpan (H-{$daysBefore} hari, jam {$sendTime} WIB).");
+        Response::redirect('/eoffice-ops');
+    }
+
+    public function sendTaxAlertNow(Request $request): void
+    {
+        $res = EofficeOpsService::sendVehicleTaxAlert(true);
         flash($res['success'] ? 'success' : 'error', $res['message']);
         Response::redirect('/eoffice-ops');
     }

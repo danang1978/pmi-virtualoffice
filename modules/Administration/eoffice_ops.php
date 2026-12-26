@@ -9,6 +9,9 @@
     'kasbon' => ['label' => 'Kasbon', 'badge' => 'bg-warning text-dark'],
   ];
   $totalSuratHariIni = count($letters['incoming'] ?? []) + count($letters['outgoing'] ?? []);
+  $taxOverdueCount = count($taxDueData['overdue'] ?? []);
+  $taxDueSoonCount = count($taxDueData['due_soon'] ?? []);
+  $taxUrgentCount = $taxOverdueCount + $taxDueSoonCount;
 ?>
 
 <style>
@@ -67,6 +70,7 @@
         <span class="badge bg-<?= !empty($attendanceRecapConfig['enabled']) ? 'info text-dark' : 'secondary' ?>">Presensi: <?= !empty($attendanceRecapConfig['enabled']) ? 'ON' : 'OFF' ?></span>
         <span class="badge bg-<?= !empty($vehicleConfig['enabled']) ? 'success' : 'secondary' ?>">Kendaraan: <?= !empty($vehicleConfig['enabled']) ? 'ON' : 'OFF' ?></span>
         <span class="badge bg-<?= !empty($vehicleConfig['letter_enabled']) ? 'primary' : 'secondary' ?>">Surat: <?= !empty($vehicleConfig['letter_enabled']) ? 'ON' : 'OFF' ?></span>
+        <span class="badge bg-<?= !empty($taxConfig['enabled']) ? 'warning text-dark' : 'secondary' ?>">Pajak: <?= !empty($taxConfig['enabled']) ? 'ON' : 'OFF' ?></span>
       </div>
     </div>
   </div>
@@ -91,6 +95,12 @@
       <button class="nav-link" id="tab-kendaraan-btn" data-bs-toggle="pill" data-bs-target="#tab-kendaraan" type="button" role="tab">
         <i class="fa-solid fa-car-side me-1"></i>Kendaraan &amp; Surat Hari Ini
         <span class="badge bg-light text-dark ms-1"><?= count($vehicles ?? []) ?> Mobil • <?= $totalSuratHariIni ?> Surat</span>
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="tab-pajak-btn" data-bs-toggle="pill" data-bs-target="#tab-pajak" type="button" role="tab">
+        <i class="fa-solid fa-file-invoice-dollar me-1"></i>Pajak &amp; KIR Kendaraan
+        <span class="badge bg-<?= $taxUrgentCount > 0 ? 'danger' : 'light text-dark' ?> ms-1"><?= $taxUrgentCount ?> Perlu Perpanjangan</span>
       </button>
     </li>
   </ul>
@@ -610,6 +620,121 @@
                     </td>
                     <td class="small"><?= e((string) ($out['subject'] ?? '-')) ?></td>
                     <td class="text-end text-nowrap"><a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm py-0 px-2" title="Buka detail di E-Office"><i class="fa-solid fa-arrow-up-right-from-square"></i></a></td>
+                  </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: PAJAK & KIR KENDARAAN (PENGINGAT PERPANJANGAN) -->
+  <div class="tab-pane fade" id="tab-pajak" role="tabpanel">
+    <div class="row g-3">
+      <div class="col-lg-5">
+        <form method="POST" action="<?= e(url('/eoffice-ops/tax/config')) ?>" class="card-enterprise p-3 h-100">
+          <?= csrf_field() ?>
+          <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+            <h6 class="fw-bold mb-0"><i class="fa-solid fa-bell text-danger me-2"></i>Notif WA Pengingat Pajak &amp; KIR</h6>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" name="tax_alert_enabled" id="taxAlertEn" <?= !empty($taxConfig['enabled']) ? 'checked' : '' ?>>
+              <label class="form-check-label small fw-bold" for="taxAlertEn">Aktifkan</label>
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Ingatkan Mulai (H-Hari)</label>
+              <input type="number" min="1" max="180" name="tax_alert_days_before" class="form-control form-control-sm" value="<?= (int) ($taxConfig['days_before'] ?? 30) ?>">
+              <div class="form-text" style="font-size:0.72rem;">Default: 30 hari sebelum jatuh tempo</div>
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Jam Kirim Harian (WIB)</label>
+              <input type="time" name="tax_alert_send_time" class="form-control form-control-sm" value="<?= e((string) ($taxConfig['send_time'] ?? '08:00')) ?>">
+              <div class="form-text" style="font-size:0.72rem;">Kirim 1x/hari jika ada jatuh tempo</div>
+            </div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Kirim ke Grup WA Tertentu (bisa lebih dari 1)</label>
+            <div class="border rounded p-2 bg-body-tertiary" style="max-height:135px;overflow:auto;">
+              <?php $selTaxJids = $taxConfig['group_jids'] ?? []; ?>
+              <?php foreach (($waGroups ?? []) as $wg): ?>
+                <label class="form-check small mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="tax_alert_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $selTaxJids, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">JID Grup Tambahan Manual (opsional)</label>
+            <input type="text" name="tax_alert_group_jids_manual" class="form-control form-control-sm" placeholder="120363xxxx@g.us">
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-phone text-primary me-1"></i>Kirim ke Nomor-Nomor WA Tujuan (Umum / Kendaraan / Keuangan)</label>
+            <textarea name="tax_alert_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($taxConfig['phones_raw'] ?? '') ?></textarea>
+          </div>
+
+          <div class="d-flex gap-2 mb-2">
+            <button type="submit" class="btn btn-pmi btn-sm flex-grow-1"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan</button>
+            <button type="submit" formaction="<?= e(url('/eoffice-ops/tax/send')) ?>" class="btn btn-outline-success btn-sm" title="Kirim Pengingat Pajak Kendaraan Sekarang"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Sekarang</button>
+          </div>
+          <?php if (!empty($taxConfig['last_sent_date'])): ?>
+            <div class="text-muted" style="font-size:0.74rem;">Pengingat terakhir terkirim: <strong><?= e(format_date_id($taxConfig['last_sent_date'])) ?></strong></div>
+          <?php endif; ?>
+        </form>
+      </div>
+
+      <div class="col-lg-7">
+        <div class="card-enterprise p-3 h-100">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <h6 class="fw-bold mb-0">
+              <i class="fa-solid fa-car-burst text-danger me-2"></i>Jadwal Perpanjangan Pajak &amp; KIR Kendaraan
+              <span class="badge bg-danger ms-1"><?= $taxOverdueCount ?> Terlambat</span>
+              <span class="badge bg-warning text-dark ms-1"><?= $taxDueSoonCount ?> Segera (≤ <?= (int) ($taxConfig['days_before'] ?? 30) ?> Hari)</span>
+            </h6>
+            <a href="https://office.pmi-jateng.or.id" target="_blank" rel="noopener" class="small text-decoration-none">Kelola di E-Office <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>
+          </div>
+
+          <?php $allTaxRows = $taxDueData['all'] ?? []; ?>
+          <?php if (empty($allTaxRows)): ?>
+            <div class="empty-state py-4"><i class="fa-solid fa-file-invoice-dollar"></i><div class="small">Belum ada tanggal jatuh tempo pajak/KIR yang tercatat di data kendaraan E-Office.</div></div>
+          <?php else: ?>
+            <div class="table-responsive" style="max-height:460px;overflow:auto;">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Kendaraan &amp; Plat</th><th>Jenis Pajak / KIR</th><th>Jatuh Tempo</th><th>Status / Sisa Hari</th></tr></thead>
+                <tbody>
+                  <?php foreach ($allTaxRows as $tr): ?>
+                  <?php
+                    $dl = (int) $tr['days_left'];
+                    if ($dl < 0) {
+                      $stBadge = 'bg-danger';
+                      $stLabel = 'Terlambat ' . abs($dl) . ' hari';
+                    } elseif ($dl === 0) {
+                      $stBadge = 'bg-danger';
+                      $stLabel = 'Jatuh Tempo HARI INI';
+                    } elseif ($dl <= (int) ($taxConfig['days_before'] ?? 30)) {
+                      $stBadge = 'bg-warning text-dark';
+                      $stLabel = 'H-' . $dl . ' (' . $dl . ' hari lagi)';
+                    } else {
+                      $stBadge = 'bg-success-subtle text-success';
+                      $stLabel = 'Aman (' . $dl . ' hari lagi)';
+                    }
+                  ?>
+                  <tr>
+                    <td>
+                      <div class="fw-semibold"><?= e($tr['vehicle_name']) ?></div>
+                      <code style="font-size:0.78rem;"><?= e($tr['license_plate']) ?></code>
+                    </td>
+                    <td><?= e($tr['tax_type']) ?></td>
+                    <td class="text-nowrap fw-semibold"><?= e($tr['due_date_id']) ?></td>
+                    <td class="text-nowrap"><span class="badge <?= $stBadge ?>"><?= e($stLabel) ?></span></td>
                   </tr>
                   <?php endforeach; ?>
                 </tbody>

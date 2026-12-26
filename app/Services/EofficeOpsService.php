@@ -260,6 +260,48 @@ final class EofficeOpsService
         ];
     }
 
+    public static function getTaxAlertConfig(): array
+    {
+        $rawEn = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'tax_alert_enabled' LIMIT 1");
+        if ($rawEn === false || $rawEn === null || $rawEn === '') {
+            $vehCfg = self::getVehicleAlertConfig();
+            return [
+                'enabled' => false,
+                'days_before' => 30,
+                'send_time' => '08:00',
+                'last_sent_date' => '',
+                'group_jids' => $vehCfg['group_jids'],
+                'phones_raw' => $vehCfg['phones_raw'],
+            ];
+        }
+
+        $daysBefore = (int) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'tax_alert_days_before' LIMIT 1") ?: 30);
+        if ($daysBefore < 1 || $daysBefore > 180) {
+            $daysBefore = 30;
+        }
+        $sendTime = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'tax_alert_send_time' LIMIT 1") ?: '08:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $sendTime)) {
+            $sendTime = '08:00';
+        }
+        $lastSent = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'tax_alert_last_sent_date' LIMIT 1") ?: '');
+
+        $groupsRaw = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'tax_alert_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($groupsRaw, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'tax_alert_phones' LIMIT 1") ?: ''));
+
+        return [
+            'enabled' => ((int) $rawEn) === 1,
+            'days_before' => $daysBefore,
+            'send_time' => $sendTime,
+            'last_sent_date' => $lastSent,
+            'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
+            'phones_raw' => $phones,
+        ];
+    }
+
     private static function connectEoffice(): ?PDO
     {
         $dbName = trim((string) Env::get('EOFFICE_DB_NAME', ''));
@@ -297,24 +339,29 @@ final class EofficeOpsService
         $fRes = self::pollFinanceRequests(false); // keep legacy table synced without double-sending WA
         $recapSent = 0;
         $attRecapSent = 0;
+        $taxSent = 0;
         if ($sendAlerts) {
             $rRes = self::sendVehicleRecap(false);
             $recapSent = (int) ($rRes['sent'] ?? 0);
             $attRes = self::sendAttendanceRecap(false);
             $attRecapSent = (int) ($attRes['sent'] ?? 0);
+            $taxRes = self::sendVehicleTaxAlert(false);
+            $taxSent = (int) ($taxRes['sent'] ?? 0);
         }
 
         $totalSent = (int) ($vRes['alerts_sent'] ?? 0)
             + (int) ($lRes['alerts_sent'] ?? 0)
             + (int) ($aRes['alerts_sent'] ?? 0)
             + $recapSent
-            + $attRecapSent;
+            + $attRecapSent
+            + $taxSent;
         return [
             'success' => !empty($vRes['success']) || !empty($lRes['success']) || !empty($aRes['success']),
             'message' => "Cek E-Office selesai — Kendaraan: " . (int) ($vRes['new_count'] ?? 0) . " baru (notif: " . (int) ($vRes['alerts_sent'] ?? 0) . "), "
                 . "Surat: " . (int) ($lRes['new_count'] ?? 0) . " baru (notif: " . (int) ($lRes['alerts_sent'] ?? 0) . "), "
                 . "Approval (Cuti/Ijin/DL/Pengadaan/Kasbon): " . (int) ($aRes['new_count'] ?? 0) . " baru (notif: " . (int) ($aRes['alerts_sent'] ?? 0) . ")"
-                . ($attRecapSent > 0 ? ", Rekap Presensi: terkirim ({$attRecapSent} tujuan)" : '') . ".",
+                . ($attRecapSent > 0 ? ", Rekap Presensi: terkirim ({$attRecapSent} tujuan)" : '')
+                . ($taxSent > 0 ? ", Pengingat Pajak: terkirim ({$taxSent} tujuan)" : '') . ".",
             'alerts_sent' => $totalSent,
             'vehicles' => $vRes,
             'letters' => $lRes,
@@ -2049,10 +2096,206 @@ final class EofficeOpsService
         return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim rekap presensi: ' . implode('; ', $errors)];
     }
 
+    /**
+     * Fetch Vehicle Tax (Pajak Tahunan, Pajak 5 Tahunan, Uji KIR) due list from E-Office `vehicles` table.
+     */
+    public static function getVehicleTaxDueList(int $withinDays = 30): array
+    {
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['connected' => false, 'overdue' => [], 'due_soon' => [], 'upcoming' => [], 'all' => []];
+        }
+
+        try {
+            $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+            if (!isset($tables['vehicles'])) {
+                return ['connected' => true, 'overdue' => [], 'due_soon' => [], 'upcoming' => [], 'all' => []];
+            }
+
+            $rows = $ePdo->query(
+                "SELECT id, name, license_plate, vehicle_category, location, tax_annual_date, tax_5year_date, kir_date, is_has_kir, tax_notes
+                 FROM vehicles
+                 WHERE is_active = 1 OR is_active IS NULL
+                 ORDER BY name ASC"
+            )->fetchAll() ?: [];
+
+            $todayTs = strtotime(date('Y-m-d'));
+            $overdue = [];
+            $dueSoon = [];
+            $upcoming = [];
+            $all = [];
+
+            foreach ($rows as $v) {
+                $checks = [
+                    ['type' => 'Pajak Tahunan (STNK)', 'date' => trim((string) ($v['tax_annual_date'] ?? ''))],
+                    ['type' => 'Pajak 5 Tahunan (Ganti Plat)', 'date' => trim((string) ($v['tax_5year_date'] ?? ''))],
+                ];
+                $kirDate = trim((string) ($v['kir_date'] ?? ''));
+                if ($kirDate !== '' && $kirDate !== '0000-00-00') {
+                    $checks[] = ['type' => 'Uji KIR', 'date' => $kirDate];
+                }
+
+                foreach ($checks as $chk) {
+                    $dStr = $chk['date'];
+                    if ($dStr === '' || $dStr === '0000-00-00') {
+                        continue;
+                    }
+                    $dueTs = strtotime($dStr);
+                    if (!$dueTs) {
+                        continue;
+                    }
+                    $daysLeft = (int) floor(($dueTs - $todayTs) / 86400);
+                    $urgency = $daysLeft < 0 ? 'overdue' : ($daysLeft <= $withinDays ? 'due_soon' : 'upcoming');
+
+                    $item = [
+                        'vehicle_id' => (int) $v['id'],
+                        'vehicle_name' => trim((string) ($v['name'] ?: 'Kendaraan PMI')),
+                        'license_plate' => trim((string) ($v['license_plate'] ?: '-')),
+                        'category' => trim((string) ($v['vehicle_category'] ?: '-')),
+                        'location' => trim((string) ($v['location'] ?: '-')),
+                        'tax_type' => $chk['type'],
+                        'due_date' => $dStr,
+                        'due_date_id' => format_date_id($dStr),
+                        'days_left' => $daysLeft,
+                        'urgency' => $urgency,
+                        'tax_notes' => trim((string) ($v['tax_notes'] ?? '')),
+                    ];
+                    $all[] = $item;
+                    if ($urgency === 'overdue') {
+                        $overdue[] = $item;
+                    } elseif ($urgency === 'due_soon') {
+                        $dueSoon[] = $item;
+                    } else {
+                        $upcoming[] = $item;
+                    }
+                }
+            }
+
+            $sorter = static fn($a, $b) => $a['days_left'] <=> $b['days_left'];
+            usort($overdue, $sorter);
+            usort($dueSoon, $sorter);
+            usort($upcoming, $sorter);
+            usort($all, $sorter);
+
+            return [
+                'connected' => true,
+                'overdue' => $overdue,
+                'due_soon' => $dueSoon,
+                'upcoming' => $upcoming,
+                'all' => $all,
+            ];
+        } catch (\Throwable) {
+            return ['connected' => true, 'overdue' => [], 'due_soon' => [], 'upcoming' => [], 'all' => []];
+        }
+    }
+
+    public static function composeVehicleTaxAlertMessage(int $withinDays = 30): ?string
+    {
+        $data = self::getVehicleTaxDueList($withinDays);
+        if (!$data['connected']) {
+            return null;
+        }
+        $overdue = $data['overdue'] ?? [];
+        $dueSoon = $data['due_soon'] ?? [];
+        if (empty($overdue) && empty($dueSoon)) {
+            return null;
+        }
+
+        $todayId = format_date_id(date('Y-m-d'));
+        $parts = [
+            "🚨 *PENGINGAT PERPANJANGAN PAJAK & KIR KENDARAAN — PMI JATENG*\n📅 _{$todayId}_",
+        ];
+
+        if (!empty($overdue)) {
+            $lines = [];
+            foreach ($overdue as $i => $it) {
+                $late = abs((int) $it['days_left']);
+                $lines[] = ($i + 1) . ". *{$it['vehicle_name']}* (`{$it['license_plate']}`)\n"
+                    . "   📄 *{$it['tax_type']}* — Jatuh tempo: *{$it['due_date_id']}* (⚠️ Terlambat {$late} hari)";
+            }
+            $parts[] = "🔴 *SUDAH JATUH TEMPO / TERLAMBAT (" . count($overdue) . "):*\n" . implode("\n", $lines);
+        }
+
+        if (!empty($dueSoon)) {
+            $lines = [];
+            foreach ($dueSoon as $i => $it) {
+                $dl = (int) $it['days_left'];
+                $sisa = $dl === 0 ? 'HARI INI!' : "H-{$dl} ({$dl} hari lagi)";
+                $lines[] = ($i + 1) . ". *{$it['vehicle_name']}* (`{$it['license_plate']}`)\n"
+                    . "   📄 *{$it['tax_type']}* — Jatuh tempo: *{$it['due_date_id']}* (⏳ {$sisa})";
+            }
+            $parts[] = "🟡 *WAKTUNYA PERPANJANGAN (≤ {$withinDays} Hari — " . count($dueSoon) . "):*\n" . implode("\n", $lines);
+        }
+
+        $parts[] = "🔗 Segera proses & perbarui data pajak di E-Office: " . self::EOFFICE_URL
+            . "\n_Pengingat otomatis dari E-Office PMI Provinsi Jawa Tengah._";
+
+        return implode("\n\n", $parts);
+    }
+
+    public static function sendVehicleTaxAlert(bool $force = false): array
+    {
+        $cfg = self::getTaxAlertConfig();
+        if (!$force && !$cfg['enabled']) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Pengingat pajak kendaraan otomatis sedang nonaktif.'];
+        }
+        $today = date('Y-m-d');
+        if (!$force && $cfg['last_sent_date'] === $today) {
+            return ['success' => true, 'sent' => 0, 'message' => 'Pengingat pajak kendaraan hari ini sudah terkirim.'];
+        }
+        if (!$force && date('H:i') < $cfg['send_time']) {
+            return ['success' => true, 'sent' => 0, 'message' => "Menunggu jadwal pengingat pajak ({$cfg['send_time']} WIB)."];
+        }
+
+        $msg = self::composeVehicleTaxAlertMessage($cfg['days_before']);
+        if ($msg === null) {
+            if ($force) {
+                return ['success' => true, 'sent' => 0, 'message' => "Semua pajak & KIR kendaraan masih aman (tidak ada yang jatuh tempo dalam {$cfg['days_before']} hari ke depan)."];
+            }
+            return ['success' => true, 'sent' => 0, 'message' => 'Tidak ada pajak kendaraan yang jatuh tempo.'];
+        }
+
+        $targets = self::resolveTargets($cfg);
+        if (empty($targets)) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Belum ada grup atau nomor WA tujuan untuk Pengingat Pajak Kendaraan.'];
+        }
+
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
+            if ($res['success']) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            Database::insert('wa_messages', [
+                'chat_type' => $type,
+                'chat_jid' => $target,
+                'sender_name' => 'Pengingat Pajak Kendaraan',
+                'incoming_text' => '[Pajak Kendaraan ' . $today . ']',
+                'reply_text' => $msg,
+                'model_used' => 'E-Office Vehicle Tax Alert',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Pengingat pajak kendaraan terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+        }
+
+        if ($sent > 0) {
+            if (!$force) {
+                self::upsertSetting('tax_alert_last_sent_date', $today);
+            }
+            AuditLogger::log('vehicle_tax_alert_sent', 'administration', 'eoffice_vehicle_tax', $today, "Pengingat perpanjangan pajak kendaraan dikirim ke {$sent} tujuan WA");
+            return ['success' => true, 'sent' => $sent, 'message' => "Pengingat perpanjangan pajak & KIR kendaraan berhasil dikirim ke {$sent} tujuan WA!"];
+        }
+        return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim pengingat pajak kendaraan: ' . implode('; ', $errors)];
+    }
+
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
             $text
         );
     }
@@ -2063,6 +2306,16 @@ final class EofficeOpsService
             return null;
         }
         $low = mb_strtolower($query);
+
+        // A00. Cek Pajak & KIR Kendaraan
+        if (preg_match('/\b(pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir)\b/i', $low)) {
+            $cfgTax = self::getTaxAlertConfig();
+            $msgTax = self::composeVehicleTaxAlertMessage($cfgTax['days_before']);
+            if ($msgTax !== null) {
+                return $msgTax;
+            }
+            return "✅ *Status Pajak & KIR Kendaraan — PMI Jateng*\n\nSeluruh kendaraan aktif dalam kondisi aman (tidak ada pajak atau KIR yang jatuh tempo dalam {$cfgTax['days_before']} hari ke depan).\n🔗 " . self::EOFFICE_URL;
+        }
 
         // A0. Pengajuan Perlu Approval (Cuti, Ijin, Perjalanan Dinas, Pengadaan, Kasbon)
         if (preg_match('/\b(approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin))\b/i', $low)) {

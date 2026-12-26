@@ -174,6 +174,8 @@ $router->post('/eoffice-ops/approvals/config', [EofficeOpsController::class, 'sa
 $router->post('/eoffice-ops/approvals/{id}/send', [EofficeOpsController::class, 'sendApprovalAlert'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/eoffice-ops/attendance/recap/config', [EofficeOpsController::class, 'saveAttendanceRecapConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/eoffice-ops/attendance/recap/send', [EofficeOpsController::class, 'sendAttendanceRecapNow'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/tax/config', [EofficeOpsController::class, 'saveTaxConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/eoffice-ops/tax/send', [EofficeOpsController::class, 'sendTaxAlertNow'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/update', [EmployeesController::class, 'update'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/api/employees/{id}/groups', [EmployeesController::class, 'updateGroups'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/employees/{id}/toggle', [EmployeesController::class, 'toggleActive'], ['auth', 'csrf', 'can:admin_office.manage']);
