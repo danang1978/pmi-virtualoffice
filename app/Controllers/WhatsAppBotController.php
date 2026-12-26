@@ -814,40 +814,31 @@ final class WhatsAppBotController
             }
         }
 
-        // 3.43. REKAP POSKO NATAL & TAHUN BARU (NATARU) & LAYANAN HARIAN
-        if (preg_match('/\b(layanan\s+nataru|layanan\s+posko\s+nataru|update\s+posko\s+nataru|rekap\s+layanan\s+nataru)\b/iu', $cleanQuestion)) {
+        // 3.43. MENU, INPUT, UPDATE HARIAN & REKAP POSKO NATAL & TAHUN BARU (NATARU)
+        if (preg_match('/\b(rekap\s+layanan\s+nataru|layanan\s+posko\s+nataru|laporan\s+harian\s+nataru)\b/iu', $cleanQuestion)) {
             $nReply = NataruPoskoController::composeDailyUpdatesRecapMessage();
-            $this->logMessage(
-                $extMsgId,
-                $chatType,
-                $senderPhone,
-                $senderName,
-                $chatJid,
-                $content,
-                $nReply,
-                false,
-                'Layanan Harian Posko Nataru',
-                'replied',
-                'Rekap Layanan Harian Posko Nataru'
-            );
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Layanan Harian Posko Nataru', 'replied', 'Rekap Layanan Harian Posko Nataru');
             return $this->buildCommandResponse($chatType, $nReply, 'Layanan Harian Posko Nataru');
         }
-        if (preg_match('/\b(posko\s+nataru|posko\s+natal|rekap\s+posko|data\s+posko\s+nataru|form\s+posko\s+nataru)\b/iu', $cleanQuestion)) {
+        if (preg_match('/\b(rekap\s+posko(\s+nataru)?|data\s+posko\s+nataru)\b/iu', $cleanQuestion)) {
             $nReply = NataruPoskoController::composeRecapMessage();
-            $this->logMessage(
-                $extMsgId,
-                $chatType,
-                $senderPhone,
-                $senderName,
-                $chatJid,
-                $content,
-                $nReply,
-                false,
-                'Posko Nataru PMI Jateng',
-                'replied',
-                'Rekap Posko Natal & Tahun Baru'
-            );
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Posko Nataru PMI Jateng', 'replied', 'Rekap Posko Natal & Tahun Baru');
             return $this->buildCommandResponse($chatType, $nReply, 'Posko Nataru PMI Jateng');
+        }
+        if (preg_match('/\b(update\s+(kegiatan|layanan|posko)\s+nataru|update\s+nataru|laporan\s+nataru)\b/iu', $cleanQuestion)) {
+            $nReply = NataruPoskoController::composeUpdateFormMessage();
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Form Update Posko Nataru', 'replied', 'Link Form Update Layanan Harian Posko Nataru');
+            return $this->buildCommandResponse($chatType, $nReply, 'Form Update Posko Nataru');
+        }
+        if (preg_match('/\b(input\s+(data\s+)?(posko\s+)?nataru|daftar\s+posko\s+nataru|form\s+posko\s+nataru|pendataan\s+posko\s+nataru)\b/iu', $cleanQuestion)) {
+            $nReply = NataruPoskoController::composeInputFormMessage();
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Form Input Posko Nataru', 'replied', 'Link Form Input Data Posko Nataru');
+            return $this->buildCommandResponse($chatType, $nReply, 'Form Input Posko Nataru');
+        }
+        if (preg_match('/\b(posko\s+nataru|posko\s+natal|nataru)\b/iu', $cleanQuestion)) {
+            $nReply = NataruPoskoController::composeMenuMessage();
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $nReply, false, 'Menu Posko Nataru', 'replied', 'Menu Pilihan Posko Natal & Tahun Baru');
+            return $this->buildCommandResponse($chatType, $nReply, 'Menu Posko Nataru');
         }
 
         // 3.44. PERINGATAN DINI CUACA JAWA TENGAH (BMKG NOWCASTING)

@@ -667,6 +667,55 @@ final class NataruPoskoController
         }
     }
 
+    public static function composeMenuMessage(): string
+    {
+        $base = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        $formInput = $base . '/form/posko-nataru';
+        $formUpdate = $base . '/form/posko-nataru/update';
+
+        return "🎄 *MENU POSKO NATAL & TAHUN BARU (NATARU) — PMI JAWA TENGAH*\n\n"
+            . "Silakan pilih layanan yang Anda butuhkan:\n\n"
+            . "1️⃣ *Input Data Posko Nataru Baru*\n"
+            . "   (Pendaftaran Nama Posko, Lokasi, Tanggal Beroperasi, Mandiri/Gabung, SDM & Sarpras)\n"
+            . "   🔗 {$formInput}\n"
+            . "   _(atau ketik: *input data nataru*)_\n\n"
+            . "2️⃣ *Update Layanan Harian & Foto Kegiatan*\n"
+            . "   (Laporan PP, Rujukan Ambulan, Tensi, Istirahat & Upload Foto Kegiatan)\n"
+            . "   🔗 {$formUpdate}\n"
+            . "   _(atau ketik: *update kegiatan nataru*)_\n\n"
+            . "3️⃣ *Lihat Rekap Data Posko se-Jateng*\n"
+            . "   _(ketik: *rekap posko nataru*)_\n\n"
+            . "4️⃣ *Lihat Rekap Layanan Harian Hari Ini*\n"
+            . "   _(ketik: *rekap layanan nataru*)_";
+    }
+
+    public static function composeInputFormMessage(): string
+    {
+        $base = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        return "🏕️ *FORM INPUT DATA POSKO NATAL & TAHUN BARU (NATARU)*\n\n"
+            . "Silakan isi pendataan posko melalui link berikut (tanpa perlu login):\n"
+            . "🔗 {$base}/form/posko-nataru\n\n"
+            . "Data yang diinput:\n"
+            . "• PMI Kabupaten/Kota & Nama Posko\n"
+            . "• Lokasi & Tanggal Beroperasi (Mulai s/d Selesai)\n"
+            . "• Sifat Posko (Mandiri PMI / Gabung Instansi)\n"
+            . "• Kapasitas SDM & Sarpras (Ambulan, Motor, Tenda, dll.)\n"
+            . "• Nama & No. HP PIC Posko";
+    }
+
+    public static function composeUpdateFormMessage(): string
+    {
+        $base = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        return "📸 *FORM UPDATE LAYANAN HARIAN & FOTO KEGIATAN POSKO NATARU*\n\n"
+            . "Silakan kirim laporan layanan harian beserta foto-foto kegiatan melalui link berikut (tanpa perlu login):\n"
+            . "🔗 {$base}/form/posko-nataru/update\n\n"
+            . "Data yang dilaporkan:\n"
+            . "• Pilih Posko, Tanggal & Shift\n"
+            . "• Jumlah Layanan (PP, Rujukan Ambulan, Cek Tensi, Istirahat, Lainnya)\n"
+            . "• Ringkasan Kegiatan & Kendala\n"
+            . "• Upload Foto-Foto Kegiatan (maks. 6 foto sekaligus)";
+    }
+
     public static function composeRecapMessage(): string
     {
         self::ensureTableExists();
