@@ -83,11 +83,38 @@
       align-items: center;
       gap: 8px;
     }
+    #nataruMapWrap {
+      position: relative;
+      background: #fff;
+      border-radius: 10px;
+    }
+    #nataruMapWrap.map-fs-fallback {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 9999 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      border-radius: 0 !important;
+      padding: 0 !important;
+    }
+    #nataruMapWrap.map-fs-fallback #nataruMap,
+    #nataruMapWrap:fullscreen #nataruMap {
+      height: 100vh !important;
+      border-radius: 0 !important;
+      border: none !important;
+    }
     #nataruMap {
-      height: 300px;
+      height: 320px;
       border-radius: 10px;
       border: 1px solid #cbd5e1;
       z-index: 1;
+    }
+    .map-fs-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 1000;
+      box-shadow: 0 2px 8px rgba(15,23,42,.2);
     }
     .gallery-img {
       width: 100%;
@@ -238,14 +265,22 @@
         </div>
         <div class="col-lg-6">
           <div class="panel-box">
-            <div class="panel-title"><i class="fa-solid fa-map-location-dot text-danger"></i>Peta Titik Lokasi Posko Nataru (<?= count($mapPoints) ?> titik GPS)</div>
-            <?php if (empty($mapPoints)): ?>
-              <div class="d-flex flex-column align-items-center justify-content-center text-muted bg-light rounded" style="height:300px;">
-                <i class="fa-solid fa-location-dot fa-2x mb-2 text-secondary"></i>
-                <div class="small text-center px-3">Belum ada posko yang mengisi koordinat GPS (Lat, Lng). Isi koordinat di form pendataan agar titik peta tampil otomatis.</div>
-              </div>
-            <?php else: ?>
+            <div class="panel-title justify-content-between">
+              <span><i class="fa-solid fa-map-location-dot text-danger me-1"></i>Peta Jawa Tengah — Titik Posko Nataru (<?= count($mapPoints) ?> titik GPS)</span>
+              <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 no-print" onclick="toggleNataruMapFullscreen()">
+                <i class="fa-solid fa-expand me-1"></i>Fullscreen
+              </button>
+            </div>
+            <div id="nataruMapWrap">
+              <button type="button" id="btnMapFsOverlay" class="btn btn-light btn-sm map-fs-btn no-print" onclick="toggleNataruMapFullscreen()" title="Perbesar / Tutup Fullscreen Peta">
+                <i class="fa-solid fa-expand"></i>
+              </button>
               <div id="nataruMap"></div>
+            </div>
+            <?php if (empty($mapPoints)): ?>
+              <div class="text-muted mt-1" style="font-size:0.74rem;">
+                <i class="fa-solid fa-circle-info me-1"></i>Menampilkan peta wilayah Jawa Tengah. Pin merah otomatis muncul setelah posko mengisi koordinat GPS di form pendataan.
+              </div>
             <?php endif; ?>
           </div>
         </div>
@@ -394,18 +429,20 @@
       }
     });
 
-    // 4. Leaflet Interactive Map (Jawa Tengah)
+    // 4. Leaflet Interactive Map (Selalu tampilkan Peta Jawa Tengah + dukungan Fullscreen)
     var points = <?= json_encode($mapPoints) ?>;
-    if (points.length > 0 && document.getElementById('nataruMap') && window.L) {
-      var map = L.map('nataruMap').setView([-7.15, 110.14], 8);
+    window._nataruMap = null;
+    if (document.getElementById('nataruMap') && window.L) {
+      var map = L.map('nataruMap', { scrollWheelZoom: true }).setView([-7.150975, 110.140259], 8);
+      window._nataruMap = map;
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap'
+        attribution: '&copy; OpenStreetMap | PMI Provinsi Jawa Tengah'
       }).addTo(map);
 
       var bounds = [];
       points.forEach(function (pt) {
         var marker = L.circleMarker([pt.lat, pt.lng], {
-          radius: 8, fillColor: '#D71920', color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.92
+          radius: 9, fillColor: '#D71920', color: '#fff', weight: 2.5, opacity: 1, fillOpacity: 0.95
         }).addTo(map);
         marker.bindPopup(
           '<strong>' + pt.name + '</strong><br>' +
@@ -419,10 +456,48 @@
       if (bounds.length === 1) {
         map.setView(bounds[0], 13);
       } else if (bounds.length > 1) {
-        map.fitBounds(bounds, { padding: [25, 25] });
+        map.fitBounds(bounds, { padding: [30, 30] });
       }
     }
+
+    document.addEventListener('fullscreenchange', function () {
+      var isFs = !!document.fullscreenElement;
+      var btn = document.getElementById('btnMapFsOverlay');
+      if (btn) btn.innerHTML = isFs ? '<i class="fa-solid fa-compress me-1"></i>Keluar Fullscreen' : '<i class="fa-solid fa-expand"></i>';
+      if (window._nataruMap) {
+        setTimeout(function () { window._nataruMap.invalidateSize(); }, 200);
+      }
+    });
   });
+
+  function toggleNataruMapFullscreen() {
+    var wrap = document.getElementById('nataruMapWrap');
+    var btn = document.getElementById('btnMapFsOverlay');
+    if (!wrap) return;
+
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    if (wrap.classList.contains('map-fs-fallback')) {
+      wrap.classList.remove('map-fs-fallback');
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-expand"></i>';
+      if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+      return;
+    }
+
+    if (wrap.requestFullscreen) {
+      wrap.requestFullscreen().catch(function () {
+        wrap.classList.add('map-fs-fallback');
+        if (btn) btn.innerHTML = '<i class="fa-solid fa-compress me-1"></i>Keluar Fullscreen';
+        if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+      });
+    } else {
+      wrap.classList.add('map-fs-fallback');
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-compress me-1"></i>Keluar Fullscreen';
+      if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+    }
+  }
 
   function downloadInfographicPng() {
     var btn = document.getElementById('btnExportPng');
