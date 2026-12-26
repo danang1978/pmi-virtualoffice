@@ -2,6 +2,11 @@
   $baseAppUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
   $publicUrl = $baseAppUrl . '/form/posko-nataru';
   $publicUpdateUrl = $baseAppUrl . '/form/posko-nataru/update';
+  $waPmi = \App\Controllers\NataruPoskoController::getPmiWaContact();
+  $shareWaText = "🎄 *PENDATAAN & UPDATE POSKO NATARU — PMI JAWA TENGAH*\n\n"
+    . "1️⃣ *Input Data Posko Baru:*\n{$publicUrl}\n\n"
+    . "2️⃣ *Update Layanan Harian + Foto Kegiatan:*\n{$publicUpdateUrl}\n\n"
+    . "💬 *Chat Langsung WA PMI Jateng (ketik: posko nataru):*\n{$waPmi['wa_nataru_link']} ({$waPmi['display']})";
 ?>
 
 <style>
@@ -37,19 +42,26 @@
 <!-- Link Form Publik Siap Bagikan ke PMI Kab/Kota -->
 <div class="card-enterprise p-2 px-3 mb-3 bg-body-tertiary">
   <div class="row g-2 align-items-center small">
-    <div class="col-lg-6 d-flex flex-wrap align-items-center justify-content-between gap-1">
+    <div class="col-lg-4 d-flex flex-wrap align-items-center justify-content-between gap-1">
       <div>
-        <i class="fa-solid fa-link text-primary me-1"></i><strong>Link Form Pendataan Posko:</strong>
+        <i class="fa-solid fa-link text-primary me-1"></i><strong>Form Posko:</strong>
         <code id="nataruPublicLink"><?= e($publicUrl) ?></code>
       </div>
       <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(document.getElementById('nataruPublicLink').textContent.trim()); this.textContent='Tersalin!'; setTimeout(()=>this.textContent='Salin', 1800);">Salin</button>
     </div>
-    <div class="col-lg-6 d-flex flex-wrap align-items-center justify-content-between gap-1 border-start-lg">
+    <div class="col-lg-4 d-flex flex-wrap align-items-center justify-content-between gap-1">
       <div>
-        <i class="fa-solid fa-camera text-danger me-1"></i><strong>Link Form Update Harian + Foto:</strong>
+        <i class="fa-solid fa-camera text-danger me-1"></i><strong>Update Harian:</strong>
         <code id="nataruUpdateLink"><?= e($publicUpdateUrl) ?></code>
       </div>
       <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(document.getElementById('nataruUpdateLink').textContent.trim()); this.textContent='Tersalin!'; setTimeout(()=>this.textContent='Salin', 1800);">Salin</button>
+    </div>
+    <div class="col-lg-4 d-flex flex-wrap align-items-center justify-content-between gap-1">
+      <div>
+        <i class="fa-brands fa-whatsapp text-success me-1"></i><strong>WA PMI Jateng:</strong>
+        <a href="<?= e($waPmi['wa_nataru_link']) ?>" target="_blank" rel="noopener" class="fw-semibold text-success text-decoration-none"><?= e($waPmi['display']) ?></a>
+      </div>
+      <button type="button" class="btn btn-success btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(<?= e(json_encode($shareWaText)) ?>); this.textContent='Teks Share Tersalin!'; setTimeout(()=>this.textContent='Salin Share WA', 2000);">Salin Share WA</button>
     </div>
   </div>
 </div>

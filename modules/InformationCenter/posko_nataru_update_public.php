@@ -129,6 +129,13 @@
             <button type="submit" class="btn btn-danger w-100 py-2 fw-bold"><i class="fa-solid fa-paper-plane me-1"></i>Kirim Update Layanan Harian</button>
           </form>
         <?php endif; ?>
+        <?php $waPmiPub = \App\Controllers\NataruPoskoController::getPmiWaContact(); ?>
+        <div class="text-center mt-3 pt-3 border-top small">
+          Butuh bantuan atau ingin chat langsung dengan Posko PMI Provinsi Jawa Tengah?<br>
+          <a href="<?= e($waPmiPub['wa_nataru_link']) ?>" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm mt-2">
+            <i class="fa-brands fa-whatsapp me-1"></i>Chat WhatsApp PMI Jateng (<?= e($waPmiPub['display']) ?>)
+          </a>
+        </div>
       </div>
     </div>
   </div>

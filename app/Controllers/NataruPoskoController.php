@@ -527,7 +527,10 @@ final class NataruPoskoController
         }
 
         $pubUpdateUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . '/form/posko-nataru/update';
-        return $out . "\n\n📝 Form Update Harian + Foto: {$pubUpdateUrl}";
+        $waPmi = self::getPmiWaContact();
+        return $out
+            . "\n\n📝 Form Update Harian + Foto: {$pubUpdateUrl}"
+            . "\n💬 *Chat Langsung PMI Jateng:* {$waPmi['wa_nataru_link']} ({$waPmi['display']})";
     }
 
     private function saveDailyUpdate(array $b, array $files): array
@@ -668,6 +671,22 @@ final class NataruPoskoController
         }
     }
 
+    public static function getPmiWaContact(): array
+    {
+        $raw = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key IN ('pmi_wa_number', 'contact_wa', 'wa_bot_phone') LIMIT 1") ?: ''));
+        $norm = $raw !== '' ? (EmployeesController::normalizeWaPhone($raw) ?: '6285181857175') : '6285181857175';
+        $display = str_starts_with($norm, '62') ? '0' . substr($norm, 2) : $norm;
+        if (strlen($display) >= 11) {
+            $display = substr($display, 0, 4) . '-' . substr($display, 4, 4) . '-' . substr($display, 8);
+        }
+        return [
+            'number' => $norm,
+            'display' => $display,
+            'wa_link' => 'https://wa.me/' . $norm,
+            'wa_nataru_link' => 'https://wa.me/' . $norm . '?text=' . rawurlencode('posko nataru'),
+        ];
+    }
+
     public static function mapsUrl(?string $koordinat): string
     {
         $k = trim((string) ($koordinat ?? ''));
@@ -700,7 +719,8 @@ final class NataruPoskoController
             . "3️⃣ *Lihat Rekap Data Posko se-Jateng*\n"
             . "   _(ketik: *rekap posko nataru*)_\n\n"
             . "4️⃣ *Lihat Rekap Layanan Harian Hari Ini*\n"
-            . "   _(ketik: *rekap layanan nataru*)_";
+            . "   _(ketik: *rekap layanan nataru*)_\n\n"
+            . "💬 *Chat Langsung PMI Jateng:* " . self::getPmiWaContact()['wa_link'] . " (" . self::getPmiWaContact()['display'] . ")";
     }
 
     public static function composeInputFormMessage(): string
@@ -790,6 +810,7 @@ final class NataruPoskoController
                 . "   🚑 *Sarpras:* {$sarprasTxt}{$picTxt}";
         }
 
+        $waPmi = self::getPmiWaContact();
         return "🎄 *REKAP POSKO NATAL & TAHUN BARU (NATARU) — PMI JAWA TENGAH*\n"
             . "📅 _Update: {$todayId} • " . date('H:i') . " WIB_\n\n"
             . "📊 *RINGKASAN TOTAL:*\n"
@@ -800,7 +821,8 @@ final class NataruPoskoController
             . ($totTenda > 0 ? " | *{$totTenda} Tenda*" : '') . "\n\n"
             . "📋 *RINCIAN POSKO:*\n\n"
             . implode("\n\n", $lines) . "\n\n"
-            . "📝 Form Pendataan Online: " . url('/form/posko-nataru');
+            . "📝 Form Pendataan Online: " . rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . "/form/posko-nataru\n"
+            . "💬 *Chat Langsung PMI Jateng:* {$waPmi['wa_nataru_link']} ({$waPmi['display']})";
     }
 
     private function maybeNotifyNewPosko(int $id): void
@@ -824,6 +846,7 @@ final class NataruPoskoController
             : 'Mandiri PMI';
 
         $mapsLink = self::mapsUrl($r['koordinat'] ?? null);
+        $waPmi = self::getPmiWaContact();
         $msg = "🎄 *DATA POSKO NATARU BARU MASUK — PMI JATENG*\n\n"
             . "• *PMI Cabang:* *{$r['pmi_cabang']}*\n"
             . "• *Nama Posko:* *{$r['nama_posko']}*\n"
@@ -835,6 +858,7 @@ final class NataruPoskoController
             . "• *Sarpras:* {$r['sarpras_ambulan']} Ambulan, {$r['sarpras_motor']} Motor, {$r['sarpras_tenda']} Tenda"
             . (!empty($r['sarpras_lainnya']) ? ", {$r['sarpras_lainnya']}" : '') . "\n"
             . (!empty($r['pic_nama']) ? "• *PIC:* {$r['pic_nama']}" . (!empty($r['pic_hp']) ? " ({$r['pic_hp']})" : '') . "\n" : '')
+            . "\n💬 *Chat Langsung PMI Jateng:* {$waPmi['wa_nataru_link']} ({$waPmi['display']})"
             . "\n_Tercatat otomatis di Virtual Office PMI Provinsi Jawa Tengah._";
 
         $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
