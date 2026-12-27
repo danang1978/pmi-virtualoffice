@@ -1104,7 +1104,8 @@ final class NataruPoskoController
     private function extractPayload(array $b): array
     {
         $jenis = (($b['jenis_posko'] ?? 'mandiri') === 'gabung') ? 'gabung' : 'mandiri';
-        $status = in_array(($b['status'] ?? 'aktif'), ['aktif', 'rencana', 'selesai'], true) ? (string) $b['status'] : 'aktif';
+        $rawStatus = trim((string) ($b['status'] ?? 'aktif'));
+        $status = in_array($rawStatus, ['aktif', 'rencana', 'selesai'], true) ? $rawStatus : 'aktif';
         $tglMulai = trim((string) ($b['tanggal_mulai'] ?? date('Y-m-d')));
         $tglSelesai = trim((string) ($b['tanggal_selesai'] ?? $tglMulai));
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tglMulai)) {
