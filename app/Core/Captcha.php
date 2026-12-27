@@ -16,9 +16,7 @@ final class Captcha
      */
     public static function generate(string $scope = 'default'): array
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            @session_start();
-        }
+        Session::start();
 
         $isAdd = random_int(0, 1) === 1;
         if ($isAdd) {
@@ -64,9 +62,7 @@ final class Captcha
      */
     public static function verify(string $scope, array $body): bool
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            @session_start();
-        }
+        Session::start();
 
         // Honeypot check: bots often auto-fill hidden fields
         if (trim((string) ($body['hp_website'] ?? '')) !== '') {

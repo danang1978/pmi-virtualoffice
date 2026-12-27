@@ -9,6 +9,7 @@ use App\Core\Captcha;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\Session;
 use App\Core\View;
 
 final class NataruPoskoController
@@ -207,7 +208,10 @@ final class NataruPoskoController
         $id = Database::insert('nataru_posko', $data);
 
         AuditLogger::log('nataru_posko_created', 'information_center', 'nataru_posko', (string) $id, "Pendataan Posko Nataru: {$data['nama_posko']} ({$data['pmi_cabang']})");
-        $this->maybeNotifyNewPosko($id);
+        try {
+            $this->maybeNotifyNewPosko($id);
+        } catch (\Throwable) {
+        }
         flash('success', "Data Posko Nataru \"{$data['nama_posko']}\" berhasil disimpan.");
         Response::redirect('/posko-nataru');
     }
@@ -477,11 +481,18 @@ final class NataruPoskoController
         self::ensureTableExists();
         $submitted = (string) $request->input('submitted', '') === '1';
         $poskoName = trim((string) $request->input('posko', ''));
+        $flashError = (string) (Session::flash('error') ?? '');
+        $old = Session::flash('_old_nataru_posko');
+        if (!is_array($old)) {
+            $old = [];
+        }
         View::render('InformationCenter/posko_nataru_public', [
             'pageTitle' => 'Form Pendataan Posko Natal & Tahun Baru — PMI Jawa Tengah',
             'cabangList' => self::getPmiCabangList(),
             'submitted' => $submitted,
             'poskoName' => $poskoName,
+            'flashError' => $flashError,
+            'old' => $old,
         ], null);
     }
 
@@ -489,10 +500,12 @@ final class NataruPoskoController
     {
         self::ensureTableExists();
         if (!Captcha::verify('nataru_posko', $request->body)) {
+            Session::flash('_old_nataru_posko', $request->body);
             Response::redirect('/form/posko-nataru?captcha_err=1');
         }
         $data = $this->extractPayload($request->body);
         if ($data['nama_posko'] === '' || $data['lokasi'] === '') {
+            Session::flash('_old_nataru_posko', $request->body);
             Response::redirect('/form/posko-nataru?err=1');
         }
         $data['created_by'] = null;
@@ -501,7 +514,10 @@ final class NataruPoskoController
             $data['foto_depan'] = $frontPhoto;
         }
         $id = Database::insert('nataru_posko', $data);
-        $this->maybeNotifyNewPosko($id);
+        try {
+            $this->maybeNotifyNewPosko($id);
+        } catch (\Throwable) {
+        }
         Response::redirect('/form/posko-nataru?submitted=1&posko=' . urlencode($data['nama_posko']));
     }
 
@@ -515,6 +531,11 @@ final class NataruPoskoController
         $selectedPoskoId = (int) $request->input('posko_id', 0);
         $submitted = (string) $request->input('submitted', '') === '1';
         $poskoName = trim((string) $request->input('posko', ''));
+        $flashError = (string) (Session::flash('error') ?? '');
+        $old = Session::flash('_old_nataru_update');
+        if (!is_array($old)) {
+            $old = [];
+        }
 
         View::render('InformationCenter/posko_nataru_update_public', [
             'pageTitle' => 'Update Layanan Harian Posko Nataru — PMI Jawa Tengah',
@@ -522,6 +543,8 @@ final class NataruPoskoController
             'selectedPoskoId' => $selectedPoskoId,
             'submitted' => $submitted,
             'poskoName' => $poskoName,
+            'flashError' => $flashError,
+            'old' => $old,
         ], null);
     }
 
@@ -529,10 +552,12 @@ final class NataruPoskoController
     {
         self::ensureTableExists();
         if (!Captcha::verify('nataru_update', $request->body)) {
+            Session::flash('_old_nataru_update', $request->body);
             Response::redirect('/form/posko-nataru/update?captcha_err=1');
         }
         $res = $this->saveDailyUpdate($request->body, $request->files);
         if (!$res['success']) {
+            Session::flash('_old_nataru_update', $request->body);
             Response::redirect('/form/posko-nataru/update?err=' . urlencode($res['message']));
         }
         Response::redirect('/form/posko-nataru/update?submitted=1&posko=' . urlencode($res['posko_name']));
@@ -738,7 +763,10 @@ final class NataruPoskoController
         if (Auth::check()) {
             AuditLogger::log('nataru_update_created', 'information_center', 'nataru_posko_updates', (string) $id, "Update layanan harian {$posko['nama_posko']} ({$reportDate})");
         }
-        $this->maybeNotifyDailyUpdate($id, $posko, $photos);
+        try {
+            $this->maybeNotifyDailyUpdate($id, $posko, $photos);
+        } catch (\Throwable) {
+        }
 
         return [
             'success' => true,

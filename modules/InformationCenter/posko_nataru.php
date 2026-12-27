@@ -240,7 +240,7 @@
 
           <div class="mb-3">
             <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-camera text-danger me-1"></i>Foto Posko Tampak Depan (JPG/PNG/WEBP)</label>
-            <input type="file" name="foto_depan" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" capture="environment">
+            <input type="file" name="foto_depan" class="form-control form-control-sm" accept="image/*">
           </div>
 
           <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Data Posko Nataru</button>
