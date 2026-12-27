@@ -115,10 +115,28 @@ final class NataruPoskoController
             $groups = [];
         }
         $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'nataru_wa_phones' LIMIT 1") ?: ''));
+
+        $picEnabled = (int) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'nataru_pic_reminder_enabled' LIMIT 1") ?: 0);
+        $picTime = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'nataru_pic_reminder_time' LIMIT 1") ?: '15:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $picTime)) {
+            $picTime = '15:00';
+        }
+        $rawOnlyUnrep = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'nataru_pic_only_unreported' LIMIT 1");
+        $picOnlyUnreported = ($rawOnlyUnrep === false || $rawOnlyUnrep === null || $rawOnlyUnrep === '') ? 1 : (int) $rawOnlyUnrep;
+
+        $rawCc = Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'nataru_pic_cc_phones' LIMIT 1");
+        $picCcPhones = ($rawCc === false || $rawCc === null) ? '0818296667' : trim((string) $rawCc);
+        $picLastSent = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'nataru_pic_reminder_last_sent' LIMIT 1") ?: '');
+
         return [
             'auto_notif_new' => $autoNew === 1,
             'group_jids' => array_values(array_unique(array_filter(array_map('trim', $groups)))),
             'phones_raw' => $phones,
+            'pic_reminder_enabled' => $picEnabled === 1,
+            'pic_reminder_time' => $picTime,
+            'pic_only_unreported' => $picOnlyUnreported === 1,
+            'pic_cc_phones' => $picCcPhones,
+            'pic_last_sent_date' => $picLastSent,
         ];
     }
 
@@ -270,9 +288,259 @@ final class NataruPoskoController
         self::upsertSetting('nataru_wa_group_jids', json_encode($selectedJids));
         self::upsertSetting('nataru_wa_phones', $phones);
 
-        AuditLogger::log('nataru_wa_config_updated', 'information_center', 'settings', 'nataru_posko', 'Pengaturan WA Rekap Posko Nataru diperbarui');
-        flash('success', 'Pengaturan Grup/Nomor WA untuk Rekap Posko Nataru berhasil disimpan.');
+        $picEnabled = isset($b['nataru_pic_reminder_enabled']) ? '1' : '0';
+        $picTime = trim((string) ($b['nataru_pic_reminder_time'] ?? '15:00'));
+        if (!preg_match('/^\d{2}:\d{2}$/', $picTime)) {
+            $picTime = '15:00';
+        }
+        $picOnlyUnrep = isset($b['nataru_pic_only_unreported']) ? '1' : '0';
+        $picCcPhones = trim((string) ($b['nataru_pic_cc_phones'] ?? '0818296667'));
+        if ($picCcPhones === '') {
+            $picCcPhones = '0818296667';
+        }
+
+        self::upsertSetting('nataru_pic_reminder_enabled', $picEnabled);
+        self::upsertSetting('nataru_pic_reminder_time', $picTime);
+        self::upsertSetting('nataru_pic_only_unreported', $picOnlyUnrep);
+        self::upsertSetting('nataru_pic_cc_phones', $picCcPhones);
+
+        AuditLogger::log('nataru_wa_config_updated', 'information_center', 'settings', 'nataru_posko', 'Pengaturan WA Rekap & Pengingat PIC Posko Nataru diperbarui');
+        flash('success', 'Pengaturan WA Rekap & Pengingat PIC Posko Nataru berhasil disimpan.');
         Response::redirect('/posko-nataru');
+    }
+
+    public function remindAllPics(Request $request): void
+    {
+        $res = self::sendScheduledPicReminders(true, null);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/posko-nataru');
+    }
+
+    public function remindSinglePic(Request $request): void
+    {
+        $id = (int) $request->param('id');
+        $res = self::sendScheduledPicReminders(true, $id);
+        flash($res['success'] ? 'success' : 'error', $res['message']);
+        Response::redirect('/posko-nataru');
+    }
+
+    public static function composePicReminderMessage(string $picName, string $cabang, array $picPoskos, int $cabangTotalPosko, array $reportedTodayMap): string
+    {
+        $baseUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        $todayId = format_date_id(date('Y-m-d'));
+        $waPmi = self::getPmiWaContact();
+        $picLabel = $picName !== '' ? $picName : 'PIC Posko';
+
+        $lines = [];
+        foreach ($picPoskos as $i => $r) {
+            $pid = (int) $r['id'];
+            $tglRange = format_date_id((string) $r['tanggal_mulai']) . ' s/d ' . format_date_id((string) $r['tanggal_selesai']);
+            $shiftTxt = !empty($r['shift_info']) ? " | Shift: {$r['shift_info']}" : '';
+            $jenisTxt = ($r['jenis_posko'] ?? 'mandiri') === 'gabung'
+                ? 'Gabung' . (!empty($r['instansi_gabung']) ? " ({$r['instansi_gabung']})" : '')
+                : 'Mandiri PMI';
+            $sarpras = "{$r['sarpras_ambulan']} Ambulan, {$r['sarpras_motor']} Motor, {$r['sarpras_tenda']} Tenda";
+            $statusHariIni = isset($reportedTodayMap[$pid]) ? '✅ Sudah update hari ini' : '⚠️ *Belum update hari ini*';
+            $updLink = $baseUrl . '/form/posko-nataru/update?posko_id=' . $pid;
+
+            $lines[] = ($i + 1) . ". *{$r['nama_posko']}*\n"
+                . "   📍 *Lokasi:* {$r['lokasi']}\n"
+                . "   📅 *Operasional:* {$tglRange} ({$r['jam_operasional']}{$shiftTxt})\n"
+                . "   🏕️ *Sifat:* {$jenisTxt} | 👥 *SDM:* {$r['sdm_total']} personil\n"
+                . "   🚑 *Sarpras:* {$sarpras}\n"
+                . "   📋 *Laporan ({$todayId}):* {$statusHariIni}\n"
+                . "   🔗 *Link Update Layanan & Foto:* {$updLink}";
+        }
+
+        return "📢 *PENGINGAT UPDATE LAPORAN LAYANAN POSKO NATARU — PMI JATENG*\n\n"
+            . "Yth. Bapak/Ibu *{$picLabel}* ({$cabang}),\n"
+            . "Saat ini *{$cabang}* tercatat memiliki *{$cabangTotalPosko} Posko Nataru* aktif (Anda menangani *" . count($picPoskos) . " posko*):\n\n"
+            . implode("\n\n", $lines) . "\n\n"
+            . "Mohon berkenan melakukan update laporan layanan harian beserta foto kegiatan melalui link di atas.\n\n"
+            . "💬 *Chat Posko PMI Jateng:* {$waPmi['wa_nataru_link']} ({$waPmi['display']})";
+    }
+
+    public static function sendScheduledPicReminders(bool $force = false, ?int $onlyPoskoId = null): array
+    {
+        self::ensureTableExists();
+        $cfg = self::getWaConfig();
+
+        if (!$force && $onlyPoskoId === null) {
+            if (!$cfg['pic_reminder_enabled']) {
+                return ['success' => false, 'sent' => 0, 'cc_sent' => 0, 'message' => 'Pengingat otomatis PIC Posko Nataru sedang nonaktif.'];
+            }
+            $today = date('Y-m-d');
+            if ($cfg['pic_last_sent_date'] === $today) {
+                return ['success' => true, 'sent' => 0, 'cc_sent' => 0, 'message' => 'Pengingat PIC Posko Nataru hari ini sudah terkirim.'];
+            }
+            if (date('H:i') < $cfg['pic_reminder_time']) {
+                return ['success' => true, 'sent' => 0, 'cc_sent' => 0, 'message' => "Menunggu jadwal pengingat PIC ({$cfg['pic_reminder_time']} WIB)."];
+            }
+        }
+
+        $allActive = Database::fetchAll("SELECT * FROM nataru_posko WHERE status != 'selesai' ORDER BY pmi_cabang ASC, id ASC");
+        if (empty($allActive)) {
+            return ['success' => false, 'sent' => 0, 'cc_sent' => 0, 'message' => 'Belum ada data Posko Nataru yang aktif.'];
+        }
+
+        $cabangCounts = [];
+        $targetRows = [];
+        foreach ($allActive as $r) {
+            $cab = (string) ($r['pmi_cabang'] ?: 'PMI Provinsi Jawa Tengah');
+            $cabangCounts[$cab] = ($cabangCounts[$cab] ?? 0) + 1;
+            if ($onlyPoskoId === null || (int) $r['id'] === $onlyPoskoId) {
+                $targetRows[] = $r;
+            }
+        }
+
+        if ($onlyPoskoId !== null && empty($targetRows)) {
+            return ['success' => false, 'sent' => 0, 'cc_sent' => 0, 'message' => 'Data posko tidak ditemukan atau sudah berstatus selesai.'];
+        }
+
+        $reportedTodayMap = [];
+        $repRows = Database::fetchAll('SELECT DISTINCT posko_id FROM nataru_posko_updates WHERE report_date = CURDATE()');
+        foreach ($repRows as $rr) {
+            $reportedTodayMap[(int) $rr['posko_id']] = true;
+        }
+
+        // Group target poskos by normalized PIC phone
+        $byPhone = [];
+        foreach ($targetRows as $r) {
+            $norm = EmployeesController::normalizeWaPhone(trim((string) ($r['pic_hp'] ?? '')));
+            if (!$norm) {
+                continue;
+            }
+            if (!isset($byPhone[$norm])) {
+                $byPhone[$norm] = [
+                    'pic_name' => trim((string) ($r['pic_nama'] ?? '')),
+                    'cabang' => (string) ($r['pmi_cabang'] ?: 'PMI Provinsi Jawa Tengah'),
+                    'poskos' => [],
+                ];
+            }
+            $byPhone[$norm]['poskos'][] = $r;
+        }
+
+        if (empty($byPhone)) {
+            return [
+                'success' => false,
+                'sent' => 0,
+                'cc_sent' => 0,
+                'message' => $onlyPoskoId !== null
+                    ? 'Nomor HP PIC posko ini belum diisi atau tidak valid.'
+                    : 'Belum ada posko yang memiliki Nomor HP PIC yang valid.',
+            ];
+        }
+
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $skippedReported = 0;
+        $sentPicPhones = [];
+        $ccSummaryLines = [];
+        $lastSingleMsg = '';
+        $lastSinglePic = '';
+
+        foreach ($byPhone as $normPhone => $grp) {
+            $picPoskos = $grp['poskos'];
+            if ($onlyPoskoId === null && (!$force || $cfg['pic_only_unreported'])) {
+                $allDone = true;
+                foreach ($picPoskos as $pp) {
+                    if (!isset($reportedTodayMap[(int) $pp['id']])) {
+                        $allDone = false;
+                        break;
+                    }
+                }
+                if ($allDone) {
+                    $skippedReported++;
+                    continue;
+                }
+            }
+
+            $cab = $grp['cabang'];
+            $cabTotal = (int) ($cabangCounts[$cab] ?? count($picPoskos));
+            $msg = self::composePicReminderMessage($grp['pic_name'], $cab, $picPoskos, $cabTotal, $reportedTodayMap);
+
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, $normPhone, $msg);
+            if ($res['success']) {
+                $sent++;
+                $sentPicPhones[$normPhone] = true;
+            }
+
+            Database::insert('wa_messages', [
+                'chat_type' => 'private',
+                'chat_jid' => $normPhone,
+                'sender_name' => 'Pengingat PIC Posko Nataru',
+                'incoming_text' => '[Reminder PIC ' . $cab . ' (' . count($picPoskos) . ' posko)]',
+                'reply_text' => $msg,
+                'model_used' => 'Posko Nataru PIC Reminder',
+                'status' => $res['success'] ? 'outbound_manual' : 'error',
+                'reason' => $res['success'] ? 'Pengingat update layanan PIC terkirim' : ($res['error'] ?? 'Gagal'),
+            ]);
+
+            $lastSingleMsg = $msg;
+            $lastSinglePic = ($grp['pic_name'] ?: 'PIC') . " ({$normPhone})";
+
+            $poskoNames = array_map(fn($x) => $x['nama_posko'], $picPoskos);
+            $stIcon = $res['success'] ? '✅ Terkirim' : '❌ Gagal';
+            $ccSummaryLines[] = "• *{$grp['pic_name']}* ({$normPhone}) — {$cab}\n"
+                . "  Posko (" . count($picPoskos) . "): " . implode(', ', $poskoNames) . " | Status: {$stIcon}";
+        }
+
+        if ($sent === 0 && $skippedReported > 0 && empty($ccSummaryLines)) {
+            return ['success' => true, 'sent' => 0, 'cc_sent' => 0, 'message' => 'Seluruh PIC Posko sudah mengirim update laporan layanan hari ini.'];
+        }
+
+        // Send Tembusan (CC) to configured CC phones (default 0818296667)
+        $ccSent = 0;
+        $rawCcList = preg_split('/[\r\n,;]+/', (string) ($cfg['pic_cc_phones'] ?? '')) ?: [];
+        $ccTargets = [];
+        foreach ($rawCcList as $cp) {
+            $cn = EmployeesController::normalizeWaPhone(trim($cp));
+            if ($cn && !isset($sentPicPhones[$cn])) {
+                $ccTargets[$cn] = true;
+            }
+        }
+
+        if (!empty($ccTargets) && !empty($ccSummaryLines)) {
+            $todayId = format_date_id(date('Y-m-d'));
+            if ($onlyPoskoId !== null && $lastSingleMsg !== '') {
+                $ccMsg = "📋 *[TEMBUSAN PENGINGAT PIC POSKO NATARU]*\n"
+                    . "👤 *Tujuan PIC:* {$lastSinglePic}\n\n"
+                    . $lastSingleMsg;
+            } else {
+                $ccMsg = "📋 *TEMBUSAN (CC) — PENGINGAT UPDATE LAYANAN PIC POSKO NATARU*\n"
+                    . "📅 _{$todayId} • Pukul " . date('H:i') . " WIB_\n"
+                    . "📤 Terkirim ke *{$sent} PIC*:\n\n"
+                    . implode("\n\n", $ccSummaryLines);
+            }
+
+            foreach (array_keys($ccTargets) as $ccPhone) {
+                $ccRes = WhatsAppBotController::sendWagwStatic($waSettings, $ccPhone, $ccMsg);
+                if ($ccRes['success']) {
+                    $ccSent++;
+                }
+                Database::insert('wa_messages', [
+                    'chat_type' => 'private',
+                    'chat_jid' => $ccPhone,
+                    'sender_name' => 'Tembusan Pengingat PIC Nataru',
+                    'incoming_text' => '[Tembusan Reminder PIC ' . date('Y-m-d') . ']',
+                    'reply_text' => $ccMsg,
+                    'model_used' => 'Posko Nataru PIC CC',
+                    'status' => $ccRes['success'] ? 'outbound_manual' : 'error',
+                    'reason' => $ccRes['success'] ? 'Tembusan pengingat PIC terkirim' : ($ccRes['error'] ?? 'Gagal'),
+                ]);
+            }
+        }
+
+        if (!$force && $onlyPoskoId === null && $sent > 0) {
+            self::upsertSetting('nataru_pic_reminder_last_sent', date('Y-m-d'));
+        }
+
+        if ($sent > 0) {
+            AuditLogger::log('nataru_pic_reminder_sent', 'information_center', 'nataru_posko', date('Y-m-d'), "Pengingat update PIC Posko Nataru dikirim ke {$sent} PIC (Tembusan: {$ccSent})");
+            return ['success' => true, 'sent' => $sent, 'cc_sent' => $ccSent, 'message' => "Pengingat update layanan berhasil dikirim ke {$sent} PIC (Tembusan CC: {$ccSent} nomor)!"];
+        }
+
+        return ['success' => false, 'sent' => 0, 'cc_sent' => $ccSent, 'message' => 'Gagal mengirim pengingat ke PIC Posko. Cek koneksi WAGW.'];
     }
 
     public function sendRecapWa(Request $request): void

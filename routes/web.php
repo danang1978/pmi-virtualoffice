@@ -130,6 +130,8 @@ $router->post('/posko-nataru/{id}/update', [NataruPoskoController::class, 'updat
 $router->post('/posko-nataru/{id}/delete', [NataruPoskoController::class, 'delete'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/posko-nataru/config', [NataruPoskoController::class, 'saveWaConfig'], ['auth', 'csrf', 'can:info.view']);
 $router->post('/posko-nataru/send-recap', [NataruPoskoController::class, 'sendRecapWa'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/remind-pics', [NataruPoskoController::class, 'remindAllPics'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/posko-nataru/{id}/remind-pic', [NataruPoskoController::class, 'remindSinglePic'], ['auth', 'csrf', 'can:info.view']);
 $router->get('/posko-nataru/export', [NataruPoskoController::class, 'exportCsv'], ['auth', 'can:info.view']);
 $router->get('/posko-nataru/infografis', [NataruPoskoController::class, 'infografis']);
 $router->post('/posko-nataru/updates', [NataruPoskoController::class, 'storeUpdate'], ['auth', 'csrf', 'can:info.view']);

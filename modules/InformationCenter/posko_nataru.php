@@ -282,8 +282,38 @@
             <textarea name="nataru_wa_phones" rows="2" class="form-control form-control-sm" placeholder="cth: 08123456789, 62818296667"><?= e($waConfig['phones_raw'] ?? '') ?></textarea>
           </div>
 
+          <div class="border-top pt-2 mt-2 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small fw-bold text-danger"><i class="fa-solid fa-bell me-1"></i>Pengingat Update Layanan ke PIC Posko</span>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" name="nataru_pic_reminder_enabled" id="natPicRemEn" <?= !empty($waConfig['pic_reminder_enabled']) ? 'checked' : '' ?>>
+                <label class="form-check-label small fw-semibold" for="natPicRemEn">Otomatis Harian</label>
+              </div>
+            </div>
+            <div class="row g-2 align-items-center mb-2">
+              <div class="col-5">
+                <label class="form-label small mb-1">Jam Kirim (WIB)</label>
+                <input type="time" name="nataru_pic_reminder_time" class="form-control form-control-sm" value="<?= e((string) ($waConfig['pic_reminder_time'] ?? '15:00')) ?>">
+              </div>
+              <div class="col-7 pt-3">
+                <label class="form-check small mb-0" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="nataru_pic_only_unreported" <?= !empty($waConfig['pic_only_unreported']) ? 'checked' : '' ?>>
+                  Hanya PIC yang belum update hari ini
+                </label>
+              </div>
+            </div>
+            <div>
+              <label class="form-label small fw-semibold mb-1">Nomor WA Tembusan / CC (pisahkan koma)</label>
+              <input type="text" name="nataru_pic_cc_phones" class="form-control form-control-sm" value="<?= e((string) ($waConfig['pic_cc_phones'] ?? '0818296667')) ?>" placeholder="cth: 0818296667">
+            </div>
+            <?php if (!empty($waConfig['pic_last_sent_date'])): ?>
+              <div class="text-muted mt-1" style="font-size:0.74rem;">Pengingat PIC terakhir: <strong><?= e(format_date_id($waConfig['pic_last_sent_date'])) ?></strong></div>
+            <?php endif; ?>
+          </div>
+
           <div class="d-grid gap-2">
-            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Tujuan Grup WA</button>
+            <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Pengaturan WA &amp; Pengingat PIC</button>
+            <button type="submit" formaction="<?= e(url('/posko-nataru/remind-pics')) ?>" class="btn btn-warning btn-sm fw-semibold"><i class="fa-solid fa-paper-plane me-1"></i>Kirim Pengingat Update ke Semua PIC (+ Tembusan)</button>
             <button type="submit" formaction="<?= e(url('/posko-nataru/send-recap')) ?>" class="btn btn-success btn-sm"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap Data Posko ke WA</button>
             <button type="submit" formaction="<?= e(url('/posko-nataru/updates/send-recap')) ?>" class="btn btn-outline-success btn-sm"><i class="fa-solid fa-chart-simple me-1"></i>Kirim Rekap Layanan Harian Hari Ini ke WA</button>
           </div>
@@ -380,6 +410,12 @@
                 </td>
                 <td class="text-end text-nowrap">
                   <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" title="Salin Link Update Harian khusus posko ini" onclick="navigator.clipboard.writeText('<?= e($poskoUpdLink) ?>'); this.innerHTML='<i class=\'fa-solid fa-check\'></i>'; setTimeout(()=>this.innerHTML='<i class=\'fa-solid fa-link\'></i>', 1800);"><i class="fa-solid fa-link"></i></button>
+                  <?php if (!empty($r['pic_hp'])): ?>
+                    <form method="POST" action="<?= e(url('/posko-nataru/' . $r['id'] . '/remind-pic')) ?>" class="d-inline">
+                      <?= csrf_field() ?>
+                      <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2 me-1" title="Kirim Pengingat WA Update Layanan ke PIC (+ Tembusan)"><i class="fa-brands fa-whatsapp"></i></button>
+                    </form>
+                  <?php endif; ?>
                   <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 me-1" title="Edit Data Posko" data-posko="<?= e(json_encode($r, JSON_UNESCAPED_UNICODE)) ?>" onclick="openEditPoskoModal(this)"><i class="fa-solid fa-pen-to-square"></i></button>
                   <form method="POST" action="<?= e(url('/posko-nataru/' . $r['id'] . '/delete')) ?>" class="d-inline" onsubmit="return confirm('Hapus data posko ini?');">
                     <?= csrf_field() ?>

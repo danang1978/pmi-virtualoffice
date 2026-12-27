@@ -417,6 +417,10 @@ final class EofficeOpsService
             $taxSent = (int) ($taxRes['sent'] ?? 0);
             $inspRes = self::sendInspectionRecap(false);
             $inspRecapSent = (int) ($inspRes['sent'] ?? 0);
+            try {
+                \App\Controllers\NataruPoskoController::sendScheduledPicReminders(false, null);
+            } catch (\Throwable) {
+            }
         }
 
         $totalSent = (int) ($vRes['alerts_sent'] ?? 0)
