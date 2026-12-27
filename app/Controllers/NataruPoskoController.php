@@ -326,10 +326,14 @@ final class NataruPoskoController
 
     public static function composePicReminderMessage(string $picName, string $cabang, array $picPoskos, int $cabangTotalPosko, array $reportedTodayMap): string
     {
-        $baseUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/');
+        $baseUrl = rtrim((string) \App\Core\Env::get('APP_URL', ''), '/');
+        if ($baseUrl === '' || !str_starts_with($baseUrl, 'http')) {
+            $baseUrl = 'https://virtualoffice.pmi-jateng.or.id';
+        }
         $todayId = format_date_id(date('Y-m-d'));
         $waPmi = self::getPmiWaContact();
         $picLabel = $picName !== '' ? $picName : 'PIC Posko';
+        $generalUpdateLink = $baseUrl . '/form/posko-nataru/update';
 
         $lines = [];
         foreach ($picPoskos as $i => $r) {
@@ -340,7 +344,7 @@ final class NataruPoskoController
                 ? 'Gabung' . (!empty($r['instansi_gabung']) ? " ({$r['instansi_gabung']})" : '')
                 : 'Mandiri PMI';
             $sarpras = "{$r['sarpras_ambulan']} Ambulan, {$r['sarpras_motor']} Motor, {$r['sarpras_tenda']} Tenda";
-            $statusHariIni = isset($reportedTodayMap[$pid]) ? '✅ Sudah update hari ini' : '⚠️ *Belum update hari ini*';
+            $statusHariIni = isset($reportedTodayMap[$pid]) ? '✅ Sudah update hari ini' : '⚠️ *Belum update layanan hari ini*';
             $updLink = $baseUrl . '/form/posko-nataru/update?posko_id=' . $pid;
 
             $lines[] = ($i + 1) . ". *{$r['nama_posko']}*\n"
@@ -348,15 +352,17 @@ final class NataruPoskoController
                 . "   📅 *Operasional:* {$tglRange} ({$r['jam_operasional']}{$shiftTxt})\n"
                 . "   🏕️ *Sifat:* {$jenisTxt} | 👥 *SDM:* {$r['sdm_total']} personil\n"
                 . "   🚑 *Sarpras:* {$sarpras}\n"
-                . "   📋 *Laporan ({$todayId}):* {$statusHariIni}\n"
-                . "   🔗 *Link Update Layanan & Foto:* {$updLink}";
+                . "   📋 *Status Laporan ({$todayId}):* {$statusHariIni}\n"
+                . "   🔗 *Link Form Update Layanan:* {$updLink}";
         }
 
-        return "📢 *PENGINGAT UPDATE LAPORAN LAYANAN POSKO NATARU — PMI JATENG*\n\n"
+        return "📢 *PENGINGAT UPDATE LAYANAN POSKO NATARU — PMI JATENG*\n\n"
             . "Yth. Bapak/Ibu *{$picLabel}* ({$cabang}),\n"
-            . "Saat ini *{$cabang}* tercatat memiliki *{$cabangTotalPosko} Posko Nataru* aktif (Anda menangani *" . count($picPoskos) . " posko*):\n\n"
+            . "Mohon untuk melakukan *update laporan harian layanan posko* (Pertolongan Pertama, Rujukan Ambulan, Cek Tensi, Istirahat, dan Foto Kegiatan) untuk hari ini (*{$todayId}*).\n\n"
+            . "Saat ini *{$cabang}* tercatat memiliki *{$cabangTotalPosko} Posko Nataru* aktif (Anda menjadi PIC untuk *" . count($picPoskos) . " posko*):\n\n"
             . implode("\n\n", $lines) . "\n\n"
-            . "Mohon berkenan melakukan update laporan layanan harian beserta foto kegiatan melalui link di atas.\n\n"
+            . "📝 *Link Form Update Layanan Harian:* {$generalUpdateLink}\n"
+            . "💡 _Silakan klik link per posko di atas agar posko langsung terpilih otomatis pada form update._\n\n"
             . "💬 *Chat Posko PMI Jateng:* {$waPmi['wa_nataru_link']} ({$waPmi['display']})";
     }
 
@@ -480,10 +486,18 @@ final class NataruPoskoController
             $lastSingleMsg = $msg;
             $lastSinglePic = ($grp['pic_name'] ?: 'PIC') . " ({$normPhone})";
 
-            $poskoNames = array_map(fn($x) => $x['nama_posko'], $picPoskos);
+            $baseUrl = rtrim((string) \App\Core\Env::get('APP_URL', ''), '/');
+            if ($baseUrl === '' || !str_starts_with($baseUrl, 'http')) {
+                $baseUrl = 'https://virtualoffice.pmi-jateng.or.id';
+            }
+            $poskoDetailLines = array_map(
+                fn($x) => "   - {$x['nama_posko']}: {$baseUrl}/form/posko-nataru/update?posko_id=" . (int) $x['id'],
+                $picPoskos
+            );
             $stIcon = $res['success'] ? '✅ Terkirim' : '❌ Gagal';
-            $ccSummaryLines[] = "• *{$grp['pic_name']}* ({$normPhone}) — {$cab}\n"
-                . "  Posko (" . count($picPoskos) . "): " . implode(', ', $poskoNames) . " | Status: {$stIcon}";
+            $ccSummaryLines[] = "• *{$grp['pic_name']}* ({$normPhone}) — {$cab} (Total {$cabTotal} posko cabang)\n"
+                . "  Posko PIC (" . count($picPoskos) . ") | Status: {$stIcon}\n"
+                . implode("\n", $poskoDetailLines);
         }
 
         if ($sent === 0 && $skippedReported > 0 && empty($ccSummaryLines)) {
@@ -496,22 +510,27 @@ final class NataruPoskoController
         $ccTargets = [];
         foreach ($rawCcList as $cp) {
             $cn = EmployeesController::normalizeWaPhone(trim($cp));
-            if ($cn && !isset($sentPicPhones[$cn])) {
+            if ($cn && ($onlyPoskoId === null || !isset($sentPicPhones[$cn]))) {
                 $ccTargets[$cn] = true;
             }
         }
 
         if (!empty($ccTargets) && !empty($ccSummaryLines)) {
             $todayId = format_date_id(date('Y-m-d'));
+            $baseUrl = rtrim((string) \App\Core\Env::get('APP_URL', ''), '/');
+            if ($baseUrl === '' || !str_starts_with($baseUrl, 'http')) {
+                $baseUrl = 'https://virtualoffice.pmi-jateng.or.id';
+            }
             if ($onlyPoskoId !== null && $lastSingleMsg !== '') {
-                $ccMsg = "📋 *[TEMBUSAN PENGINGAT PIC POSKO NATARU]*\n"
+                $ccMsg = "📋 *[TEMBUSAN PENGINGAT UPDATE LAYANAN PIC POSKO NATARU]*\n"
                     . "👤 *Tujuan PIC:* {$lastSinglePic}\n\n"
                     . $lastSingleMsg;
             } else {
                 $ccMsg = "📋 *TEMBUSAN (CC) — PENGINGAT UPDATE LAYANAN PIC POSKO NATARU*\n"
                     . "📅 _{$todayId} • Pukul " . date('H:i') . " WIB_\n"
-                    . "📤 Terkirim ke *{$sent} PIC*:\n\n"
-                    . implode("\n\n", $ccSummaryLines);
+                    . "📤 Terkirim ke *{$sent} PIC* untuk melakukan update layanan harian posko:\n\n"
+                    . implode("\n\n", $ccSummaryLines) . "\n\n"
+                    . "📝 *Form Update Layanan Harian:* {$baseUrl}/form/posko-nataru/update";
             }
 
             foreach (array_keys($ccTargets) as $ccPhone) {
