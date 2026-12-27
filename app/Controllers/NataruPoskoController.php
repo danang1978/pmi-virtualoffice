@@ -440,6 +440,7 @@ final class NataruPoskoController
         $lastSinglePic = '';
 
         foreach ($byPhone as $normPhone => $grp) {
+            $normPhone = (string) $normPhone;
             $picPoskos = $grp['poskos'];
             if ($onlyPoskoId === null && (!$force || $cfg['pic_only_unreported'])) {
                 $allDone = true;
@@ -514,6 +515,7 @@ final class NataruPoskoController
             }
 
             foreach (array_keys($ccTargets) as $ccPhone) {
+                $ccPhone = (string) $ccPhone;
                 $ccRes = WhatsAppBotController::sendWagwStatic($waSettings, $ccPhone, $ccMsg);
                 if ($ccRes['success']) {
                     $ccSent++;
@@ -558,6 +560,7 @@ final class NataruPoskoController
         $sent = 0;
         $errors = [];
         foreach ($targets as $target => $cType) {
+            $target = (string) $target;
             $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
             if ($res['success']) {
                 $sent++;
@@ -873,6 +876,7 @@ final class NataruPoskoController
         $sent = 0;
         $errors = [];
         foreach ($targets as $target => $cType) {
+            $target = (string) $target;
             $res = WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
             if ($res['success']) {
                 $sent++;
@@ -1157,6 +1161,7 @@ final class NataruPoskoController
 
         $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
         foreach ($targets as $target => $cType) {
+            $target = (string) $target;
             WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
         }
     }
@@ -1369,6 +1374,7 @@ final class NataruPoskoController
 
         $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
         foreach ($targets as $target => $cType) {
+            $target = (string) $target;
             WhatsAppBotController::sendWagwStatic($waSettings, $target, $msg);
         }
     }
