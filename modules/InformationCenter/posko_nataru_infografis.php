@@ -18,6 +18,7 @@
       color: #0f172a;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
+      margin: 0;
     }
     .toolbar-wrap {
       background: #fff;
@@ -27,61 +28,99 @@
       z-index: 1030;
     }
     .infographic-canvas {
-      max-width: 1120px;
-      margin: 20px auto 40px;
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
       background: #fff;
-      border-radius: 18px;
-      box-shadow: 0 12px 36px rgba(15, 23, 42, .08);
+      border-radius: 0;
+      box-shadow: none;
       overflow: hidden;
     }
     .hero-banner {
       background: linear-gradient(135deg, #991B1B 0%, #D71920 60%, #EF4444 100%);
       color: #fff;
-      padding: 28px 32px;
+      padding: 10px 20px;
       position: relative;
+      flex-shrink: 0;
     }
     .hero-badge {
       background: rgba(255,255,255,.18);
       border: 1px solid rgba(255,255,255,.32);
       border-radius: 999px;
-      padding: 4px 14px;
-      font-size: 0.78rem;
+      padding: 2px 10px;
+      font-size: 0.72rem;
       font-weight: 600;
       display: inline-block;
     }
+    .infographic-body {
+      padding: 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 10px;
+      flex-shrink: 0;
+    }
     .stat-box {
-      border-radius: 14px;
-      padding: 16px;
+      border-radius: 12px;
+      padding: 8px 12px;
       border: 1px solid #e2e8f0;
       background: #f8fafc;
       height: 100%;
     }
     .stat-box .stat-num {
-      font-size: 1.9rem;
+      font-size: 1.45rem;
       font-weight: 800;
       line-height: 1.1;
     }
     .stat-box .stat-lbl {
-      font-size: 0.78rem;
+      font-size: 0.7rem;
       font-weight: 600;
       color: #475569;
       text-transform: uppercase;
       letter-spacing: .03em;
     }
+    .stat-box .stat-sub {
+      font-size: 0.72rem;
+      color: #64748b;
+    }
     .panel-box {
       border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      padding: 18px;
+      border-radius: 12px;
+      padding: 10px 12px;
       background: #fff;
-      height: 100%;
     }
     .panel-title {
       font-weight: 700;
-      font-size: 0.95rem;
-      margin-bottom: 12px;
+      font-size: 0.86rem;
+      margin-bottom: 8px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .main-screen-grid {
+      display: grid;
+      grid-template-columns: 3.4fr 4.6fr 4fr;
+      gap: 10px;
+    }
+    .col-charts, .col-side {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .col-map {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .chart-holder {
+      position: relative;
+      width: 100%;
     }
     #nataruMapWrap {
       position: relative;
@@ -104,7 +143,9 @@
       border: none !important;
     }
     #nataruMap {
-      height: 320px;
+      width: 100%;
+      height: 100%;
+      min-height: 280px;
       border-radius: 10px;
       border: 1px solid #cbd5e1;
       z-index: 1;
@@ -116,37 +157,162 @@
       z-index: 1000;
       box-shadow: 0 2px 8px rgba(15,23,42,.2);
     }
+    .posko-table-scroll thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #f8fafc;
+    }
     .gallery-img {
       width: 100%;
-      height: 130px;
+      height: 76px;
       object-fit: cover;
-      border-radius: 10px;
+      border-radius: 8px;
       border: 1px solid #e2e8f0;
     }
     .infographic-footer {
       background: #0f172a;
       color: #e2e8f0;
-      padding: 16px 32px;
-      font-size: 0.82rem;
+      padding: 6px 20px;
+      font-size: 0.78rem;
+      flex-shrink: 0;
+    }
+    .btn-exit-page-fs {
+      display: none;
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      z-index: 1055;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, .28);
+    }
+    body.page-fs-active .toolbar-wrap {
+      display: none !important;
+    }
+    body.page-fs-active .btn-exit-page-fs {
+      display: inline-flex;
+      align-items: center;
+    }
+    @media (min-width: 992px) {
+      html, body {
+        height: 100%;
+        overflow: hidden;
+      }
+      .infographic-canvas {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - 44px);
+        overflow: hidden;
+      }
+      body.page-fs-active .infographic-canvas {
+        height: 100vh;
+      }
+      .infographic-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .main-screen-grid {
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      .col-charts .panel-box {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .col-charts .chart-holder {
+        flex: 1 1 0;
+        min-height: 0;
+      }
+      .col-map .panel-box {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      #nataruMapWrap {
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      .col-side .panel-posko {
+        flex: 1.5 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .col-side .panel-gallery {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .posko-table-scroll,
+      .gallery-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+      }
+    }
+    @media (max-width: 991.98px) {
+      html, body {
+        height: auto;
+        overflow: visible;
+      }
+      .infographic-canvas {
+        height: auto;
+        overflow: visible;
+      }
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .main-screen-grid {
+        display: flex;
+        flex-direction: column;
+      }
+      .chart-holder {
+        height: 210px;
+      }
+      #nataruMap {
+        height: 320px;
+      }
     }
     @media print {
-      @page { size: A4 portrait; margin: 8mm; }
-      body { background: #fff !important; }
+      @page { size: A4 landscape; margin: 6mm; }
+      html, body {
+        background: #fff !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
       .no-print { display: none !important; }
       .infographic-canvas {
+        height: auto !important;
+        overflow: visible !important;
         max-width: 100% !important;
         margin: 0 !important;
         box-shadow: none !important;
         border-radius: 0 !important;
+      }
+      .infographic-body,
+      .main-screen-grid,
+      .posko-table-scroll,
+      .gallery-scroll {
+        height: auto !important;
+        overflow: visible !important;
       }
       .panel-box, .stat-box { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>
 <body>
+  <!-- Floating Exit Fullscreen Button -->
+  <button type="button" id="btnExitPageFs" class="btn btn-dark btn-sm btn-exit-page-fs no-print" onclick="togglePageFullscreen()">
+    <i class="fa-solid fa-compress me-1"></i>Keluar Layar Penuh
+  </button>
+
   <!-- Sticky Action Toolbar (Hidden when printing PDF) -->
-  <div class="toolbar-wrap py-2 px-3 no-print">
-    <div class="container-xl d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div class="toolbar-wrap py-1 px-3 no-print">
+    <div class="container-fluid px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="d-flex align-items-center gap-2">
         <?php if (\App\Core\Auth::check()): ?>
           <a href="<?= e(url('/posko-nataru')) ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Kembali</a>
@@ -161,6 +327,9 @@
         </form>
       </div>
       <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-dark btn-sm" id="btnPageFullscreen" onclick="togglePageFullscreen()">
+          <i class="fa-solid fa-expand me-1"></i>Layar Penuh
+        </button>
         <button type="button" class="btn btn-outline-primary btn-sm" id="btnExportPng" onclick="downloadInfographicPng()">
           <i class="fa-solid fa-image me-1"></i>Download Gambar (PNG)
         </button>
@@ -175,100 +344,84 @@
   <div class="infographic-canvas" id="infographicArea">
     <!-- Hero Header -->
     <div class="hero-banner">
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-        <div>
-          <span class="hero-badge mb-2"><i class="fa-solid fa-kit-medical me-1"></i>LAPORAN INFOGRAFIS POSKO SIAGA</span>
-          <h2 class="fw-bold mb-1">POSKO NATAL &amp; TAHUN BARU (NATARU)</h2>
-          <div class="opacity-90">
-            Palang Merah Indonesia Provinsi Jawa Tengah
-            <?= $cabangFilter !== '' ? ' &bull; <strong>' . e($cabangFilter) . '</strong>' : ' &bull; Rekapitulasi Se-Jawa Tengah' ?>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="hero-badge"><i class="fa-solid fa-kit-medical me-1"></i>INFOGRAFIS POSKO SIAGA</span>
+          <div>
+            <h2 class="fw-bold mb-0" style="font-size:1.2rem;line-height:1.2;">POSKO NATAL &amp; TAHUN BARU (NATARU) — PMI JAWA TENGAH</h2>
+            <div class="opacity-90" style="font-size:0.8rem;">
+              Palang Merah Indonesia Provinsi Jawa Tengah
+              <?= $cabangFilter !== '' ? ' &bull; <strong>' . e($cabangFilter) . '</strong>' : ' &bull; Rekapitulasi Se-Jawa Tengah' ?>
+            </div>
           </div>
         </div>
-        <div class="text-md-end">
-          <div class="small opacity-75">Update Data Terakhir</div>
-          <div class="fw-bold fs-5"><?= e(format_date_id(date('Y-m-d'))) ?></div>
-          <div class="small opacity-90">Pukul <?= date('H:i') ?> WIB</div>
+        <div class="text-md-end" style="line-height:1.25;">
+          <div class="opacity-75" style="font-size:0.72rem;">Update Data Terakhir</div>
+          <div class="fw-bold" style="font-size:0.95rem;"><?= e(format_date_id(date('Y-m-d'))) ?> &bull; <?= date('H:i') ?> WIB</div>
         </div>
       </div>
     </div>
 
-    <div class="p-4">
+    <div class="infographic-body">
       <!-- 6 KPI Cards -->
-      <div class="row g-3 mb-4">
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="stat-box">
-            <div class="stat-lbl">Total Posko</div>
-            <div class="stat-num text-danger mt-1"><?= (int) $stats['total_posko'] ?></div>
-            <div class="small text-muted mt-1">Mandiri: <strong><?= (int) $stats['mandiri'] ?></strong> • Gabung: <strong><?= (int) $stats['gabung'] ?></strong></div>
-          </div>
+      <div class="kpi-grid">
+        <div class="stat-box">
+          <div class="stat-lbl">Total Posko</div>
+          <div class="stat-num text-danger mt-1"><?= (int) $stats['total_posko'] ?></div>
+          <div class="stat-sub mt-1">Mandiri: <strong><?= (int) $stats['mandiri'] ?></strong> • Gabung: <strong><?= (int) $stats['gabung'] ?></strong></div>
         </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="stat-box">
-            <div class="stat-lbl">PMI Kab/Kota</div>
-            <div class="stat-num text-dark mt-1"><?= (int) $stats['total_cabang'] ?></div>
-            <div class="small text-muted mt-1">Wilayah terlibat</div>
-          </div>
+        <div class="stat-box">
+          <div class="stat-lbl">PMI Kab/Kota</div>
+          <div class="stat-num text-dark mt-1"><?= (int) $stats['total_cabang'] ?></div>
+          <div class="stat-sub mt-1">Wilayah terlibat</div>
         </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="stat-box">
-            <div class="stat-lbl">SDM Siaga</div>
-            <div class="stat-num text-primary mt-1"><?= (int) $stats['total_sdm'] ?></div>
-            <div class="small text-muted mt-1">Dokter, Medis, KSR</div>
-          </div>
+        <div class="stat-box">
+          <div class="stat-lbl">SDM Siaga</div>
+          <div class="stat-num text-primary mt-1"><?= (int) $stats['total_sdm'] ?></div>
+          <div class="stat-sub mt-1">Dokter, Medis, KSR</div>
         </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="stat-box">
-            <div class="stat-lbl">Unit Ambulans</div>
-            <div class="stat-num text-success mt-1"><?= (int) $stats['total_ambulan'] ?></div>
-            <div class="small text-muted mt-1">Motor: <strong><?= (int) $stats['total_motor'] ?></strong> • Tenda: <strong><?= (int) $stats['total_tenda'] ?></strong></div>
-          </div>
+        <div class="stat-box">
+          <div class="stat-lbl">Unit Ambulans</div>
+          <div class="stat-num text-success mt-1"><?= (int) $stats['total_ambulan'] ?></div>
+          <div class="stat-sub mt-1">Motor: <strong><?= (int) $stats['total_motor'] ?></strong> • Tenda: <strong><?= (int) $stats['total_tenda'] ?></strong></div>
         </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="stat-box">
-            <div class="stat-lbl">Penerima Manfaat</div>
-            <div class="stat-num text-danger mt-1"><?= (int) $stats['total_beneficiaries'] ?></div>
-            <div class="small text-muted mt-1">Total layanan harian</div>
-          </div>
+        <div class="stat-box">
+          <div class="stat-lbl">Penerima Manfaat</div>
+          <div class="stat-num text-danger mt-1"><?= (int) $stats['total_beneficiaries'] ?></div>
+          <div class="stat-sub mt-1">Total layanan harian</div>
         </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="stat-box">
-            <div class="stat-lbl">Laporan &amp; Foto</div>
-            <div class="stat-num text-info mt-1"><?= (int) $stats['total_updates'] ?></div>
-            <div class="small text-muted mt-1"><?= (int) $stats['total_photos'] ?> foto dokumentasi</div>
-          </div>
+        <div class="stat-box">
+          <div class="stat-lbl">Laporan &amp; Foto</div>
+          <div class="stat-num text-info mt-1"><?= (int) $stats['total_updates'] ?></div>
+          <div class="stat-sub mt-1"><?= (int) $stats['total_photos'] ?> foto dokumentasi</div>
         </div>
       </div>
 
-      <!-- Charts Row -->
-      <div class="row g-3 mb-4">
-        <div class="col-md-4">
+      <!-- Main 3-Column Full-Screen Grid -->
+      <div class="main-screen-grid">
+        <!-- Kolom Kiri: 3 Grafik -->
+        <div class="col-charts">
           <div class="panel-box">
             <div class="panel-title"><i class="fa-solid fa-tent text-danger"></i>Sifat Posko (Mandiri vs Gabung)</div>
-            <div style="height:220px;"><canvas id="chartJenisPosko"></canvas></div>
+            <div class="chart-holder"><canvas id="chartJenisPosko"></canvas></div>
           </div>
-        </div>
-        <div class="col-md-8">
           <div class="panel-box">
-            <div class="panel-title"><i class="fa-solid fa-heart-pulse text-danger"></i>Distribusi Penerima Manfaat per Jenis Layanan</div>
-            <div style="height:220px;"><canvas id="chartLayanan"></canvas></div>
+            <div class="panel-title"><i class="fa-solid fa-heart-pulse text-danger"></i>Penerima Manfaat per Jenis Layanan</div>
+            <div class="chart-holder"><canvas id="chartLayanan"></canvas></div>
           </div>
-        </div>
-      </div>
-
-      <!-- Sebaran Per Cabang + Peta Interaktif -->
-      <div class="row g-3 mb-4">
-        <div class="col-lg-6">
           <div class="panel-box">
             <div class="panel-title"><i class="fa-solid fa-chart-column text-primary"></i>Sebaran Posko &amp; SDM per PMI Cabang</div>
-            <div style="height:300px;"><canvas id="chartCabang"></canvas></div>
+            <div class="chart-holder"><canvas id="chartCabang"></canvas></div>
           </div>
         </div>
-        <div class="col-lg-6">
+
+        <!-- Kolom Tengah: Peta Interaktif -->
+        <div class="col-map">
           <div class="panel-box">
             <div class="panel-title justify-content-between">
               <span><i class="fa-solid fa-map-location-dot text-danger me-1"></i>Peta Jawa Tengah — Titik Posko Nataru (<?= count($mapPoints) ?> titik GPS)</span>
               <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 no-print" onclick="toggleNataruMapFullscreen()">
-                <i class="fa-solid fa-expand me-1"></i>Fullscreen
+                <i class="fa-solid fa-expand me-1"></i>Fullscreen Peta
               </button>
             </div>
             <div id="nataruMapWrap">
@@ -278,82 +431,83 @@
               <div id="nataruMap"></div>
             </div>
             <?php if (empty($mapPoints)): ?>
-              <div class="text-muted mt-1" style="font-size:0.74rem;">
+              <div class="text-muted mt-1" style="font-size:0.72rem;flex-shrink:0;">
                 <i class="fa-solid fa-circle-info me-1"></i>Menampilkan peta wilayah Jawa Tengah. Pin merah otomatis muncul setelah posko mengisi koordinat GPS di form pendataan.
               </div>
             <?php endif; ?>
           </div>
         </div>
-      </div>
 
-      <!-- Tabel Ringkas Daftar Posko -->
-      <div class="panel-box mb-4">
-        <div class="panel-title"><i class="fa-solid fa-list-check text-danger"></i>Daftar Posko Siaga Natal &amp; Tahun Baru (<?= count($rows) ?> Posko)</div>
-        <?php if (empty($rows)): ?>
-          <div class="small text-muted text-center py-3">Belum ada data posko tercatat.</div>
-        <?php else: ?>
-          <div class="table-responsive">
-            <table class="table table-sm table-striped align-middle mb-0" style="font-size:0.86rem;">
-              <thead class="table-light">
-                <tr>
-                  <th>No</th>
-                  <th>PMI &amp; Nama Posko</th>
-                  <th>Lokasi</th>
-                  <th>Operasional</th>
-                  <th>Sifat</th>
-                  <th class="text-center">SDM</th>
-                  <th class="text-center">Ambulan</th>
-                </tr>
-              </thead>
-              <tbody>
-                <?php foreach ($rows as $i => $r): ?>
-                <tr>
-                  <td><?= $i + 1 ?></td>
-                  <td>
-                    <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
-                    <div class="text-muted small"><?= e($r['pmi_cabang']) ?></div>
-                  </td>
-                  <td>
-                    <?= e($r['lokasi']) ?>
-                    <?php $mUrl = \App\Controllers\NataruPoskoController::mapsUrl($r['koordinat'] ?? null); ?>
-                    <?php if ($mUrl !== ''): ?>
-                      <a href="<?= e($mUrl) ?>" target="_blank" rel="noopener" class="ms-1 text-primary small no-print"><i class="fa-solid fa-map-pin"></i> Maps</a>
-                    <?php endif; ?>
-                  </td>
-                  <td class="text-nowrap"><?= e(format_date_id((string) $r['tanggal_mulai'])) ?> – <?= e(format_date_id((string) $r['tanggal_selesai'])) ?></td>
-                  <td>
-                    <?php if ($r['jenis_posko'] === 'gabung'): ?>
-                      <span class="badge bg-info text-dark">Gabung</span>
-                    <?php else: ?>
-                      <span class="badge bg-danger">Mandiri</span>
-                    <?php endif; ?>
-                  </td>
-                  <td class="text-center fw-bold"><?= (int) $r['sdm_total'] ?></td>
-                  <td class="text-center fw-bold text-success"><?= (int) $r['sarpras_ambulan'] ?></td>
-                </tr>
+        <!-- Kolom Kanan: Daftar Posko + Galeri Foto -->
+        <div class="col-side">
+          <div class="panel-box panel-posko">
+            <div class="panel-title"><i class="fa-solid fa-list-check text-danger"></i>Daftar Posko Siaga (<?= count($rows) ?> Posko)</div>
+            <?php if (empty($rows)): ?>
+              <div class="small text-muted text-center py-3">Belum ada data posko tercatat.</div>
+            <?php else: ?>
+              <div class="posko-table-scroll">
+                <table class="table table-sm table-striped align-middle mb-0" style="font-size:0.78rem;">
+                  <thead class="table-light">
+                    <tr>
+                      <th>No</th>
+                      <th>PMI &amp; Nama Posko</th>
+                      <th>Lokasi</th>
+                      <th>Sifat</th>
+                      <th class="text-center">SDM</th>
+                      <th class="text-center">Amb</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($rows as $i => $r): ?>
+                    <tr>
+                      <td><?= $i + 1 ?></td>
+                      <td>
+                        <div class="fw-semibold"><?= e($r['nama_posko']) ?></div>
+                        <div class="text-muted" style="font-size:0.7rem;"><?= e($r['pmi_cabang']) ?> &bull; <?= e(format_date_id((string) $r['tanggal_mulai'])) ?>–<?= e(format_date_id((string) $r['tanggal_selesai'])) ?></div>
+                      </td>
+                      <td>
+                        <?= e($r['lokasi']) ?>
+                        <?php $mUrl = \App\Controllers\NataruPoskoController::mapsUrl($r['koordinat'] ?? null); ?>
+                        <?php if ($mUrl !== ''): ?>
+                          <a href="<?= e($mUrl) ?>" target="_blank" rel="noopener" class="ms-1 text-primary no-print"><i class="fa-solid fa-map-pin"></i></a>
+                        <?php endif; ?>
+                      </td>
+                      <td>
+                        <?php if ($r['jenis_posko'] === 'gabung'): ?>
+                          <span class="badge bg-info text-dark">Gabung</span>
+                        <?php else: ?>
+                          <span class="badge bg-danger">Mandiri</span>
+                        <?php endif; ?>
+                      </td>
+                      <td class="text-center fw-bold"><?= (int) $r['sdm_total'] ?></td>
+                      <td class="text-center fw-bold text-success"><?= (int) $r['sarpras_ambulan'] ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+            <?php endif; ?>
+          </div>
+
+          <?php if (!empty($gallery)): ?>
+          <div class="panel-box panel-gallery">
+            <div class="panel-title"><i class="fa-solid fa-images text-danger"></i>Dokumentasi Foto Kegiatan (<?= count($gallery) ?>)</div>
+            <div class="gallery-scroll">
+              <div class="row g-2">
+                <?php foreach ($gallery as $g): ?>
+                <div class="col-4">
+                  <a href="<?= e($g['url']) ?>" target="_blank" rel="noopener" class="text-decoration-none text-dark">
+                    <img src="<?= e($g['url']) ?>" alt="<?= e($g['caption']) ?>" class="gallery-img mb-1">
+                    <div class="text-muted text-truncate" style="font-size:0.68rem;" title="<?= e($g['caption']) ?>"><?= e($g['caption']) ?></div>
+                  </a>
+                </div>
                 <?php endforeach; ?>
-              </tbody>
-            </table>
+              </div>
+            </div>
           </div>
-        <?php endif; ?>
-      </div>
-
-      <!-- Galeri Foto Dokumentasi -->
-      <?php if (!empty($gallery)): ?>
-      <div class="panel-box">
-        <div class="panel-title"><i class="fa-solid fa-images text-danger"></i>Dokumentasi Foto Posko &amp; Kegiatan Lapangan</div>
-        <div class="row g-3">
-          <?php foreach ($gallery as $g): ?>
-          <div class="col-6 col-md-4 col-lg-3">
-            <a href="<?= e($g['url']) ?>" target="_blank" rel="noopener" class="text-decoration-none text-dark">
-              <img src="<?= e($g['url']) ?>" alt="<?= e($g['caption']) ?>" class="gallery-img mb-1">
-              <div class="small text-muted" style="font-size:0.74rem;"><?= e(mb_strimwidth($g['caption'], 0, 55, '...')) ?></div>
-            </a>
-          </div>
-          <?php endforeach; ?>
+          <?php endif; ?>
         </div>
       </div>
-      <?php endif; ?>
     </div>
 
     <!-- Footer Resmi -->
@@ -379,14 +533,23 @@
           borderWidth: 0
         }]
       },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'right',
+            labels: { boxWidth: 10, font: { size: 10 } }
+          }
+        }
+      }
     });
 
     // 2. Chart Penerima Manfaat per Jenis Layanan
     new Chart(document.getElementById('chartLayanan'), {
       type: 'bar',
       data: {
-        labels: ['Pertolongan Pertama (PP)', 'Rujukan Ambulans', 'Cek Tensi / Kesehatan', 'Istirahat / Singgah', 'Layanan Lainnya'],
+        labels: ['Pertolongan Pertama', 'Rujukan Ambulans', 'Cek Tensi / Kes', 'Istirahat / Singgah', 'Layanan Lainnya'],
         datasets: [{
           label: 'Jumlah Penerima Manfaat',
           data: [
@@ -405,7 +568,10 @@
         responsive: true,
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
-        scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+        scales: {
+          x: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } },
+          y: { ticks: { font: { size: 10 } } }
+        }
       }
     });
 
@@ -425,7 +591,13 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        plugins: {
+          legend: { labels: { boxWidth: 10, font: { size: 10 } } }
+        },
+        scales: {
+          x: { ticks: { font: { size: 9 } } },
+          y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } }
+        }
       }
     });
 
@@ -461,14 +633,70 @@
     }
 
     document.addEventListener('fullscreenchange', function () {
-      var isFs = !!document.fullscreenElement;
-      var btn = document.getElementById('btnMapFsOverlay');
-      if (btn) btn.innerHTML = isFs ? '<i class="fa-solid fa-compress me-1"></i>Keluar Fullscreen' : '<i class="fa-solid fa-expand"></i>';
+      var fsEl = document.fullscreenElement;
+      var wrap = document.getElementById('nataruMapWrap');
+      var isMapFs = (fsEl === wrap);
+      var btnMap = document.getElementById('btnMapFsOverlay');
+      if (btnMap) btnMap.innerHTML = isMapFs ? '<i class="fa-solid fa-compress me-1"></i>Keluar Fullscreen' : '<i class="fa-solid fa-expand"></i>';
+
+      var isPageFs = (fsEl === document.documentElement);
+      if (isPageFs) {
+        document.body.classList.add('page-fs-active');
+      } else if (!fsEl) {
+        document.body.classList.remove('page-fs-active');
+      }
+      updatePageFsButtonState();
+
       if (window._nataruMap) {
         setTimeout(function () { window._nataruMap.invalidateSize(); }, 200);
       }
     });
+
+    window.addEventListener('resize', function () {
+      if (window._nataruMap) {
+        setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+      }
+    });
   });
+
+  function updatePageFsButtonState() {
+    var active = document.body.classList.contains('page-fs-active') || document.fullscreenElement === document.documentElement;
+    var btn = document.getElementById('btnPageFullscreen');
+    if (btn) {
+      btn.innerHTML = active
+        ? '<i class="fa-solid fa-compress me-1"></i>Keluar Layar Penuh'
+        : '<i class="fa-solid fa-expand me-1"></i>Layar Penuh';
+    }
+  }
+
+  function togglePageFullscreen() {
+    if (document.fullscreenElement === document.documentElement) {
+      document.exitFullscreen();
+      return;
+    }
+    if (document.body.classList.contains('page-fs-active')) {
+      document.body.classList.remove('page-fs-active');
+      updatePageFsButtonState();
+      if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+      return;
+    }
+
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().then(function () {
+        document.body.classList.add('page-fs-active');
+        updatePageFsButtonState();
+        if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 200);
+      }).catch(function () {
+        document.body.classList.add('page-fs-active');
+        updatePageFsButtonState();
+        if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+      });
+    } else {
+      document.body.classList.add('page-fs-active');
+      updatePageFsButtonState();
+      if (window._nataruMap) setTimeout(function () { window._nataruMap.invalidateSize(); }, 150);
+    }
+  }
 
   function toggleNataruMapFullscreen() {
     var wrap = document.getElementById('nataruMapWrap');
