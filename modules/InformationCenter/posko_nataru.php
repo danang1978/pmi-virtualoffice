@@ -380,6 +380,7 @@
                 </td>
                 <td class="text-end text-nowrap">
                   <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" title="Salin Link Update Harian khusus posko ini" onclick="navigator.clipboard.writeText('<?= e($poskoUpdLink) ?>'); this.innerHTML='<i class=\'fa-solid fa-check\'></i>'; setTimeout(()=>this.innerHTML='<i class=\'fa-solid fa-link\'></i>', 1800);"><i class="fa-solid fa-link"></i></button>
+                  <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 me-1" title="Edit Data Posko" data-posko="<?= e(json_encode($r, JSON_UNESCAPED_UNICODE)) ?>" onclick="openEditPoskoModal(this)"><i class="fa-solid fa-pen-to-square"></i></button>
                   <form method="POST" action="<?= e(url('/posko-nataru/' . $r['id'] . '/delete')) ?>" class="d-inline" onsubmit="return confirm('Hapus data posko ini?');">
                     <?= csrf_field() ?>
                     <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Hapus"><i class="fa-solid fa-trash"></i></button>
@@ -546,7 +547,206 @@
   </div>
 </div>
 
+<!-- Modal Edit Data Posko Nataru -->
+<div class="modal fade" id="modalEditPosko" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form method="POST" action="" enctype="multipart/form-data" id="formEditPosko" class="modal-content">
+      <?= csrf_field() ?>
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold"><i class="fa-solid fa-pen-to-square text-warning me-2"></i>Edit Data Posko Nataru</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">PMI Cabang / Provinsi *</label>
+            <select name="pmi_cabang" id="editPmiCabang" class="form-select form-select-sm" required>
+              <?php foreach ($cabangList as $cab): ?>
+                <option value="<?= e($cab) ?>"><?= e($cab) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Nama Posko *</label>
+            <input type="text" name="nama_posko" id="editNamaPosko" class="form-control form-control-sm" required>
+          </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Lokasi Lengkap Posko *</label>
+            <input type="text" name="lokasi" id="editLokasi" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Jam Operasional</label>
+            <input type="text" name="jam_operasional" id="editJamOperasional" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Pola Shift</label>
+            <select name="shift_info" id="editShiftInfo" class="form-select form-select-sm">
+              <option value="2 Shift (Pagi & Malam)">2 Shift (Pagi &amp; Malam)</option>
+              <option value="3 Shift (Pagi, Siang, Malam)">3 Shift (Pagi, Siang, Malam)</option>
+              <option value="1 Shift (Harian / Penuh)">1 Shift (Harian / Penuh)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mb-2">
+          <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-location-crosshairs text-danger me-1"></i>Koordinat Lokasi / Link Google Maps</label>
+          <div class="input-group input-group-sm">
+            <input type="text" name="koordinat" id="editKoordinat" class="form-control" placeholder="cth: -7.030166, 110.455333">
+            <button type="button" class="btn btn-outline-primary" onclick="ambilGpsKoordinat('editKoordinat', this)"><i class="fa-solid fa-location-dot me-1"></i>Ambil GPS</button>
+          </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Tanggal Mulai *</label>
+            <input type="date" name="tanggal_mulai" id="editTanggalMulai" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Tanggal Selesai *</label>
+            <input type="date" name="tanggal_selesai" id="editTanggalSelesai" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Sifat Posko *</label>
+            <select name="jenis_posko" id="editJenisPosko" class="form-select form-select-sm" onchange="document.getElementById('editInstansiGabungWrap').style.display = this.value === 'gabung' ? 'block' : 'none';">
+              <option value="mandiri">Mandiri (PMI)</option>
+              <option value="gabung">Gabung (Lintas Instansi)</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Status Posko</label>
+            <select name="status" id="editStatusPosko" class="form-select form-select-sm">
+              <option value="aktif">Aktif</option>
+              <option value="rencana">Rencana</option>
+              <option value="selesai">Selesai</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mb-2" id="editInstansiGabungWrap" style="display:none;">
+          <label class="form-label small fw-semibold mb-1">Gabung Dengan Instansi Apa Saja?</label>
+          <input type="text" name="instansi_gabung" id="editInstansiGabung" class="form-control form-control-sm" placeholder="cth: Polri, TNI, Dishub, Dinkes, BPBD">
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Jumlah SDM Siaga *</label>
+            <input type="number" min="0" name="sdm_total" id="editSdmTotal" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-8">
+            <label class="form-label small fw-semibold mb-1">Rincian SDM</label>
+            <input type="text" name="sdm_rincian" id="editSdmRincian" class="form-control form-control-sm">
+          </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-4">
+            <label class="form-label small fw-semibold mb-1">Unit Ambulans</label>
+            <input type="number" min="0" name="sarpras_ambulan" id="editSarprasAmbulan" class="form-control form-control-sm">
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-semibold mb-1">Motor Respon</label>
+            <input type="number" min="0" name="sarpras_motor" id="editSarprasMotor" class="form-control form-control-sm">
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-semibold mb-1">Tenda Posko</label>
+            <input type="number" min="0" name="sarpras_tenda" id="editSarprasTenda" class="form-control form-control-sm">
+          </div>
+        </div>
+
+        <div class="mb-2">
+          <label class="form-label small fw-semibold mb-1">Sarpras Lainnya</label>
+          <input type="text" name="sarpras_lainnya" id="editSarprasLainnya" class="form-control form-control-sm">
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Nama PIC / Koordinator</label>
+            <input type="text" name="pic_nama" id="editPicNama" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">No. HP / WA PIC</label>
+            <input type="text" name="pic_hp" id="editPicHp" class="form-control form-control-sm">
+          </div>
+        </div>
+
+        <div class="mb-2">
+          <label class="form-label small fw-semibold mb-1">Keterangan (opsional)</label>
+          <textarea name="keterangan" id="editKeterangan" rows="2" class="form-control form-control-sm"></textarea>
+        </div>
+
+        <div class="mb-1">
+          <label class="form-label small fw-semibold mb-1"><i class="fa-solid fa-camera text-danger me-1"></i>Ganti Foto Posko Tampak Depan (opsional)</label>
+          <input type="file" name="foto_depan" class="form-control form-control-sm" accept="image/*">
+          <div id="editFotoPreview" class="mt-2"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+        <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Perubahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
+function openEditPoskoModal(btn) {
+  var raw = btn.getAttribute('data-posko');
+  if (!raw) return;
+  var d = JSON.parse(raw);
+  var form = document.getElementById('formEditPosko');
+  form.action = '<?= e(url('/posko-nataru/')) ?>' + d.id + '/update';
+
+  document.getElementById('editPmiCabang').value = d.pmi_cabang || 'PMI Provinsi Jawa Tengah';
+  document.getElementById('editNamaPosko').value = d.nama_posko || '';
+  document.getElementById('editLokasi').value = d.lokasi || '';
+  document.getElementById('editKoordinat').value = d.koordinat || '';
+  document.getElementById('editTanggalMulai').value = d.tanggal_mulai || '';
+  document.getElementById('editTanggalSelesai').value = d.tanggal_selesai || '';
+  document.getElementById('editJamOperasional').value = d.jam_operasional || '24 Jam';
+
+  var shiftSel = document.getElementById('editShiftInfo');
+  var shiftVal = d.shift_info || '2 Shift (Pagi & Malam)';
+  var hasOpt = Array.prototype.some.call(shiftSel.options, function (o) { return o.value === shiftVal; });
+  if (!hasOpt && shiftVal) {
+    var opt = document.createElement('option');
+    opt.value = shiftVal;
+    opt.textContent = shiftVal;
+    shiftSel.appendChild(opt);
+  }
+  shiftSel.value = shiftVal;
+
+  var jenis = d.jenis_posko === 'gabung' ? 'gabung' : 'mandiri';
+  document.getElementById('editJenisPosko').value = jenis;
+  document.getElementById('editInstansiGabungWrap').style.display = jenis === 'gabung' ? 'block' : 'none';
+  document.getElementById('editInstansiGabung').value = d.instansi_gabung || '';
+  document.getElementById('editStatusPosko').value = d.status || 'aktif';
+
+  document.getElementById('editSdmTotal').value = d.sdm_total ?? 0;
+  document.getElementById('editSdmRincian').value = d.sdm_rincian || '';
+  document.getElementById('editSarprasAmbulan').value = d.sarpras_ambulan ?? 0;
+  document.getElementById('editSarprasMotor').value = d.sarpras_motor ?? 0;
+  document.getElementById('editSarprasTenda').value = d.sarpras_tenda ?? 0;
+  document.getElementById('editSarprasLainnya').value = d.sarpras_lainnya || '';
+  document.getElementById('editPicNama').value = d.pic_nama || '';
+  document.getElementById('editPicHp').value = d.pic_hp || '';
+  document.getElementById('editKeterangan').value = d.keterangan || '';
+
+  var prev = document.getElementById('editFotoPreview');
+  if (d.foto_depan) {
+    var imgUrl = '<?= e(url('/')) ?>' + String(d.foto_depan).replace(/^\/+/, '');
+    prev.innerHTML = '<div class="small text-muted mb-1">Foto saat ini:</div><a href="' + imgUrl + '" target="_blank" rel="noopener"><img src="' + imgUrl + '" alt="Foto Posko" style="max-height:90px;border-radius:8px;border:1px solid #cbd5e1;"></a>';
+  } else {
+    prev.innerHTML = '';
+  }
+
+  if (window.bootstrap) {
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditPosko')).show();
+  }
+}
+
 function ambilGpsKoordinat(inputId, btn) {
   if (!navigator.geolocation) {
     alert('Browser tidak mendukung GPS. Silakan ketik koordinat manual atau tempel link Google Maps.');

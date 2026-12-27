@@ -230,6 +230,10 @@ final class NataruPoskoController
             flash('error', 'Nama Posko dan Lokasi wajib diisi.');
             Response::redirect('/posko-nataru');
         }
+        $frontPhoto = $this->uploadSingleFrontPhoto($request->files);
+        if ($frontPhoto !== null) {
+            $data['foto_depan'] = $frontPhoto;
+        }
         Database::update('nataru_posko', $data, 'id = ?', [$id]);
         AuditLogger::log('nataru_posko_updated', 'information_center', 'nataru_posko', (string) $id, "Update Posko Nataru: {$data['nama_posko']}");
         flash('success', "Data Posko \"{$data['nama_posko']}\" berhasil diperbarui.");
