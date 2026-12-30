@@ -660,9 +660,22 @@ final class EofficeOpsService
      */
     public static function getTodayAttendance(?string $personName = null): array
     {
+        $emptyResult = static fn(bool $connected, ?string $table = null): array => [
+            'connected' => $connected,
+            'table' => $table,
+            'rows' => [],
+            'dl' => [],
+            'cuti' => [],
+            'izin' => [],
+            'sakit' => [],
+            'other' => [],
+            'leaves' => [],
+            'absent' => [],
+        ];
+
         $ePdo = self::connectEoffice();
         if (!$ePdo) {
-            return ['connected' => false, 'rows' => []];
+            return $emptyResult(false);
         }
 
         $allTables = $ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
@@ -682,7 +695,7 @@ final class EofficeOpsService
             }
         }
         if ($attTable === null) {
-            return ['connected' => true, 'table' => null, 'rows' => []];
+            return $emptyResult(true, null);
         }
 
         $cols = array_flip($ePdo->query("SHOW COLUMNS FROM `{$attTable}`")->fetchAll(PDO::FETCH_COLUMN));
@@ -727,13 +740,14 @@ final class EofficeOpsService
             $inCol = isset($cols['check_in']) ? 'a.check_in' : (isset($cols['clock_in']) ? 'a.clock_in' : (isset($cols['jam_masuk']) ? 'a.jam_masuk' : (isset($cols['time_in']) ? 'a.time_in' : 'NULL')));
             $outCol = isset($cols['check_out']) ? 'a.check_out' : (isset($cols['clock_out']) ? 'a.clock_out' : (isset($cols['jam_pulang']) ? 'a.jam_pulang' : (isset($cols['time_out']) ? 'a.time_out' : 'NULL')));
             $statCol = isset($cols['status']) ? 'a.status' : "'Hadir'";
+            $uidCol = isset($cols['user_id']) ? 'a.user_id' : '0';
             $where = "DATE({$dateCol}) = CURDATE()";
             $params = [];
             if ($personName !== null && trim($personName) !== '') {
                 $where .= " AND {$nameCol} LIKE ?";
                 $params[] = '%' . trim($personName) . '%';
             }
-            $sql = "SELECT {$nameCol} AS emp_name, {$inCol} AS check_in, {$outCol} AS check_out, {$statCol} AS status
+            $sql = "SELECT {$uidCol} AS user_id, {$nameCol} AS emp_name, {$inCol} AS check_in, {$outCol} AS check_out, {$statCol} AS status
                     FROM `{$attTable}` a {$joinSql}
                     WHERE {$where}
                     ORDER BY {$inCol} ASC LIMIT 100";
@@ -744,6 +758,11 @@ final class EofficeOpsService
             $stmt->execute($params);
             $rawPresent = $stmt->fetchAll() ?: [];
 
+            $normName = static fn(string $s): string => preg_replace('/\s+/', ' ', mb_strtolower(trim($s))) ?? '';
+            $humanizeLabel = static fn(string $s, string $fallback): string => trim($s) !== ''
+                ? ucwords(str_replace(['_', '-'], ' ', strtolower(trim($s))))
+                : $fallback;
+
             // Fetch today's Dinas Luar details (destination & event_name) from business_trips
             $todayTrips = self::getBusinessTrips('today', 50);
             $tripByUid = [];
@@ -751,7 +770,7 @@ final class EofficeOpsService
             foreach (($todayTrips['today'] ?? []) as $tr) {
                 foreach (($tr['members'] ?? []) as $mem) {
                     $mUid = (int) ($mem['user_id'] ?? 0);
-                    $mName = mb_strtolower(trim((string) ($mem['name'] ?? '')));
+                    $mName = $normName((string) ($mem['name'] ?? ''));
                     if ($mUid > 0 && !isset($tripByUid[$mUid])) {
                         $tripByUid[$mUid] = $tr;
                     }
@@ -761,19 +780,30 @@ final class EofficeOpsService
                 }
             }
 
-            // Separate Dinas Luar (DL) from regular Hadir
+            // Separate Dinas Luar (DL), Cuti, Izin, Sakit, and Lainnya from regular Hadir
             $presentRows = [];
             $dlRows = [];
+            $cutiRows = [];
+            $izinRows = [];
+            $sakitRows = [];
+            $otherRows = [];
             $allAccountedNames = [];
+            $allAccountedUids = [];
             $dlSeenNames = [];
+
             foreach ($rawPresent as $pr) {
-                $k = mb_strtolower(trim((string) ($pr['emp_name'] ?? '')));
+                $k = $normName((string) ($pr['emp_name'] ?? ''));
                 $uid = (int) ($pr['user_id'] ?? 0);
                 if ($k !== '') {
                     $allAccountedNames[$k] = true;
                 }
+                if ($uid > 0) {
+                    $allAccountedUids[$uid] = true;
+                }
+
                 $stStr = trim((string) ($pr['status'] ?? ''));
                 $combinedFlags = trim($stStr . ' ' . (string) ($pr['types_raw'] ?? '') . ' ' . (string) ($pr['statuses_raw'] ?? ''));
+
                 if (preg_match('/\b(dl|dinas[\s_\-]*luar)\b/i', $combinedFlags)) {
                     $pr['status'] = 'Dinas Luar (DL)';
                     $tr = ($uid > 0 && isset($tripByUid[$uid])) ? $tripByUid[$uid] : ($tripByName[$k] ?? null);
@@ -786,26 +816,59 @@ final class EofficeOpsService
                     if ($k !== '') {
                         $dlSeenNames[$k] = true;
                     }
+                } elseif (preg_match('/\b(sakit|sick)\b/i', $combinedFlags)) {
+                    $sakitRows[] = array_merge($pr, [
+                        'category' => 'sakit',
+                        'label' => 'Sakit',
+                        'reason' => '',
+                        'status' => 'Sakit',
+                    ]);
+                } elseif (preg_match('/\b(cuti|leave)\b/i', $combinedFlags)) {
+                    $cutiRows[] = array_merge($pr, [
+                        'category' => 'cuti',
+                        'label' => 'Cuti',
+                        'reason' => '',
+                        'status' => 'Cuti',
+                    ]);
+                } elseif (preg_match('/\b(izin|ijin|permit)\b/i', $combinedFlags)) {
+                    $izinRows[] = array_merge($pr, [
+                        'category' => 'izin',
+                        'label' => 'Izin',
+                        'reason' => '',
+                        'status' => 'Izin',
+                    ]);
+                } elseif (preg_match('/\b(wfh|wfa|libur|off|diklat|pelatihan|tugas)\b/i', $combinedFlags)) {
+                    $lbl = $stStr !== '' ? $stStr : 'Lainnya';
+                    $otherRows[] = array_merge($pr, [
+                        'category' => 'other',
+                        'label' => $lbl,
+                        'reason' => '',
+                        'status' => $lbl,
+                    ]);
                 } else {
                     $presentRows[] = $pr;
                 }
             }
 
-            // Also include approved business_trips members for today who haven't been logged in attendances yet
+            // Include approved business_trips members for today who haven't been logged in attendances yet
             foreach (($todayTrips['today'] ?? []) as $tr) {
                 foreach (($tr['members'] ?? []) as $mem) {
+                    $mUid = (int) ($mem['user_id'] ?? 0);
                     $mNameRaw = trim((string) ($mem['name'] ?? ''));
-                    $mKey = mb_strtolower($mNameRaw);
-                    if ($mKey === '' || isset($allAccountedNames[$mKey]) || isset($dlSeenNames[$mKey])) {
+                    $mKey = $normName($mNameRaw);
+                    if ($mKey === '' || isset($allAccountedNames[$mKey]) || isset($dlSeenNames[$mKey]) || ($mUid > 0 && isset($allAccountedUids[$mUid]))) {
                         continue;
                     }
-                    if ($personName !== null && trim($personName) !== '' && !str_contains($mKey, mb_strtolower(trim($personName)))) {
+                    if ($personName !== null && trim($personName) !== '' && !str_contains($mKey, $normName($personName))) {
                         continue;
                     }
                     $allAccountedNames[$mKey] = true;
+                    if ($mUid > 0) {
+                        $allAccountedUids[$mUid] = true;
+                    }
                     $dlSeenNames[$mKey] = true;
                     $dlRows[] = [
-                        'user_id' => (int) ($mem['user_id'] ?? 0),
+                        'user_id' => $mUid,
                         'emp_name' => $mNameRaw,
                         'check_in' => null,
                         'check_out' => null,
@@ -819,7 +882,117 @@ final class EofficeOpsService
                 }
             }
 
-            // Compute active Staf/Pegawai who have NOT checked in today (excluding both Hadir and DL)
+            // Query E-Office `leaves` table for today (Cuti, Izin, Sakit, dll)
+            if (in_array('leaves', $allTables, true)) {
+                $leaveCols = array_flip($ePdo->query('SHOW COLUMNS FROM `leaves`')->fetchAll(PDO::FETCH_COLUMN));
+                $lTypeExpr = isset($leaveCols['leave_type']) ? 'l.leave_type' : "''";
+                $lCutiExpr = isset($leaveCols['cuti_type']) ? 'l.cuti_type' : "''";
+                $lPermitExpr = isset($leaveCols['permit_category']) ? 'l.permit_category' : "''";
+                $lReasonExpr = isset($leaveCols['reason']) ? 'l.reason' : "''";
+                $lStartExpr = isset($leaveCols['start_date']) ? 'l.start_date' : 'CURDATE()';
+                $lEndExpr = isset($leaveCols['end_date']) ? 'COALESCE(l.end_date, l.start_date)' : $lStartExpr;
+                $lStatusExpr = isset($leaveCols['status']) ? 'l.status' : "'approved'";
+
+                $lJoin = in_array('users', $allTables, true) ? 'LEFT JOIN users u ON l.user_id = u.id' : '';
+                $lNameCol = in_array('users', $allTables, true) ? "COALESCE(NULLIF(u.fullname,''), u.username)" : "''";
+                $lWhere = "CURDATE() BETWEEN {$lStartExpr} AND {$lEndExpr}
+                           AND COALESCE(LOWER({$lStatusExpr}), '') NOT IN ('rejected', 'cancelled', 'ditolak', 'dibatalkan', 'draft')";
+                $lParams = [];
+                if ($personName !== null && trim($personName) !== '') {
+                    $lWhere .= " AND {$lNameCol} LIKE ?";
+                    $lParams[] = '%' . trim($personName) . '%';
+                }
+
+                $lSql = "SELECT l.user_id, {$lNameCol} AS emp_name,
+                                {$lTypeExpr} AS leave_type, {$lCutiExpr} AS cuti_type,
+                                {$lPermitExpr} AS permit_category, {$lReasonExpr} AS reason,
+                                {$lStartExpr} AS start_date, {$lEndExpr} AS end_date,
+                                {$lStatusExpr} AS approval_status
+                         FROM `leaves` l {$lJoin}
+                         WHERE {$lWhere}
+                         ORDER BY l.id DESC";
+                $lStmt = $ePdo->prepare($lSql);
+                $lStmt->execute($lParams);
+                $leaveRowsRaw = $lStmt->fetchAll() ?: [];
+
+                foreach ($leaveRowsRaw as $lr) {
+                    $lUid = (int) ($lr['user_id'] ?? 0);
+                    $lNameRaw = trim((string) ($lr['emp_name'] ?? ''));
+                    $lKey = $normName($lNameRaw);
+                    if ($lKey === '' || isset($allAccountedNames[$lKey]) || ($lUid > 0 && isset($allAccountedUids[$lUid]))) {
+                        continue;
+                    }
+
+                    $leaveType = strtolower(trim((string) ($lr['leave_type'] ?? '')));
+                    $cutiType = strtolower(trim((string) ($lr['cuti_type'] ?? '')));
+                    $permitCat = strtolower(trim((string) ($lr['permit_category'] ?? '')));
+                    $reason = trim((string) ($lr['reason'] ?? ''));
+                    $combinedLeave = trim($leaveType . ' ' . $permitCat . ' ' . $cutiType);
+
+                    $allAccountedNames[$lKey] = true;
+                    if ($lUid > 0) {
+                        $allAccountedUids[$lUid] = true;
+                    }
+
+                    if (preg_match('/\b(dl|dinas[\s_\-]*luar)\b/i', $leaveType)) {
+                        $dlRows[] = [
+                            'user_id' => $lUid,
+                            'emp_name' => $lNameRaw,
+                            'check_in' => null,
+                            'check_out' => null,
+                            'status' => 'Dinas Luar (DL)',
+                            'destination' => '',
+                            'event_name' => $reason,
+                            'nomor_st' => '',
+                            'start_date' => (string) ($lr['start_date'] ?? ''),
+                            'end_date' => (string) ($lr['end_date'] ?? ''),
+                        ];
+                        continue;
+                    }
+
+                    $baseLeave = [
+                        'user_id' => $lUid,
+                        'emp_name' => $lNameRaw,
+                        'check_in' => null,
+                        'check_out' => null,
+                        'reason' => $reason,
+                        'start_date' => (string) ($lr['start_date'] ?? ''),
+                        'end_date' => (string) ($lr['end_date'] ?? ''),
+                        'approval_status' => (string) ($lr['approval_status'] ?? ''),
+                    ];
+
+                    if (preg_match('/sakit|sick/i', $combinedLeave)) {
+                        $sakitRows[] = array_merge($baseLeave, [
+                            'category' => 'sakit',
+                            'label' => 'Sakit',
+                            'status' => 'Sakit',
+                        ]);
+                    } elseif (preg_match('/cuti/i', $leaveType) || ($cutiType !== '' && !preg_match('/izin|ijin/i', $leaveType))) {
+                        $lbl = $humanizeLabel($cutiType, 'Cuti');
+                        $cutiRows[] = array_merge($baseLeave, [
+                            'category' => 'cuti',
+                            'label' => $lbl,
+                            'status' => $lbl,
+                        ]);
+                    } elseif (preg_match('/izin|ijin|permit/i', $leaveType . ' ' . $permitCat)) {
+                        $lbl = $humanizeLabel($permitCat, 'Izin');
+                        $izinRows[] = array_merge($baseLeave, [
+                            'category' => 'izin',
+                            'label' => $lbl,
+                            'status' => $lbl,
+                        ]);
+                    } else {
+                        $lbl = $humanizeLabel($leaveType, 'Lainnya');
+                        $otherRows[] = array_merge($baseLeave, [
+                            'category' => 'other',
+                            'label' => $lbl,
+                            'status' => $lbl,
+                        ]);
+                    }
+                }
+            }
+
+            // Compute active Staf/Pegawai who have NOT checked in today (excluding Hadir, DL, Cuti, Izin, Sakit, Lainnya)
             $absentRows = [];
             if ($personName === null) {
                 $activeStaff = Database::fetchAll(
@@ -829,16 +1002,27 @@ final class EofficeOpsService
                      ORDER BY name ASC"
                 );
                 foreach ($activeStaff as $st) {
-                    $k = mb_strtolower(trim((string) $st['name']));
+                    $k = $normName((string) $st['name']);
                     if (!isset($allAccountedNames[$k])) {
                         $absentRows[] = $st;
                     }
                 }
             }
 
-            return ['connected' => true, 'table' => $attTable, 'rows' => $presentRows, 'dl' => $dlRows, 'absent' => $absentRows];
+            return [
+                'connected' => true,
+                'table' => $attTable,
+                'rows' => $presentRows,
+                'dl' => $dlRows,
+                'cuti' => $cutiRows,
+                'izin' => $izinRows,
+                'sakit' => $sakitRows,
+                'other' => $otherRows,
+                'leaves' => array_merge($cutiRows, $izinRows, $sakitRows, $otherRows),
+                'absent' => $absentRows,
+            ];
         } catch (\Throwable) {
-            return ['connected' => true, 'table' => $attTable, 'rows' => [], 'dl' => [], 'absent' => []];
+            return $emptyResult(true, $attTable);
         }
     }
 
@@ -2045,6 +2229,10 @@ final class EofficeOpsService
 
         $rows = $att['rows'] ?? [];
         $dlRows = $att['dl'] ?? [];
+        $cutiRows = $att['cuti'] ?? [];
+        $izinRows = $att['izin'] ?? [];
+        $sakitRows = $att['sakit'] ?? [];
+        $otherRows = $att['other'] ?? [];
         $absent = $att['absent'] ?? [];
 
         $fmtTime = static function ($raw): string {
@@ -2055,9 +2243,21 @@ final class EofficeOpsService
             return preg_match('/(\d{2}:\d{2})/', $s, $m) ? $m[1] : $s;
         };
 
+        $summaryParts = [
+            "✅ Hadir: *" . count($rows) . "*",
+            "🧳 DL: *" . count($dlRows) . "*",
+            "🏖️ Cuti: *" . count($cutiRows) . "*",
+            "📝 Izin: *" . count($izinRows) . "*",
+            "🤒 Sakit: *" . count($sakitRows) . "*",
+        ];
+        if (!empty($otherRows)) {
+            $summaryParts[] = "📌 Lainnya: *" . count($otherRows) . "*";
+        }
+        $summaryParts[] = "⚠️ Belum Presensi: *" . count($absent) . "*";
+
         $out = "🕒 *REKAP PRESENSI PEGAWAI — PMI JATENG*\n"
             . "📅 _{$tgl} • Pukul {$jamNow} WIB_\n"
-            . "✅ Hadir di Kantor: *" . count($rows) . "* | 🧳 Dinas Luar (DL): *" . count($dlRows) . "* | ⚠️ Belum Presensi: *" . count($absent) . "*\n\n";
+            . implode(' | ', $summaryParts) . "\n\n";
 
         if (!empty($rows)) {
             $pLines = [];
@@ -2088,6 +2288,31 @@ final class EofficeOpsService
             }
             $out .= "\n\n*🧳 Dinas Luar / DL (" . count($dlRows) . " orang):*\n" . implode("\n", $dLines);
         }
+
+        $formatLeaveSection = static function (string $title, array $items): string {
+            if (empty($items)) {
+                return '';
+            }
+            $lines = [];
+            foreach ($items as $i => $item) {
+                $line = ($i + 1) . ". *{$item['emp_name']}*";
+                $lbl = trim((string) ($item['label'] ?? ''));
+                $rsn = trim((string) ($item['reason'] ?? ''));
+                if ($lbl !== '') {
+                    $line .= " — {$lbl}";
+                }
+                if ($rsn !== '') {
+                    $line .= " ({$rsn})";
+                }
+                $lines[] = $line;
+            }
+            return "\n\n*{$title} (" . count($items) . " orang):*\n" . implode("\n", $lines);
+        };
+
+        $out .= $formatLeaveSection('🏖️ Cuti', $cutiRows);
+        $out .= $formatLeaveSection('📝 Izin', $izinRows);
+        $out .= $formatLeaveSection('🤒 Sakit', $sakitRows);
+        $out .= $formatLeaveSection('📌 Keterangan Lainnya', $otherRows);
 
         if (!empty($absent)) {
             $aLines = array_map(
@@ -2917,6 +3142,11 @@ final class EofficeOpsService
             }
             $rows = $att['rows'] ?? [];
             $dlRows = $att['dl'] ?? [];
+            $cutiRows = $att['cuti'] ?? [];
+            $izinRows = $att['izin'] ?? [];
+            $sakitRows = $att['sakit'] ?? [];
+            $otherRows = $att['other'] ?? [];
+            $leaveRows = $att['leaves'] ?? [];
             $absent = $att['absent'] ?? [];
 
             $fmtTime = function ($raw): string {
@@ -2933,7 +3163,7 @@ final class EofficeOpsService
             // 2. Khusus daftar Tidak / Belum Presensi
             if ($askAbsentOnly && !$askSelf) {
                 if (empty($absent)) {
-                    return "✅ *Semua Pegawai Aktif Sudah Presensi / DL Hari Ini ({$tgl})!*";
+                    return "✅ *Semua Pegawai Aktif Sudah Presensi / DL / Cuti / Izin Hari Ini ({$tgl})!*";
                 }
                 $aLines = array_map(
                     fn($a, $i) => ($i + 1) . ". *{$a['name']}*" . (!empty($a['position']) ? " ({$a['position']})" : ''),
@@ -2947,9 +3177,19 @@ final class EofficeOpsService
 
             // 3. Presensi pribadi ("presensi saya")
             if ($filterName !== null) {
-                $selfRow = $rows[0] ?? ($dlRows[0] ?? null);
+                $selfRow = $rows[0] ?? ($dlRows[0] ?? ($leaveRows[0] ?? null));
                 if (!$selfRow) {
                     return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\nBelum tercatat presensi masuk hari ini.\n🔗 " . self::EOFFICE_URL;
+                }
+                if (!empty($selfRow['category'])) {
+                    $periode = !empty($selfRow['start_date'])
+                        ? format_date_id((string) $selfRow['start_date']) . (!empty($selfRow['end_date']) && $selfRow['end_date'] !== $selfRow['start_date'] ? ' s/d ' . format_date_id((string) $selfRow['end_date']) : '')
+                        : $tgl;
+                    return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\n"
+                        . "• *Status:* " . ($selfRow['label'] ?? $selfRow['status'] ?? '-') . "\n"
+                        . "• *Tanggal:* {$periode}\n"
+                        . (!empty($selfRow['reason']) ? "• *Keterangan:* {$selfRow['reason']}\n" : '')
+                        . "\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
                 }
                 $extraDl = '';
                 if (!empty($selfRow['destination']) || !empty($selfRow['event_name'])) {
@@ -2963,9 +3203,21 @@ final class EofficeOpsService
                     . "🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
 
-            // 4. Rekap Presensi Hari Ini (Hadir + Dinas Luar (DL) + Tidak Presensi)
+            // 4. Rekap Presensi Hari Ini (Hadir + DL + Cuti + Izin + Sakit + Lainnya + Tidak Presensi)
+            $summaryParts = [
+                "✅ Hadir: *" . count($rows) . "*",
+                "🧳 DL: *" . count($dlRows) . "*",
+                "🏖️ Cuti: *" . count($cutiRows) . "*",
+                "📝 Izin: *" . count($izinRows) . "*",
+                "🤒 Sakit: *" . count($sakitRows) . "*",
+            ];
+            if (!empty($otherRows)) {
+                $summaryParts[] = "📌 Lainnya: *" . count($otherRows) . "*";
+            }
+            $summaryParts[] = "⚠️ Tidak Presensi: *" . count($absent) . "*";
+
             $out = "🕒 *Rekap Presensi Pegawai Hari Ini ({$tgl})*\n"
-                . "✅ Hadir: *" . count($rows) . "* | 🧳 Dinas Luar (DL): *" . count($dlRows) . "* | ⚠️ Tidak Presensi: *" . count($absent) . "*\n\n";
+                . implode(' | ', $summaryParts) . "\n\n";
 
             if (!empty($rows)) {
                 $pLines = [];
@@ -2996,6 +3248,31 @@ final class EofficeOpsService
                 }
                 $out .= "\n\n🧳 *Dinas Luar (DL) (" . count($dlRows) . " orang):*\n" . implode("\n", $dLines);
             }
+
+            $formatBotLeaveSection = static function (string $title, array $items): string {
+                if (empty($items)) {
+                    return '';
+                }
+                $lines = [];
+                foreach ($items as $i => $item) {
+                    $line = ($i + 1) . ". *{$item['emp_name']}*";
+                    $lbl = trim((string) ($item['label'] ?? ''));
+                    $rsn = trim((string) ($item['reason'] ?? ''));
+                    if ($lbl !== '') {
+                        $line .= " — {$lbl}";
+                    }
+                    if ($rsn !== '') {
+                        $line .= " ({$rsn})";
+                    }
+                    $lines[] = $line;
+                }
+                return "\n\n{$title} (" . count($items) . " orang):\n" . implode("\n", $lines);
+            };
+
+            $out .= $formatBotLeaveSection('🏖️ *Cuti*', $cutiRows);
+            $out .= $formatBotLeaveSection('📝 *Izin*', $izinRows);
+            $out .= $formatBotLeaveSection('🤒 *Sakit*', $sakitRows);
+            $out .= $formatBotLeaveSection('📌 *Keterangan Lainnya*', $otherRows);
 
             if (!empty($absent)) {
                 $aNames = array_map(fn($a, $i) => ($i + 1) . ". {$a['name']}", array_slice($absent, 0, 15), array_keys(array_slice($absent, 0, 15)));

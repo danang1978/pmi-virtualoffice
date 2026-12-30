@@ -54,7 +54,7 @@
   <div class="col-6 col-md-3">
     <div class="card-enterprise p-3">
       <div class="kpi-label">Presensi Hari Ini</div>
-      <div class="kpi-value text-success"><?= count($attendance['rows'] ?? []) ?> <span class="fs-6 text-info fw-normal">/ <?= count($attendance['dl'] ?? []) ?> DL</span></div>
+      <div class="kpi-value text-success"><?= count($attendance['rows'] ?? []) ?> <span class="fs-6 text-info fw-normal">/ <?= count($attendance['dl'] ?? []) ?> DL / <?= count($attendance['leaves'] ?? []) ?> Cuti-Izin</span></div>
       <div class="text-muted" style="font-size:0.74rem;">Belum presensi: <?= count($attendance['absent'] ?? []) ?> orang</div>
     </div>
   </div>
@@ -248,7 +248,7 @@
       <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-2 border-bottom gap-2">
         <div>
           <h6 class="fw-bold mb-0"><i class="fa-solid fa-clock-rotate-left text-success me-2"></i>Rekap Presensi Harian Otomatis (Kirim ke WA)</h6>
-          <div class="text-muted small">Mengirim ringkasan Hadir di Kantor, Dinas Luar (DL), dan Belum/Tidak Presensi secara otomatis ke Grup/Nomor WA sesuai jadwal WIB</div>
+          <div class="text-muted small">Mengirim ringkasan Hadir di Kantor, Dinas Luar (DL), Cuti, Izin, Sakit, dan Belum/Tidak Presensi secara otomatis ke Grup/Nomor WA sesuai jadwal WIB</div>
         </div>
         <div class="d-flex align-items-center gap-3">
           <div class="form-check form-switch mb-0">
@@ -301,9 +301,9 @@
       </div>
     </form>
 
-    <!-- Presensi Hari Ini (Hadir di Kantor, Dinas Luar, & Belum Presensi) -->
+    <!-- Presensi Hari Ini (Hadir di Kantor, Dinas Luar, Cuti/Izin/Sakit, & Belum Presensi) -->
     <div class="row g-3 mb-4">
-      <div class="col-lg-5">
+      <div class="col-lg-6">
         <div class="card-enterprise p-3 h-100">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-success me-2"></i>Hadir di Kantor (<?= count($attendance['rows'] ?? []) ?>)</h6>
@@ -335,7 +335,7 @@
         </div>
       </div>
 
-      <div class="col-lg-3">
+      <div class="col-lg-6">
         <div class="card-enterprise p-3 h-100">
           <h6 class="fw-bold mb-3"><i class="fa-solid fa-briefcase text-info me-2"></i>Dinas Luar / DL (<?= count($attendance['dl'] ?? []) ?>)</h6>
           <?php if (empty($attendance['dl'])): ?>
@@ -365,11 +365,60 @@
         </div>
       </div>
 
-      <div class="col-lg-4">
+      <div class="col-lg-6">
+        <div class="card-enterprise p-3 h-100">
+          <h6 class="fw-bold mb-3">
+            <i class="fa-solid fa-calendar-minus text-primary me-2"></i>Cuti, Izin, Sakit &amp; Lainnya (<?= count($attendance['leaves'] ?? []) ?>)
+          </h6>
+          <?php if (empty($attendance['leaves'])): ?>
+            <div class="small text-muted py-3 text-center">Tidak ada pegawai Cuti / Izin / Sakit hari ini.</div>
+          <?php else: ?>
+            <div class="table-responsive" style="max-height:280px;overflow:auto;">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Nama</th><th>Kategori</th><th>Keterangan</th></tr></thead>
+                <tbody>
+                  <?php foreach ($attendance['leaves'] as $lv): ?>
+                  <?php
+                    $cat = (string) ($lv['category'] ?? 'other');
+                    $badgeCls = match ($cat) {
+                        'cuti' => 'bg-primary-subtle text-primary',
+                        'izin' => 'bg-info-subtle text-dark',
+                        'sakit' => 'bg-danger-subtle text-danger',
+                        default => 'bg-secondary-subtle text-dark',
+                    };
+                    $catText = match ($cat) {
+                        'cuti' => 'Cuti',
+                        'izin' => 'Izin',
+                        'sakit' => 'Sakit',
+                        default => 'Lainnya',
+                    };
+                  ?>
+                  <tr>
+                    <td class="small fw-semibold"><?= e((string) ($lv['emp_name'] ?? '-')) ?></td>
+                    <td class="small">
+                      <span class="badge <?= $badgeCls ?>"><?= e($catText) ?></span>
+                      <div class="text-muted" style="font-size:0.72rem;"><?= e((string) ($lv['label'] ?? '')) ?></div>
+                    </td>
+                    <td class="small text-muted">
+                      <?= e(mb_strimwidth((string) (($lv['reason'] ?? '') ?: '-'), 0, 70, '...')) ?>
+                      <?php if (!empty($lv['start_date'])): ?>
+                        <div style="font-size:0.71rem;"><?= e(format_date_id((string) $lv['start_date'])) ?><?= !empty($lv['end_date']) && $lv['end_date'] !== $lv['start_date'] ? ' s/d ' . e(format_date_id((string) $lv['end_date'])) : '' ?></div>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <div class="col-lg-6">
         <div class="card-enterprise p-3 h-100">
           <h6 class="fw-bold mb-3"><i class="fa-solid fa-user-xmark text-warning me-2"></i>Belum / Tidak Presensi (<?= count($attendance['absent'] ?? []) ?>)</h6>
           <?php if (empty($attendance['absent'])): ?>
-            <div class="small text-success py-3 text-center"><i class="fa-solid fa-circle-check me-1"></i>Semua pegawai aktif sudah presensi / DL hari ini!</div>
+            <div class="small text-success py-3 text-center"><i class="fa-solid fa-circle-check me-1"></i>Semua pegawai aktif sudah presensi / DL / cuti / izin hari ini!</div>
           <?php else: ?>
             <div class="table-responsive" style="max-height:280px;overflow:auto;">
               <table class="table table-sm table-hover align-middle mb-0">
