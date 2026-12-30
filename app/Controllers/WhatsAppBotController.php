@@ -332,7 +332,7 @@ final class WhatsAppBotController
 
             if ($isInternal) {
                 $msg .= "\n\n*🏢 LAYANAN INTERNAL E-OFFICE & HUMAS:*\n"
-                    . "• *E-Office Internal:* `presensi hari ini` / `data dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
+                    . "• *E-Office Internal:* `presensi hari ini` / `daftar cuti` / `daftar dinas luar` / `kendaraan digunakan` / `rekap kendaraan` / `surat masuk` / `pengadaan` / `kasbon`\n"
                     . "• *Buat Konten Humas:* `buatkan caption medsos ...` / `buatkan rilis ...` / `buatkan laporan kegiatan ...` / `template undangan` / `template pengumuman`";
             }
         }

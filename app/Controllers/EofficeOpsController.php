@@ -26,6 +26,7 @@ final class EofficeOpsController
         $letters = EofficeOpsService::getTodayLetters();
         $attendance = EofficeOpsService::getTodayAttendance();
         $businessTrips = EofficeOpsService::getBusinessTrips('all', 30);
+        $leavesList = EofficeOpsService::getLeaves('all', 30);
         $approvalAlerts = Database::fetchAll('SELECT * FROM eoffice_approval_alerts ORDER BY needs_approval DESC, id DESC LIMIT 40');
         $approvalConfig = EofficeOpsService::getApprovalAlertConfig();
         $attendanceRecapConfig = EofficeOpsService::getAttendanceRecapConfig();
@@ -55,6 +56,7 @@ final class EofficeOpsController
             'attendance' => $attendance,
             'attendanceRecapConfig' => $attendanceRecapConfig,
             'businessTrips' => $businessTrips,
+            'leavesList' => $leavesList,
             'vehicles' => $vehicles,
             'vehicleConfig' => $cfg,
             'approvalAlerts' => $approvalAlerts,

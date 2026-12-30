@@ -1180,6 +1180,127 @@ final class EofficeOpsService
     }
 
     /**
+     * Fetch Cuti, Izin, Sakit & Lainnya from E-Office `leaves` table.
+     */
+    public static function getLeaves(string $scope = 'all', int $limit = 30): array
+    {
+        $ePdo = self::connectEoffice();
+        if (!$ePdo) {
+            return ['connected' => false, 'today' => [], 'upcoming' => [], 'recent' => [], 'all' => []];
+        }
+
+        try {
+            $tables = array_flip($ePdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN));
+            if (!isset($tables['leaves'])) {
+                return ['connected' => true, 'today' => [], 'upcoming' => [], 'recent' => [], 'all' => []];
+            }
+
+            $leaveCols = array_flip($ePdo->query('SHOW COLUMNS FROM `leaves`')->fetchAll(PDO::FETCH_COLUMN));
+            $lTypeExpr = isset($leaveCols['leave_type']) ? 'l.leave_type' : "''";
+            $lCutiExpr = isset($leaveCols['cuti_type']) ? 'l.cuti_type' : "''";
+            $lPermitExpr = isset($leaveCols['permit_category']) ? 'l.permit_category' : "''";
+            $lReasonExpr = isset($leaveCols['reason']) ? 'l.reason' : "''";
+            $lStartExpr = isset($leaveCols['start_date']) ? 'l.start_date' : 'CURDATE()';
+            $lEndExpr = isset($leaveCols['end_date']) ? 'COALESCE(l.end_date, l.start_date)' : $lStartExpr;
+            $lStatusExpr = isset($leaveCols['status']) ? 'l.status' : "'approved'";
+
+            $lJoin = isset($tables['users']) ? 'LEFT JOIN users u ON l.user_id = u.id' : '';
+            $lNameCol = isset($tables['users']) ? "COALESCE(NULLIF(u.fullname,''), u.username)" : "''";
+
+            $where = "COALESCE(LOWER({$lStatusExpr}), '') NOT IN ('rejected', 'cancelled', 'ditolak', 'dibatalkan', 'draft')";
+            if ($scope === 'today') {
+                $where .= " AND CURDATE() BETWEEN {$lStartExpr} AND {$lEndExpr}";
+            } else {
+                $where .= " AND {$lEndExpr} >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)";
+            }
+
+            $lim = max(1, min(100, $limit));
+            $sql = "SELECT l.id, l.user_id, {$lNameCol} AS emp_name,
+                           {$lTypeExpr} AS leave_type, {$lCutiExpr} AS cuti_type,
+                           {$lPermitExpr} AS permit_category, {$lReasonExpr} AS reason,
+                           {$lStartExpr} AS start_date, {$lEndExpr} AS end_date,
+                           {$lStatusExpr} AS status
+                    FROM `leaves` l {$lJoin}
+                    WHERE {$where}
+                    ORDER BY
+                        CASE
+                            WHEN CURDATE() BETWEEN {$lStartExpr} AND {$lEndExpr} THEN 0
+                            WHEN {$lStartExpr} > CURDATE() THEN 1
+                            ELSE 2
+                        END ASC,
+                        {$lStartExpr} DESC, l.id DESC
+                    LIMIT {$lim}";
+            $rows = $ePdo->query($sql)->fetchAll() ?: [];
+
+            $humanizeLabel = static fn(string $s, string $fallback): string => trim($s) !== ''
+                ? ucwords(str_replace(['_', '-'], ' ', strtolower(trim($s))))
+                : $fallback;
+
+            $todayStr = date('Y-m-d');
+            $today = [];
+            $upcoming = [];
+            $recent = [];
+            $all = [];
+
+            foreach ($rows as $r) {
+                $leaveType = strtolower(trim((string) ($r['leave_type'] ?? '')));
+                $cutiType = strtolower(trim((string) ($r['cuti_type'] ?? '')));
+                $permitCat = strtolower(trim((string) ($r['permit_category'] ?? '')));
+                $combined = trim($leaveType . ' ' . $permitCat . ' ' . $cutiType);
+
+                if (preg_match('/sakit|sick/i', $combined)) {
+                    $category = 'sakit';
+                    $label = 'Sakit';
+                } elseif (preg_match('/cuti/i', $leaveType) || ($cutiType !== '' && !preg_match('/izin|ijin/i', $leaveType))) {
+                    $category = 'cuti';
+                    $label = $humanizeLabel($cutiType, 'Cuti');
+                } elseif (preg_match('/izin|ijin|permit/i', $leaveType . ' ' . $permitCat)) {
+                    $category = 'izin';
+                    $label = $humanizeLabel($permitCat, 'Izin');
+                } else {
+                    $category = 'other';
+                    $label = $humanizeLabel($leaveType, 'Lainnya');
+                }
+
+                $startDate = (string) ($r['start_date'] ?? '');
+                $endDate = (string) (($r['end_date'] ?? '') ?: $startDate);
+                $phase = 'past';
+                if ($startDate <= $todayStr && $endDate >= $todayStr) {
+                    $phase = 'today';
+                } elseif ($startDate > $todayStr) {
+                    $phase = 'upcoming';
+                }
+
+                $item = [
+                    'id' => (int) ($r['id'] ?? 0),
+                    'user_id' => (int) ($r['user_id'] ?? 0),
+                    'emp_name' => trim((string) ($r['emp_name'] ?? '-')),
+                    'category' => $category,
+                    'label' => $label,
+                    'reason' => trim((string) ($r['reason'] ?? '')),
+                    'start_date' => $startDate,
+                    'end_date' => $endDate,
+                    'status' => trim((string) ($r['status'] ?? 'approved')),
+                    'phase' => $phase,
+                ];
+
+                $all[] = $item;
+                if ($phase === 'today') {
+                    $today[] = $item;
+                } elseif ($phase === 'upcoming') {
+                    $upcoming[] = $item;
+                } else {
+                    $recent[] = $item;
+                }
+            }
+
+            return ['connected' => true, 'today' => $today, 'upcoming' => $upcoming, 'recent' => $recent, 'all' => $all];
+        } catch (\Throwable) {
+            return ['connected' => true, 'today' => [], 'upcoming' => [], 'recent' => [], 'all' => []];
+        }
+    }
+
+    /**
      * Poll E-Office logbooks (pemakaian harian kendaraan) and send WhatsApp alerts to configured groups & numbers for new usage.
      */
     public static function pollVehicleUsage(bool $sendAlerts = true): array
@@ -3032,7 +3153,7 @@ final class EofficeOpsService
     public static function isLettersOrVehicleQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan|dirawat)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir|inspeksi(\s+harian|\s+kendaraan)?|p2h|belum\s+inspeksi|perawatan\s+kendaraan|servis\s+kendaraan|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/iu',
+            '/\b(surat\s+masuk|surat\s+keluar|surat\s+hari\s+ini|rekap\s+surat|penggunaan\s+kendaraan|kendaraan\s+(yang\s+)?(dipakai|digunakan|dirawat)|data\s+kendaraan|rekap\s+kendaraan|laporan\s+kendaraan|logbook\s+kendaraan|peminjaman\s+kendaraan|kendaraan\s+hari\s+ini|mobil\s+(dinas|dipakai|digunakan)|pajak\s+kendaraan|cek\s+pajak|perpanjangan\s+pajak|stnk|uji\s+kir|inspeksi(\s+harian|\s+kendaraan)?|p2h|belum\s+inspeksi|perawatan\s+kendaraan|servis\s+kendaraan|pengadaan|kasbon|approval|perlu\s+approv|pengajuan\s+(cuti|ijin|izin|dl|dinas)|presensi|absensi|absen\s+hari\s+ini|yang\s+hadir\s+hari\s+ini|tidak\s+hadir|belum\s+hadir|kehadiran|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini|daftar\s+(yang\s+)?(cuti|izin|ijin|sakit|dinas\s+luar|dl)|data\s+(cuti|izin|ijin|sakit)|(yang|siapa\s+yang)\s+(cuti|izin|ijin|sakit|dinas\s+luar)|(cuti|izin|ijin|sakit)\s+hari\s+ini|jadwal\s+(cuti|dinas\s+luar)|info\s+(cuti|dinas\s+luar))\b/iu',
             $text
         );
     }
@@ -3084,56 +3205,120 @@ final class EofficeOpsService
             return "⏳ *Pengajuan Menunggu Approval — E-Office (" . count($rows) . " item)*\n\n" . implode("\n\n", $lines) . "\n\n🔗 Proses Approval: " . self::EOFFICE_URL;
         }
 
-        // A. Presensi / Absensi Hari Ini & Data Dinas Luar (DL)
-        if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|\bdl\b/i', $low)) {
+        // A. Presensi / Absensi Hari Ini, Data Dinas Luar (DL), & Daftar Cuti / Izin / Sakit
+        if (preg_match('/presensi|absensi|absen|kehadiran|yang\s+hadir|tidak\s+hadir|belum\s+hadir|dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|\bdl\b|cuti|izin|ijin|sakit/i', $low)) {
             $askSelf = (bool) preg_match('/\b(saya|aku|gue|pribadi)\b/i', $low);
             $askAbsentOnly = (bool) preg_match('/\b(tidak\s+presensi|belum\s+presensi|tidak\s+absen|belum\s+absen|tidak\s+hadir|belum\s+hadir|bolos|alpha)\b/i', $low);
+            $hasPresensiWord = (bool) preg_match('/presensi|absensi|absen/i', $low);
             $askDlOnly = (bool) preg_match('/\b(dinas\s+luar|perjalanan\s+dinas|sppd|surat\s+tugas|yang\s+dl|data\s+dl|jadwal\s+dl|daftar\s+dl|dl\s+hari\s+ini)\b/i', $low)
-                && !preg_match('/presensi|absensi|absen/i', $low);
+                && !$hasPresensiWord;
+            $askLeaveOnly = (bool) preg_match('/\b(cuti|izin|ijin|sakit)\b/i', $low)
+                && !$hasPresensiWord
+                && !preg_match('/\bpengajuan\s+(cuti|ijin|izin)\b/i', $low);
             $filterName = ($askSelf && !empty($senderEmployee['name'])) ? (string) $senderEmployee['name'] : null;
             $tgl = format_date_id(date('Y-m-d'));
 
-            // 1. Khusus Data Dinas Luar (DL) — lengkap dengan Tujuan, Acara & Personil
-            if ($askDlOnly && !$askSelf) {
-                $trips = self::getBusinessTrips('all', 25);
-                if (!$trips['connected']) {
-                    return 'Maaf, koneksi ke database E-Office belum dikonfigurasi.';
+            // 1. Khusus Daftar Cuti / Izin / Sakit dan/atau Daftar Dinas Luar (DL)
+            if (($askDlOnly || $askLeaveOnly) && !$askSelf) {
+                $combinedParts = [];
+
+                if ($askLeaveOnly) {
+                    $leaves = self::getLeaves('all', 30);
+                    if (!$leaves['connected']) {
+                        return 'Maaf, koneksi ke database E-Office belum dikonfigurasi.';
+                    }
+                    $onlyCuti = (bool) preg_match('/\bcuti\b/i', $low) && !preg_match('/\b(izin|ijin|sakit)\b/i', $low);
+                    $onlyIzin = (bool) preg_match('/\b(izin|ijin)\b/i', $low) && !preg_match('/\b(cuti|sakit)\b/i', $low);
+                    $onlySakit = (bool) preg_match('/\bsakit\b/i', $low) && !preg_match('/\b(cuti|izin|ijin)\b/i', $low);
+
+                    $filterLeaves = static function (array $items) use ($onlyCuti, $onlyIzin, $onlySakit): array {
+                        if (!$onlyCuti && !$onlyIzin && !$onlySakit) {
+                            return $items;
+                        }
+                        return array_values(array_filter($items, static function (array $it) use ($onlyCuti, $onlyIzin, $onlySakit): bool {
+                            $cat = $it['category'] ?? 'other';
+                            if ($onlyCuti) {
+                                return $cat === 'cuti';
+                            }
+                            if ($onlyIzin) {
+                                return $cat === 'izin';
+                            }
+                            return $cat === 'sakit';
+                        }));
+                    };
+
+                    $todayLeaves = $filterLeaves($leaves['today'] ?? []);
+                    $upcomingLeaves = $filterLeaves($leaves['upcoming'] ?? []);
+                    $recentLeaves = $filterLeaves($leaves['recent'] ?? []);
+
+                    $titleLabel = $onlyCuti ? 'Cuti' : ($onlyIzin ? 'Izin' : ($onlySakit ? 'Sakit' : 'Cuti, Izin & Sakit'));
+                    $fmtLeave = static function (array $l, int $idx): string {
+                        $tglRange = ($l['start_date'] === $l['end_date'] || empty($l['end_date']))
+                            ? format_date_id($l['start_date'])
+                            : format_date_id($l['start_date']) . ' s/d ' . format_date_id($l['end_date']);
+                        $rsn = $l['reason'] !== '' ? "\n   📝 *Keterangan:* {$l['reason']}" : '';
+                        return ($idx + 1) . ". *{$l['emp_name']}* — {$l['label']}\n"
+                            . "   📅 *Tanggal:* {$tglRange} | Status: *" . strtoupper($l['status']) . "*{$rsn}";
+                    };
+
+                    if (!empty($todayLeaves)) {
+                        $lLines = array_map($fmtLeave, $todayLeaves, array_keys($todayLeaves));
+                        $combinedParts[] = "🏖️ *Daftar {$titleLabel} Hari Ini ({$tgl} — " . count($todayLeaves) . " orang):*\n\n" . implode("\n\n", $lLines);
+                    } else {
+                        $combinedParts[] = "🏖️ *Daftar {$titleLabel} Hari Ini ({$tgl}):*\nTidak ada pegawai yang tercatat {$titleLabel} hari ini.";
+                    }
+
+                    if (!empty($upcomingLeaves)) {
+                        $upSlice = array_slice($upcomingLeaves, 0, 8);
+                        $upLines = array_map($fmtLeave, $upSlice, array_keys($upSlice));
+                        $combinedParts[] = "🗓️ *Jadwal {$titleLabel} Akan Datang (" . count($upcomingLeaves) . " orang):*\n\n" . implode("\n\n", $upLines);
+                    } elseif (empty($todayLeaves) && !empty($recentLeaves)) {
+                        $recSlice = array_slice($recentLeaves, 0, 5);
+                        $recLines = array_map($fmtLeave, $recSlice, array_keys($recSlice));
+                        $combinedParts[] = "🕘 *Riwayat {$titleLabel} Terbaru (14 Hari Terakhir):*\n\n" . implode("\n\n", $recLines);
+                    }
                 }
-                $todayTrips = $trips['today'] ?? [];
-                $upcomingTrips = $trips['upcoming'] ?? [];
-                $recentTrips = $trips['recent'] ?? [];
 
-                $fmtTrip = function (array $t, int $idx): string {
-                    $tglRange = ($t['start_date'] === $t['end_date'] || empty($t['end_date']))
-                        ? format_date_id($t['start_date'])
-                        : format_date_id($t['start_date']) . ' s/d ' . format_date_id($t['end_date']);
-                    $personil = !empty($t['member_names']) ? implode(', ', $t['member_names']) : '-';
-                    $stLine = !empty($t['nomor_st']) ? "\n   📄 No. ST: {$t['nomor_st']}" : '';
-                    return ($idx + 1) . ". *{$t['event_name']}*\n"
-                        . "   📍 *Tujuan:* {$t['destination']}\n"
-                        . "   📅 *Tanggal:* {$tglRange}\n"
-                        . "   👥 *Personil:* {$personil}{$stLine}";
-                };
+                if ($askDlOnly) {
+                    $trips = self::getBusinessTrips('all', 25);
+                    if (!$trips['connected']) {
+                        return 'Maaf, koneksi ke database E-Office belum dikonfigurasi.';
+                    }
+                    $todayTrips = $trips['today'] ?? [];
+                    $upcomingTrips = $trips['upcoming'] ?? [];
+                    $recentTrips = $trips['recent'] ?? [];
 
-                $parts = [];
-                if (!empty($todayTrips)) {
-                    $lines = array_map($fmtTrip, $todayTrips, array_keys($todayTrips));
-                    $parts[] = "🧳 *Dinas Luar (DL) Sedang Berlangsung Hari Ini ({$tgl} — " . count($todayTrips) . " kegiatan):*\n\n" . implode("\n\n", $lines);
-                } else {
-                    $parts[] = "🧳 *Dinas Luar (DL) Hari Ini ({$tgl}):*\nTidak ada jadwal Dinas Luar yang berlangsung hari ini.";
+                    $fmtTrip = function (array $t, int $idx): string {
+                        $tglRange = ($t['start_date'] === $t['end_date'] || empty($t['end_date']))
+                            ? format_date_id($t['start_date'])
+                            : format_date_id($t['start_date']) . ' s/d ' . format_date_id($t['end_date']);
+                        $personil = !empty($t['member_names']) ? implode(', ', $t['member_names']) : '-';
+                        $stLine = !empty($t['nomor_st']) ? "\n   📄 No. ST: {$t['nomor_st']}" : '';
+                        return ($idx + 1) . ". *{$t['event_name']}*\n"
+                            . "   📍 *Tujuan:* {$t['destination']}\n"
+                            . "   📅 *Tanggal:* {$tglRange}\n"
+                            . "   👥 *Personil:* {$personil}{$stLine}";
+                    };
+
+                    if (!empty($todayTrips)) {
+                        $lines = array_map($fmtTrip, $todayTrips, array_keys($todayTrips));
+                        $combinedParts[] = "🧳 *Dinas Luar (DL) Sedang Berlangsung Hari Ini ({$tgl} — " . count($todayTrips) . " kegiatan):*\n\n" . implode("\n\n", $lines);
+                    } else {
+                        $combinedParts[] = "🧳 *Dinas Luar (DL) Hari Ini ({$tgl}):*\nTidak ada jadwal Dinas Luar yang berlangsung hari ini.";
+                    }
+
+                    if (!empty($upcomingTrips)) {
+                        $upSlice = array_slice($upcomingTrips, 0, 8);
+                        $upLines = array_map($fmtTrip, $upSlice, array_keys($upSlice));
+                        $combinedParts[] = "🗓️ *Dinas Luar Akan Datang (" . count($upcomingTrips) . " kegiatan):*\n\n" . implode("\n\n", $upLines);
+                    } elseif (empty($todayTrips) && !empty($recentTrips)) {
+                        $recSlice = array_slice($recentTrips, 0, 5);
+                        $recLines = array_map($fmtTrip, $recSlice, array_keys($recSlice));
+                        $combinedParts[] = "🕘 *Dinas Luar Terbaru (14 Hari Terakhir):*\n\n" . implode("\n\n", $recLines);
+                    }
                 }
 
-                if (!empty($upcomingTrips)) {
-                    $upSlice = array_slice($upcomingTrips, 0, 8);
-                    $upLines = array_map($fmtTrip, $upSlice, array_keys($upSlice));
-                    $parts[] = "🗓️ *Dinas Luar Akan Datang (" . count($upcomingTrips) . " kegiatan):*\n\n" . implode("\n\n", $upLines);
-                } elseif (empty($todayTrips) && !empty($recentTrips)) {
-                    $recSlice = array_slice($recentTrips, 0, 5);
-                    $recLines = array_map($fmtTrip, $recSlice, array_keys($recSlice));
-                    $parts[] = "🕘 *Dinas Luar Terbaru (14 Hari Terakhir):*\n\n" . implode("\n\n", $recLines);
-                }
-
-                return implode("\n\n", $parts) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
+                return implode("\n\n", $combinedParts) . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
 
             $att = self::getTodayAttendance($filterName);
