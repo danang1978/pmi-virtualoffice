@@ -3166,9 +3166,10 @@ final class EofficeOpsService
         );
     }
 
-    public static function answerWhatsAppQuery(string $query, ?array $senderEmployee = null): ?string
+    public static function answerWhatsAppQuery(string $query, ?array $senderEmployee = null, ?array $mentionedEmployee = null): ?string
     {
-        if (!self::isLettersOrVehicleQuery($query)) {
+        $hasMentionAttendance = $mentionedEmployee !== null && (bool) preg_match('/\b(presensi|absen|absensi|hadir|masuk|pulang|cuti|izin|ijin|sakit|dinas\s+luar|\bdl\b)\b/iu', $query);
+        if (!self::isLettersOrVehicleQuery($query) && !$hasMentionAttendance) {
             return null;
         }
         $low = mb_strtolower($query);
@@ -3224,10 +3225,13 @@ final class EofficeOpsService
                 && !$hasPresensiWord
                 && !preg_match('/\bpengajuan\s+(cuti|ijin|izin)\b/i', $low);
             $filterName = ($askSelf && !empty($senderEmployee['name'])) ? (string) $senderEmployee['name'] : null;
+            if ($mentionedEmployee !== null && !$askSelf && !empty($mentionedEmployee['name'])) {
+                $filterName = (string) $mentionedEmployee['name'];
+            }
             $tgl = format_date_id(date('Y-m-d'));
 
             // 1. Khusus Daftar Cuti / Izin / Sakit dan/atau Daftar Dinas Luar (DL)
-            if (($askDlOnly || $askLeaveOnly) && !$askSelf) {
+            if (($askDlOnly || $askLeaveOnly) && !$askSelf && $mentionedEmployee === null) {
                 $combinedParts = [];
 
                 if ($askLeaveOnly) {
@@ -3354,7 +3358,7 @@ final class EofficeOpsService
             };
 
             // 2. Khusus daftar Tidak / Belum Presensi
-            if ($askAbsentOnly && !$askSelf) {
+            if ($askAbsentOnly && !$askSelf && $mentionedEmployee === null) {
                 if (empty($absent)) {
                     return "✅ *Semua Pegawai Aktif Sudah Presensi / DL / Cuti / Izin Hari Ini ({$tgl})!*";
                 }
@@ -3368,10 +3372,13 @@ final class EofficeOpsService
                     . "\n\n🔗 Lihat detail di E-Office: " . self::EOFFICE_URL;
             }
 
-            // 3. Presensi pribadi ("presensi saya")
+            // 3. Presensi pribadi ("presensi saya") atau pegawai yang di-mention ("@NamaOrang cuti tidak")
             if ($filterName !== null) {
                 $selfRow = $rows[0] ?? ($dlRows[0] ?? ($leaveRows[0] ?? null));
                 if (!$selfRow) {
+                    if ($mentionedEmployee !== null && !$askSelf) {
+                        return "🕒 *Status Presensi & Cuti — {$filterName} ({$tgl})*\n\nTidak tercatat cuti/izin/sakit/DL dan belum tercatat presensi masuk hari ini.\n🔗 " . self::EOFFICE_URL;
+                    }
                     return "🕒 *Presensi Hari Ini — {$filterName} ({$tgl})*\n\nBelum tercatat presensi masuk hari ini.\n🔗 " . self::EOFFICE_URL;
                 }
                 if (!empty($selfRow['category'])) {

@@ -771,9 +771,24 @@ final class WhatsAppBotController
 
         $sysPrompt = $identityGuard . $basePrompt;
 
-        $cleanQuestion = $this->stripInvisibleAndPrefixes($content, $settings);
+        $mentionedContacts = $this->resolveMentionedContacts($content, $settings, $data);
+        $mentionedEmployee = null;
+        foreach ($mentionedContacts as $mc) {
+            if (!empty($mc['employee']) && is_array($mc['employee'])) {
+                $mentionedEmployee = $mc['employee'];
+                break;
+            }
+        }
+        $contentForClean = $content;
+        foreach ($mentionedContacts as $mc) {
+            if (!empty($mc['name']) && !empty($mc['digits'])) {
+                $contentForClean = preg_replace('/@' . preg_quote((string) $mc['digits'], '/') . '\b/u', (string) $mc['name'], $contentForClean) ?? $contentForClean;
+            }
+        }
+
+        $cleanQuestion = $this->stripInvisibleAndPrefixes($contentForClean, $settings);
         if ($cleanQuestion === '') {
-            $cleanQuestion = $content;
+            $cleanQuestion = $contentForClean;
         }
 
         // Resolve sender identity from employees table (matching WA phone number / push_name)
@@ -919,13 +934,14 @@ final class WhatsAppBotController
         }
 
         // 3.46. SURAT MASUK / KELUAR HARI INI, PRESENSI, DINAS LUAR, KENDARAAN & PENGADAAN/KASBON E-OFFICE (Khusus Internal PMI)
-        if (EofficeOpsService::isLettersOrVehicleQuery($cleanQuestion)) {
+        $hasMentionedAttendanceQuery = $mentionedEmployee !== null && (bool) preg_match('/\b(presensi|absen|absensi|hadir|masuk|pulang|cuti|izin|ijin|sakit|dinas\s+luar|\bdl\b)\b/iu', $cleanQuestion);
+        if (EofficeOpsService::isLettersOrVehicleQuery($cleanQuestion) || $hasMentionedAttendanceQuery) {
             if (!$isInternal) {
                 $pubMsg = $this->buildPublicOnlyNotice();
                 $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari data internal E-Office');
                 return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
             }
-            $eoReply = EofficeOpsService::answerWhatsAppQuery($cleanQuestion, $senderEmployee);
+            $eoReply = EofficeOpsService::answerWhatsAppQuery($cleanQuestion, $senderEmployee, $mentionedEmployee);
             if ($eoReply !== null) {
                 $this->logMessage(
                     $extMsgId,
@@ -1028,6 +1044,20 @@ final class WhatsAppBotController
                 . "Status: " . (!empty($senderEmployee['is_active']) ? 'Aktif' : 'Nonaktif') . "\n";
         } elseif ($senderName !== '' && $senderName !== $senderPhone) {
             $extraContext .= "\n\n=== NAMA PROFIL WHATSAPP PENGIRIM ===\nNama Tampilan WA: {$senderName}\n";
+        }
+        if ($isInternal && !empty($mentionedContacts)) {
+            $extraContext .= "\n\n=== KONTAK YANG DI-MENTION (@) DALAM PESAN INI ===\n";
+            foreach ($mentionedContacts as $mc) {
+                $mEmp = $mc['employee'] ?? null;
+                if (is_array($mEmp)) {
+                    $mUbs = implode(' / ', array_filter([$mEmp['unit_name'] ?? '', $mEmp['bagian_name'] ?? '', $mEmp['seksi_name'] ?? '']));
+                    $extraContext .= "- {$mc['raw_mention']} adalah *{$mEmp['name']}* (Kategori: {$mEmp['person_type']}, Jabatan: " . ($mEmp['position'] ?: '-') . ($mUbs !== '' ? ", Unit: {$mUbs}" : '') . ", No. WA: " . ($mEmp['phone_wa'] ?: '-') . ")\n";
+                } elseif (!empty($mc['name'])) {
+                    $extraContext .= "- {$mc['raw_mention']} dikenali di riwayat WhatsApp dengan nama *{$mc['name']}* (belum terdaftar di tabel pegawai)\n";
+                } else {
+                    $extraContext .= "- {$mc['raw_mention']} (ID/Nomor WA belum terdaftar di database pegawai maupun riwayat WA)\n";
+                }
+            }
         }
         if ($isInternal && !empty($settings['use_verified_info'])) {
             $verifiedInfos = Database::fetchAll(
@@ -1531,8 +1561,13 @@ final class WhatsAppBotController
         $clean = str_replace("\xC2\xA0", ' ', $clean);
         $clean = trim($clean);
 
-        // Remove @<digits> mention (e.g. @245191965446360) and @PMI Jateng / @PMI
-        $clean = trim((string) preg_replace('/@\d+\b/u', '', $clean));
+        // Strip bot's own @<id> mention (keep other @mentions intact; fallback to leading @digits if bot_mention_id unset)
+        $botMentionId = preg_replace('/[^0-9]/', '', (string) ($settings['bot_mention_id'] ?? '')) ?? '';
+        if ($botMentionId !== '') {
+            $clean = trim((string) preg_replace('/@' . preg_quote($botMentionId, '/') . '\b/u', '', $clean));
+        } else {
+            $clean = trim((string) preg_replace('/^@\d+\b\s*/u', '', $clean));
+        }
         $clean = trim((string) preg_replace('/^@?(?:pmi\s+jateng|pmi\s+jawa\s+tengah|halo\s+pmi|tanya\s+pmi|pmi)\b[\s,:;-]*/iu', '', $clean));
 
         // Also strip configured group trigger keywords if at start
@@ -1594,6 +1629,182 @@ final class WhatsAppBotController
         }
 
         return null;
+    }
+
+    /**
+     * Resolve @contact mentions (phone number or WhatsApp LID) in group messages to their real name/employee record.
+     */
+    private function resolveMentionedContacts(string $content, array $settings, array $data): array
+    {
+        $clean = preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{FEFF}]/u', '', $content) ?? $content;
+        $clean = str_replace("\xC2\xA0", ' ', $clean);
+
+        $botIds = [];
+        $botMentionId = preg_replace('/[^0-9]/', '', (string) ($settings['bot_mention_id'] ?? '')) ?? '';
+        if ($botMentionId !== '') {
+            $botIds[$botMentionId] = true;
+        }
+        try {
+            $botWa = preg_replace('/[^0-9]/', '', \App\Services\PresensiPoskoService::resolveBotWaNumber([])) ?? '';
+            if ($botWa !== '') {
+                $botIds[$botWa] = true;
+            }
+        } catch (\Throwable) {
+        }
+
+        $mentionDigits = [];
+        if (preg_match_all('/@(\d{7,20})\b/u', $clean, $m)) {
+            foreach ($m[1] as $d) {
+                if (!isset($botIds[$d])) {
+                    $mentionDigits[$d] = true;
+                }
+            }
+        }
+        foreach (['mentioned_jids', 'mentions'] as $jk) {
+            if (!empty($data[$jk]) && is_array($data[$jk])) {
+                foreach ($data[$jk] as $jid) {
+                    $base = explode(':', explode('@', (string) $jid)[0])[0];
+                    $d = preg_replace('/[^0-9]/', '', $base) ?? '';
+                    if (strlen($d) >= 7 && !isset($botIds[$d])) {
+                        $mentionDigits[$d] = true;
+                    }
+                }
+            }
+        }
+
+        $resolved = [];
+        foreach (array_keys($mentionDigits) as $digitsRaw) {
+            $digits = (string) $digitsRaw;
+            $emp = $this->resolveSenderEmployee($digits, '', []);
+            if ($emp) {
+                $resolved[] = [
+                    'raw_mention' => '@' . $digits,
+                    'digits' => $digits,
+                    'name' => (string) $emp['name'],
+                    'employee' => $emp,
+                    'source' => 'employees',
+                ];
+                continue;
+            }
+
+            // Fallback: check wa_messages history for WhatsApp group LID display name
+            $waName = '';
+            try {
+                $waName = trim((string) (Database::fetchColumn(
+                    "SELECT sender_name FROM wa_messages
+                     WHERE sender_phone = ? AND sender_name IS NOT NULL AND sender_name != '' AND sender_name != sender_phone
+                     ORDER BY id DESC LIMIT 1",
+                    [$digits]
+                ) ?: ''));
+            } catch (\Throwable) {
+            }
+
+            if ($waName !== '') {
+                $empByName = $this->resolveSenderEmployee('', $waName, []);
+                $resolved[] = [
+                    'raw_mention' => '@' . $digits,
+                    'digits' => $digits,
+                    'name' => $empByName ? (string) $empByName['name'] : $waName,
+                    'employee' => $empByName,
+                    'source' => $empByName ? 'employees' : 'wa_history',
+                ];
+                continue;
+            }
+
+            // Fallback: check users table phone
+            $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+            $userRow = null;
+            try {
+                $userRow = Database::fetch('SELECT name, phone FROM users WHERE deleted_at IS NULL AND (phone = ? OR phone = ?) LIMIT 1', [$digits, $norm]);
+            } catch (\Throwable) {
+            }
+            if ($userRow) {
+                $resolved[] = [
+                    'raw_mention' => '@' . $digits,
+                    'digits' => $digits,
+                    'name' => (string) $userRow['name'],
+                    'employee' => null,
+                    'source' => 'users',
+                ];
+                continue;
+            }
+
+            $resolved[] = [
+                'raw_mention' => '@' . $digits,
+                'digits' => $digits,
+                'name' => '',
+                'employee' => null,
+                'source' => 'unknown',
+            ];
+        }
+
+        // Also resolve text @NamaOrang mentions (e.g. "@M Nashir PMI Jateng cuti tidak")
+        $seenEmpIds = [];
+        foreach ($resolved as $r) {
+            if (!empty($r['employee']['id'])) {
+                $seenEmpIds[(int) $r['employee']['id']] = true;
+            }
+        }
+        if (preg_match_all('/@([A-Za-z][A-Za-z0-9\.\'\-\s]{1,50})/u', $clean, $tm)) {
+            foreach ($tm[1] as $rawText) {
+                $phrase = trim((string) $rawText);
+                // Strip trailing filler/question/org words repeatedly
+                $prev = '';
+                while ($phrase !== '' && $phrase !== $prev) {
+                    $prev = $phrase;
+                    $phrase = trim((string) preg_replace(
+                        '/\s+(pmi\s+jateng|pmi\s+jawa\s+tengah|pmi|cuti|hadir|masuk|pulang|tidak|nggak|enggak|gak|ga|ndak|apa|apakah|absen|presensi|absensi|izin|ijin|sakit|dinas\s+luar|dl|hari\s+ini|besok|kemarin|atau|ya|kah|dong|sih|nih|kok|tuh)$/iu',
+                        '',
+                        $phrase
+                    ));
+                }
+                $phraseNorm = trim((string) preg_replace('/\s+/', ' ', str_replace('.', '', $phrase)));
+                if (mb_strlen($phraseNorm) < 2) {
+                    continue;
+                }
+
+                $words = preg_split('/\s+/', $phraseNorm) ?: [];
+                $candidates = [$phraseNorm];
+                if (count($words) >= 2) {
+                    $candidates[] = $words[0] . ' ' . $words[1];
+                }
+                foreach ($words as $w) {
+                    if (mb_strlen($w) >= 3) {
+                        $candidates[] = $w;
+                    }
+                }
+
+                $empMatch = null;
+                foreach (array_unique($candidates) as $cand) {
+                    try {
+                        $row = Database::fetch(
+                            "SELECT * FROM employees
+                             WHERE deleted_at IS NULL AND REPLACE(LOWER(name), '.', '') LIKE ?
+                             ORDER BY is_active DESC, CHAR_LENGTH(name) ASC LIMIT 1",
+                            ['%' . mb_strtolower($cand) . '%']
+                        );
+                        if ($row) {
+                            $empMatch = $row;
+                            break;
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
+
+                if ($empMatch && !isset($seenEmpIds[(int) $empMatch['id']])) {
+                    $seenEmpIds[(int) $empMatch['id']] = true;
+                    $resolved[] = [
+                        'raw_mention' => '@' . trim((string) $rawText),
+                        'digits' => '',
+                        'name' => (string) $empMatch['name'],
+                        'employee' => $empMatch,
+                        'source' => 'employees_name',
+                    ];
+                }
+            }
+        }
+
+        return $resolved;
     }
 
     private function formatSenderIdentityReply(?array $emp, string $senderPhone, string $senderName, array $data): string
