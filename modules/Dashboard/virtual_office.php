@@ -26,58 +26,101 @@
 .vo-bubble {
   position: absolute;
   transform: translate(-50%, -100%);
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.94);
   color: #0F172A;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 12px;
-  padding: 6px 11px;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
-  font-size: 0.74rem;
-  line-height: 1.25;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 8px;
+  padding: 4px 8px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.11);
+  font-size: 0.65rem;
+  line-height: 1.2;
+  max-width: 142px;
   white-space: nowrap;
   pointer-events: auto;
   cursor: pointer;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
   z-index: 5;
 }
+.vo-bubble-title {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vo-bubble-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+.vo-bubble-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.61rem;
+  color: #64748B;
+  margin-top: 1px;
+}
+.vo-bubble.compact {
+  padding: 2px 6px;
+  max-width: 118px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+.vo-bubble.compact .vo-bubble-sub,
+.vo-bubble.compact .vo-prog-wrap {
+  display: none;
+}
+.vo-bubble.compact:hover {
+  max-width: 165px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.98);
+  z-index: 30 !important;
+}
+.vo-bubble.compact:hover .vo-bubble-sub {
+  display: block;
+}
+.vo-bubble.compact:hover .vo-prog-wrap {
+  display: flex;
+}
 .vo-bubble:hover, .vo-bubble.selected {
-  box-shadow: 0 10px 24px rgba(215, 25, 32, 0.25);
+  box-shadow: 0 8px 18px rgba(215, 25, 32, 0.22);
   border-color: #D71920;
-  z-index: 15;
+  z-index: 25;
 }
 .vo-bubble::after {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: -6px;
+  bottom: -3.5px;
   transform: translateX(-50%) rotate(45deg);
-  width: 10px;
-  height: 10px;
+  width: 6px;
+  height: 6px;
   background: #fff;
   border-right: 1px solid rgba(15, 23, 42, 0.08);
   border-bottom: 1px solid rgba(15, 23, 42, 0.08);
 }
 .vo-dot {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  margin-right: 5px;
+  margin-right: 3px;
+  flex-shrink: 0;
   vertical-align: middle;
 }
-.vo-dot.online { background: #10B981; box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
-.vo-dot.working { background: #2563EB; box-shadow: 0 0 0 3px rgba(37,99,235,0.25); }
+.vo-dot.online { background: #10B981; box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
+.vo-dot.working { background: #2563EB; box-shadow: 0 0 0 2px rgba(37,99,235,0.25); }
 .vo-dot.away { background: #94A3B8; }
 .vo-prog-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 5px;
+  margin-top: 3px;
 }
 .vo-prog-track {
   flex: 1;
-  min-width: 72px;
-  height: 5px;
+  min-width: 48px;
+  height: 3.5px;
   background: #E2E8F0;
   border-radius: 99px;
   overflow: hidden;
@@ -88,7 +131,7 @@
   transition: width 0.35s ease;
 }
 .vo-prog-pct {
-  font-size: 0.66rem;
+  font-size: 0.58rem;
   font-weight: 700;
   color: #475569;
 }
@@ -162,8 +205,8 @@
       <div class="vo-bubbles-layer" id="voBubbles"></div>
 
       <div class="vo-controls">
-        <button type="button" class="btn btn-light border btn-sm shadow-sm" id="btnToggleBubbles" title="Tampilkan/Sembunyikan Semua Balon Status">
-          <i class="fa-regular fa-comment-dots me-1"></i>Semua Status
+        <button type="button" class="btn btn-light border btn-sm shadow-sm" id="btnToggleBubbles" title="Tampilkan/Sembunyikan Detail Semua Balon Status">
+          <i class="fa-regular fa-comment-dots me-1"></i>Detail Semua
         </button>
         <button type="button" class="btn btn-light border btn-sm shadow-sm" id="btnResetPositions" title="Kembalikan Semua ke Meja">
           <i class="fa-solid fa-arrows-to-dot me-1"></i>Kembali ke Meja
@@ -307,7 +350,7 @@
 
   let entities = [];
   let selectedId = null;
-  let showAllBubbles = true;
+  let showAllBubbles = false;
   let autoActivityEnabled = true;
   let animTick = 0;
   const particles = [];
@@ -762,12 +805,18 @@
     entities.forEach(ent => {
       const pct = Math.max(0, Math.min(100, Number(ent.progress || 0)));
       const barColor = progressColor(pct, ent.type);
+      const isWalking = ent.waypoints && ent.waypoints.length > 0;
+      const isFull = showAllBubbles || ent.id === selectedId || isWalking;
       const div = document.createElement('div');
-      div.className = 'vo-bubble' + (ent.id === selectedId ? ' selected' : '');
+      div.className = 'vo-bubble' + (ent.id === selectedId ? ' selected' : '') + (isFull ? '' : ' compact');
       div.dataset.id = ent.id;
       div.innerHTML = `
-        <div><span class="vo-dot ${ent.status}"></span><strong>${escapeHtml(ent.name)}</strong></div>
-        <div class="text-muted" style="font-size:0.7rem;">${escapeHtml(ent.bubble)}</div>
+        <div class="vo-bubble-title">
+          <span class="vo-dot ${ent.status}"></span>
+          <span class="vo-bubble-name">${escapeHtml(ent.name)}</span>
+          ${isFull ? '' : `<span class="ms-1 text-muted fw-semibold" style="font-size:0.58rem;">${pct}%</span>`}
+        </div>
+        <div class="vo-bubble-sub">${escapeHtml(ent.bubble)}</div>
         <div class="vo-prog-wrap">
           <div class="vo-prog-track"><div class="vo-prog-fill" style="width:${pct}%;background:${barColor};"></div></div>
           <span class="vo-prog-pct">${pct}%</span>
@@ -778,16 +827,54 @@
   }
 
   function positionBubbles() {
-    const nodes = bubblesLayer.children;
+    const stageW = bubblesLayer.clientWidth || 800;
+    const stageH = bubblesLayer.clientHeight || 590;
+    const nodes = Array.from(bubblesLayer.children);
+    const items = [];
+
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
       const ent = entities.find(e => e.id === el.dataset.id);
       if (!ent) continue;
-      const shouldShow = showAllBubbles || ent.id === selectedId || ent.waypoints.length > 0 || ent.is_head;
-      el.style.display = shouldShow ? 'block' : 'none';
-      const p = iso(ent.gx, ent.gy, 50);
-      el.style.left = p.x + 'px';
-      el.style.top = p.y + 'px';
+      el.style.display = 'block';
+      const p = iso(ent.gx, ent.gy, 42);
+      const w = el.offsetWidth || 100;
+      const h = el.offsetHeight || 22;
+      const isSelected = ent.id === selectedId;
+      const isWalking = ent.waypoints && ent.waypoints.length > 0;
+      el.style.zIndex = isSelected ? '25' : (isWalking ? '15' : '5');
+      items.push({
+        el,
+        x: Math.max(w / 2 + 6, Math.min(stageW - w / 2 - 6, p.x)),
+        y: Math.max(h + 6, Math.min(stageH - 6, p.y)),
+        w,
+        h,
+        priority: isSelected ? 2 : (isWalking ? 1 : 0)
+      });
+    }
+
+    // Sort top-to-bottom so collision resolution nudges bubbles cleanly apart
+    items.sort((a, b) => a.y - b.y);
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      for (let j = 0; j < i; j++) {
+        const b = items[j];
+        const overlapX = (a.w + b.w) / 2 + 4 - Math.abs(a.x - b.x);
+        const overlapY = Math.max(a.h, b.h) + 3 - Math.abs(a.y - b.y);
+        if (overlapX > 0 && overlapY > 0) {
+          if (b.y - overlapY >= b.h + 6) {
+            b.y -= overlapY;
+          } else {
+            const shift = (b.x <= a.x ? -1 : 1) * Math.min(48, overlapX);
+            b.x = Math.max(b.w / 2 + 6, Math.min(stageW - b.w / 2 - 6, b.x + shift));
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      items[i].el.style.left = items[i].x + 'px';
+      items[i].el.style.top = items[i].y + 'px';
     }
   }
 
@@ -840,7 +927,7 @@
     const ent = entities.find(e => e.id === id);
     if (!ent) return;
 
-    document.querySelectorAll('.vo-bubble').forEach(b => b.classList.toggle('selected', b.dataset.id === id));
+    rebuildBubbles();
     document.getElementById('inspIcon').style.background = ent.shirt || '#D71920';
     document.getElementById('inspIcon').innerHTML = ent.type === 'ai' ? `<i class="fa-solid ${ent.icon || 'fa-robot'}"></i>` : '<i class="fa-solid fa-user-tie"></i>';
     document.getElementById('inspName').textContent = ent.name;
@@ -940,8 +1027,13 @@
   });
 
   // Buttons
-  document.getElementById('btnToggleBubbles').addEventListener('click', () => {
+  const btnToggleBubbles = document.getElementById('btnToggleBubbles');
+  btnToggleBubbles.addEventListener('click', () => {
     showAllBubbles = !showAllBubbles;
+    btnToggleBubbles.innerHTML = showAllBubbles
+      ? '<i class="fa-regular fa-comment-dots me-1"></i>Mode Ringkas'
+      : '<i class="fa-regular fa-comment-dots me-1"></i>Detail Semua';
+    rebuildBubbles();
   });
 
   document.getElementById('btnResetPositions').addEventListener('click', () => {
