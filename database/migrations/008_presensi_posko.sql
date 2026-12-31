@@ -57,8 +57,7 @@ CREATE TABLE IF NOT EXISTS presensi_petugas (
     catatan VARCHAR(255) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_presensi_petugas_emp (pegawai_id),
-    CONSTRAINT fk_presensi_petugas_emp FOREIGN KEY (pegawai_id) REFERENCES employees(id) ON DELETE CASCADE
+    UNIQUE KEY uq_presensi_petugas_emp (pegawai_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS presensi_sessions (
@@ -75,8 +74,7 @@ CREATE TABLE IF NOT EXISTS presensi_sessions (
     status ENUM('active', 'expired', 'revoked') NOT NULL DEFAULT 'active',
     UNIQUE KEY uq_presensi_sess_token (token_hash),
     INDEX idx_presensi_sess_emp_status (pegawai_id, status),
-    INDEX idx_presensi_sess_expires (expires_at),
-    CONSTRAINT fk_presensi_sess_emp FOREIGN KEY (pegawai_id) REFERENCES employees(id) ON DELETE CASCADE
+    INDEX idx_presensi_sess_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS presensi_verif_challenges (
@@ -128,8 +126,7 @@ CREATE TABLE IF NOT EXISTS presensi_log (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_presensi_pegawai_tgl (pegawai_id, tanggal_presensi),
     INDEX idx_presensi_log_tgl (tanggal_presensi),
-    INDEX idx_presensi_log_status (status),
-    CONSTRAINT fk_presensi_log_emp FOREIGN KEY (pegawai_id) REFERENCES employees(id) ON DELETE CASCADE
+    INDEX idx_presensi_log_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS presensi_verification_logs (

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Controllers\EmployeesController;
+use App\Controllers\NataruPoskoController;
 use App\Core\AuditLogger;
 use App\Core\Database;
 use App\Core\RateLimiter;
@@ -24,24 +25,164 @@ final class PresensiPoskoService
 
         try {
             Database::fetchColumn('SELECT 1 FROM presensi_settings LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM presensi_petugas LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM presensi_sessions LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM presensi_verif_challenges LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_log LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM presensi_verification_logs LIMIT 1');
             return;
         } catch (Throwable) {
-            // Run idempotent schema creation
+            // Create any missing tables idempotently
         }
 
-        $sqlFile = BASE_PATH . '/database/migrations/008_presensi_posko.sql';
-        if (!is_file($sqlFile)) {
-            return;
-        }
-        $sql = (string) file_get_contents($sqlFile);
         $pdo = Database::connect();
-        $statements = array_filter(array_map('trim', explode(";\n", $sql)));
-        foreach ($statements as $stmt) {
-            $clean = preg_replace('/^--.*$/m', '', $stmt);
-            if (trim((string) $clean) !== '') {
-                $pdo->exec((string) $clean);
+        $ddlList = [
+            "CREATE TABLE IF NOT EXISTS presensi_settings (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                nama_posko VARCHAR(190) NOT NULL DEFAULT 'Posko PMI Provinsi Jawa Tengah',
+                latitude DECIMAL(10,7) NOT NULL DEFAULT -7.0301750,
+                longitude DECIMAL(10,7) NOT NULL DEFAULT 110.4553370,
+                radius_meter INT UNSIGNED NOT NULL DEFAULT 100,
+                max_gps_accuracy INT UNSIGNED NOT NULL DEFAULT 150,
+                session_expiry_days INT UNSIGNED NOT NULL DEFAULT 30,
+                geofence_enabled TINYINT(1) NOT NULL DEFAULT 1,
+                jadwal_enabled TINYINT(1) NOT NULL DEFAULT 0,
+                jadwal_mulai TIME NOT NULL DEFAULT '08:00:00',
+                jadwal_selesai TIME NOT NULL DEFAULT '16:00:00',
+                toleransi_terlambat_menit INT UNSIGNED NOT NULL DEFAULT 15,
+                restrict_to_petugas_list TINYINT(1) NOT NULL DEFAULT 0,
+                bot_wa_number VARCHAR(32) NOT NULL DEFAULT '',
+                wa_verify_template TEXT NULL,
+                wa_reply_success_template TEXT NULL,
+                geocoder_provider VARCHAR(40) NOT NULL DEFAULT 'nominatim',
+                geocoder_url VARCHAR(255) NOT NULL DEFAULT 'https://nominatim.openstreetmap.org/reverse',
+                n8n_webhook_url VARCHAR(255) NOT NULL DEFAULT '',
+                updated_by INT UNSIGNED NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS presensi_petugas (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                pegawai_id INT UNSIGNED NOT NULL,
+                status_aktif TINYINT(1) NOT NULL DEFAULT 1,
+                catatan VARCHAR(255) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_presensi_petugas_emp (pegawai_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS presensi_sessions (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                pegawai_id INT UNSIGNED NOT NULL,
+                token_hash CHAR(64) NOT NULL,
+                device_identifier VARCHAR(255) NULL,
+                ip_address VARCHAR(45) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                expires_at DATETIME NOT NULL,
+                last_used_at DATETIME NULL,
+                revoked_at DATETIME NULL,
+                revoked_by INT UNSIGNED NULL,
+                status ENUM('active', 'expired', 'revoked') NOT NULL DEFAULT 'active',
+                UNIQUE KEY uq_presensi_sess_token (token_hash),
+                INDEX idx_presensi_sess_emp_status (pegawai_id, status),
+                INDEX idx_presensi_sess_expires (expires_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS presensi_verif_challenges (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                challenge_code VARCHAR(32) NOT NULL,
+                poll_token_hash CHAR(64) NOT NULL,
+                pegawai_id INT UNSIGNED NULL,
+                session_id BIGINT UNSIGNED NULL,
+                claim_token_encrypted TEXT NULL,
+                status ENUM('pending', 'verified', 'failed', 'claimed', 'expired') NOT NULL DEFAULT 'pending',
+                status_message VARCHAR(255) NULL,
+                ip_address VARCHAR(45) NULL,
+                user_agent VARCHAR(255) NULL,
+                expires_at DATETIME NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_presensi_chal_code (challenge_code),
+                UNIQUE KEY uq_presensi_chal_poll (poll_token_hash),
+                INDEX idx_presensi_chal_status (status, expires_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS presensi_log (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                pegawai_id INT UNSIGNED NOT NULL,
+                snapshot_nama VARCHAR(150) NOT NULL,
+                snapshot_unit VARCHAR(190) NULL,
+                snapshot_jabatan VARCHAR(150) NULL,
+                snapshot_phone_wa VARCHAR(32) NULL,
+                tanggal_presensi DATE NOT NULL,
+                checkin_at DATETIME NULL,
+                checkin_latitude DECIMAL(10,7) NULL,
+                checkin_longitude DECIMAL(10,7) NULL,
+                checkin_accuracy DECIMAL(8,2) NULL,
+                checkin_address TEXT NULL,
+                checkin_distance DECIMAL(10,2) NULL,
+                checkout_at DATETIME NULL,
+                checkout_latitude DECIMAL(10,7) NULL,
+                checkout_longitude DECIMAL(10,7) NULL,
+                checkout_accuracy DECIMAL(8,2) NULL,
+                checkout_address TEXT NULL,
+                checkout_distance DECIMAL(10,2) NULL,
+                duration_seconds INT UNSIGNED NULL,
+                status ENUM('SEDANG_BERTUGAS', 'SELESAI', 'TERLAMBAT', 'PERLU_VERIFIKASI') NOT NULL DEFAULT 'SEDANG_BERTUGAS',
+                anomaly_notes VARCHAR(255) NULL,
+                corrected_by INT UNSIGNED NULL,
+                corrected_at DATETIME NULL,
+                correction_reason TEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_presensi_pegawai_tgl (pegawai_id, tanggal_presensi),
+                INDEX idx_presensi_log_tgl (tanggal_presensi),
+                INDEX idx_presensi_log_status (status)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS presensi_verification_logs (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                nomor_whatsapp VARCHAR(40) NOT NULL,
+                pegawai_id INT UNSIGNED NULL,
+                challenge_code VARCHAR(32) NULL,
+                status_verifikasi ENUM('verified', 'not_found', 'duplicate', 'inactive', 'not_petugas', 'rate_limited', 'invalid_code', 'invalid_signature') NOT NULL,
+                sumber_verifikasi VARCHAR(40) NOT NULL DEFAULT 'wagw',
+                waktu_verifikasi DATETIME NOT NULL,
+                keterangan VARCHAR(255) NULL,
+                ip_address VARCHAR(45) NULL,
+                INDEX idx_presensi_vlog_waktu (waktu_verifikasi),
+                INDEX idx_presensi_vlog_phone (nomor_whatsapp),
+                INDEX idx_presensi_vlog_status (status_verifikasi)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ];
+
+        foreach ($ddlList as $ddl) {
+            $pdo->exec($ddl);
+        }
+
+        // Seed default settings row if missing
+        try {
+            $exists = Database::fetchColumn('SELECT id FROM presensi_settings WHERE id = 1 LIMIT 1');
+            if (!$exists) {
+                Database::insert('presensi_settings', [
+                    'id' => 1,
+                    'nama_posko' => 'Posko PMI Provinsi Jawa Tengah',
+                    'latitude' => -7.0301750,
+                    'longitude' => 110.4553370,
+                    'radius_meter' => 100,
+                    'max_gps_accuracy' => 150,
+                    'session_expiry_days' => 30,
+                    'geofence_enabled' => 1,
+                    'jadwal_enabled' => 0,
+                    'jadwal_mulai' => '08:00:00',
+                    'jadwal_selesai' => '16:00:00',
+                    'toleransi_terlambat_menit' => 15,
+                    'restrict_to_petugas_list' => 0,
+                    'bot_wa_number' => '',
+                    'wa_verify_template' => 'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
+                    'wa_reply_success_template' => "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.",
+                    'geocoder_provider' => 'nominatim',
+                    'geocoder_url' => 'https://nominatim.openstreetmap.org/reverse',
+                    'n8n_webhook_url' => '',
+                ]);
             }
+        } catch (Throwable) {
         }
     }
 

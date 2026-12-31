@@ -66,13 +66,13 @@ final class PresensiPoskoController
             );
         }
 
-        View::renderStandalone('PresensiPosko/public_presensi', [
+        View::render('PresensiPosko/public_presensi', [
             'pageTitle' => 'Presensi Petugas Piket Posko — PMI Jawa Tengah',
             'settings' => $settings,
             'session' => $session,
             'todayLog' => $todayLog,
             'challenge' => $challenge,
-        ]);
+        ], null);
     }
 
     /**
