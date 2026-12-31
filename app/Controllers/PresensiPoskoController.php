@@ -358,12 +358,13 @@ final class PresensiPoskoController
             'publicPresensiUrl' => $baseUrl . '/presensi',
             'webhookVerifyUrl' => $baseUrl . '/api/presensi/verify-webhook',
             'waGroups' => WhatsAppBotController::getKnownGroups(),
+            'shareTargets' => PresensiPoskoService::getShareTargetConfig(),
             'defaultShareMessage' => PresensiPoskoService::composeShareGuideMessage($settings),
         ]);
     }
 
     /**
-     * Share Presensi Link & Tata Cara to selected WA Groups/Numbers: POST /presensi-posko/share-wa
+     * Save target groups or Share Presensi Link & Tata Cara to selected WA Groups/Numbers: POST /presensi-posko/share-wa
      */
     public function shareToWa(Request $request): void
     {
@@ -371,8 +372,16 @@ final class PresensiPoskoController
         $manualGroups = (string) $request->input('manual_group_jids', '');
         $manualPhones = (string) $request->input('manual_phones', '');
         $message = (string) $request->input('share_message', '');
+        $actionMode = (string) $request->input('action_mode', 'send');
+        $adminId = (int) Auth::id();
 
-        $res = PresensiPoskoService::shareGuideToWa($groupJids, $manualGroups, $manualPhones, $message, (int) Auth::id());
+        PresensiPoskoService::saveShareTargetConfig($groupJids, $manualGroups, $manualPhones, $adminId);
+        if ($actionMode === 'save_only') {
+            flash('success', 'Daftar Grup WA tujuan share link presensi berhasil disimpan.');
+            Response::redirect('/presensi-posko');
+        }
+
+        $res = PresensiPoskoService::shareGuideToWa($groupJids, $manualGroups, $manualPhones, $message, $adminId);
         flash($res['success'] ? 'success' : 'error', (string) $res['message']);
         Response::redirect('/presensi-posko');
     }
@@ -433,8 +442,13 @@ final class PresensiPoskoController
      */
     public function saveSettings(Request $request): void
     {
-        PresensiPoskoService::saveSettings($request->body, (int) Auth::id());
-        flash('success', 'Pengaturan Posko, Geofencing & Jadwal Presensi berhasil disimpan.');
+        $adminId = (int) Auth::id();
+        PresensiPoskoService::saveSettings($request->body, $adminId);
+        $groupJids = is_array($request->body['share_group_jids'] ?? null) ? $request->body['share_group_jids'] : [];
+        $manualGroups = (string) $request->input('share_manual_group_jids', '');
+        $manualPhones = (string) $request->input('share_manual_phones', '');
+        PresensiPoskoService::saveShareTargetConfig($groupJids, $manualGroups, $manualPhones, $adminId);
+        flash('success', 'Pengaturan Posko, Geofencing, Jadwal & Grup Tujuan Share berhasil disimpan.');
         Response::redirect('/presensi-posko#tab-settings');
     }
 

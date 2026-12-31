@@ -468,6 +468,24 @@ $statusBadge = static function (string $st): string {
           </div>
           <input type="hidden" name="geocoder_url" value="<?= e((string) $settings['geocoder_url']) ?>">
           <input type="hidden" name="n8n_webhook_url" value="<?= e((string) $settings['n8n_webhook_url']) ?>">
+
+          <div class="mt-3 pt-2 border-top">
+            <label class="form-label small fw-semibold mb-1"><i class="fa-brands fa-whatsapp text-success me-1"></i>Grup WA Tujuan Share Link Presensi (ditentukan di awal)</label>
+            <div class="border rounded p-2 bg-body-tertiary mb-2" style="max-height:130px;overflow:auto;">
+              <?php $savedShareJids = $shareTargets['group_jids'] ?? []; ?>
+              <?php if (empty($waGroups)): ?>
+                <div class="text-muted small py-1 text-center">Belum ada grup WA tersinkron.</div>
+              <?php else: ?>
+                <?php foreach ($waGroups as $wg): ?>
+                <label class="form-check small mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="share_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $savedShareJids, true) ? 'checked' : '' ?>>
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+                <?php endforeach; ?>
+              <?php endif; ?>
+            </div>
+            <input type="text" name="share_manual_phones" class="form-control form-control-sm" value="<?= e((string) ($shareTargets['phones_raw'] ?? '')) ?>" placeholder="Nomor WA pribadi tujuan share (opsional, pisahkan koma)">
+          </div>
         </div>
       </div>
 
@@ -530,15 +548,19 @@ $statusBadge = static function (string $st): string {
 
 <?php if ($canManage): ?>
 <!-- Modal Share Link & Tata Cara Presensi ke Grup WA -->
+<?php $savedShareJids = $shareTargets['group_jids'] ?? []; ?>
 <div class="modal fade" id="modalSharePresensiWa" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <form method="POST" action="<?= e(url('/presensi-posko/share-wa')) ?>" class="modal-content">
+    <form method="POST" action="<?= e(url('/presensi-posko/share-wa')) ?>" id="formSharePresensiWa" class="modal-content">
       <?= csrf_field() ?>
       <div class="modal-header">
-        <h6 class="modal-title fw-bold"><i class="fa-brands fa-whatsapp text-success me-2"></i>Share Link &amp; Tata Cara Presensi ke Grup WhatsApp</h6>
+        <h6 class="modal-title fw-bold"><i class="fa-brands fa-whatsapp text-success me-2"></i>Tentukan Grup WA &amp; Share Link Presensi</h6>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
+        <div class="alert alert-warning py-2 px-3 small mb-3" id="shareTargetNotice">
+          <i class="fa-solid fa-circle-info me-1"></i>Tentukan dan centang terlebih dahulu Grup WA yang akan dituju sebelum mengirim pesan. Anda juga bisa klik <strong>Simpan Grup Tujuan</strong> terlebih dahulu tanpa langsung mengirim.
+        </div>
         <div class="row g-3">
           <div class="col-md-5">
             <label class="form-label small fw-semibold mb-1">Pilih Grup WA Tujuan (bisa lebih dari 1)</label>
@@ -548,16 +570,16 @@ $statusBadge = static function (string $st): string {
               <?php else: ?>
                 <?php foreach ($waGroups as $wg): ?>
                 <label class="form-check small mb-1" style="cursor:pointer;">
-                  <input class="form-check-input" type="checkbox" name="group_jids[]" value="<?= e($wg['jid']) ?>">
+                  <input class="form-check-input share-group-chk" type="checkbox" name="group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $savedShareJids, true) ? 'checked' : '' ?>>
                   <span class="fw-semibold"><?= e($wg['name']) ?></span>
                 </label>
                 <?php endforeach; ?>
               <?php endif; ?>
             </div>
             <label class="form-label small fw-semibold mb-1">JID Grup Tambahan (opsional)</label>
-            <input type="text" name="manual_group_jids" class="form-control form-control-sm mb-2" placeholder="120363xxxx@g.us (pisahkan koma)">
+            <input type="text" name="manual_group_jids" id="shareManualGroups" class="form-control form-control-sm mb-2" placeholder="120363xxxx@g.us (pisahkan koma)">
             <label class="form-label small fw-semibold mb-1">Nomor WA Pribadi Tujuan (opsional)</label>
-            <input type="text" name="manual_phones" class="form-control form-control-sm" placeholder="0812xxxx, 0818xxxx">
+            <input type="text" name="manual_phones" id="shareManualPhones" class="form-control form-control-sm" value="<?= e((string) ($shareTargets['phones_raw'] ?? '')) ?>" placeholder="0812xxxx, 0818xxxx">
           </div>
           <div class="col-md-7">
             <div class="d-flex justify-content-between align-items-center mb-1">
@@ -570,9 +592,16 @@ $statusBadge = static function (string $st): string {
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
-        <button type="submit" class="btn btn-success btn-sm fw-semibold"><i class="fa-brands fa-whatsapp me-1"></i>Kirim ke Grup WA Sekarang</button>
+      <div class="modal-footer justify-content-between">
+        <button type="submit" name="action_mode" value="save_only" class="btn btn-outline-primary btn-sm">
+          <i class="fa-solid fa-floppy-disk me-1"></i>Simpan Grup Tujuan Saja
+        </button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+          <button type="submit" name="action_mode" value="send" id="btnSendShareWa" class="btn btn-success btn-sm fw-semibold" onclick="return confirmSharePresensiWa();">
+            <i class="fa-brands fa-whatsapp me-1"></i>Kirim ke Grup Terpilih Sekarang
+          </button>
+        </div>
       </div>
     </form>
   </div>
@@ -686,5 +715,44 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   if (searchInp) searchInp.addEventListener('input', applyPersonilFilter);
   if (typeSel) typeSel.addEventListener('change', applyPersonilFilter);
+
+  function countSelectedShareTargets() {
+    var chks = document.querySelectorAll('.share-group-chk:checked').length;
+    var mg = (document.getElementById('shareManualGroups')?.value || '').trim();
+    var mp = (document.getElementById('shareManualPhones')?.value || '').trim();
+    var extra = (mg ? mg.split(/[\r\n,;]+/).filter(Boolean).length : 0) + (mp ? mp.split(/[\r\n,;]+/).filter(Boolean).length : 0);
+    return chks + extra;
+  }
+  function updateShareSendBtnState() {
+    var btn = document.getElementById('btnSendShareWa');
+    var notice = document.getElementById('shareTargetNotice');
+    if (!btn) return;
+    var cnt = countSelectedShareTargets();
+    btn.disabled = cnt === 0;
+    if (notice) {
+      if (cnt === 0) {
+        notice.className = 'alert alert-warning py-2 px-3 small mb-3';
+        notice.innerHTML = '<i class="fa-solid fa-circle-info me-1"></i>Belum ada grup/nomor WA yang dipilih. Centang grup WA yang dituju terlebih dahulu.';
+      } else {
+        notice.className = 'alert alert-success py-2 px-3 small mb-3';
+        notice.innerHTML = '<i class="fa-solid fa-circle-check me-1"></i><strong>' + cnt + ' tujuan WA</strong> siap menerima pesan link &amp; tata cara presensi.';
+      }
+    }
+  }
+  document.querySelectorAll('.share-group-chk').forEach(function (el) { el.addEventListener('change', updateShareSendBtnState); });
+  var smg = document.getElementById('shareManualGroups');
+  var smp = document.getElementById('shareManualPhones');
+  if (smg) smg.addEventListener('input', updateShareSendBtnState);
+  if (smp) smp.addEventListener('input', updateShareSendBtnState);
+  updateShareSendBtnState();
+
+  window.confirmSharePresensiWa = function () {
+    var cnt = countSelectedShareTargets();
+    if (cnt === 0) {
+      alert('Pilih minimal satu grup WhatsApp atau masukkan nomor WA tujuan terlebih dahulu.');
+      return false;
+    }
+    return confirm('Kirim informasi link & tata cara presensi ke ' + cnt + ' grup/nomor WhatsApp yang dipilih?');
+  };
 });
 </script>

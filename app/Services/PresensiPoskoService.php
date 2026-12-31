@@ -1301,6 +1301,61 @@ final class PresensiPoskoService
             . "⚠️ _Jika nomor WA belum terdaftar atau berganti nomor, silakan hubungi Admin Virtual Office._";
     }
 
+    public static function getShareTargetConfig(): array
+    {
+        $rawGroups = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_share_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($rawGroups, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+        $phones = trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_share_phones' LIMIT 1") ?: ''));
+        return [
+            'group_jids' => array_values(array_filter(array_map('strval', $groups))),
+            'phones_raw' => $phones,
+        ];
+    }
+
+    public static function saveShareTargetConfig(array $groupJids, string $manualGroupJids, string $manualPhones, int $adminId): void
+    {
+        $cleanGroups = [];
+        foreach ($groupJids as $gj) {
+            $gj = trim((string) $gj);
+            if ($gj !== '') {
+                $cleanGroups[$gj] = true;
+            }
+        }
+        foreach ((preg_split('/[\r\n,;]+/', $manualGroupJids) ?: []) as $mg) {
+            $mg = trim($mg);
+            if ($mg !== '') {
+                if (!str_contains($mg, '@')) {
+                    $mg .= '@g.us';
+                }
+                $cleanGroups[$mg] = true;
+            }
+        }
+        $jsonGroups = json_encode(array_keys($cleanGroups));
+        $phonesClean = trim($manualPhones);
+
+        $upsert = static function (string $key, string $val) use ($adminId): void {
+            $exists = Database::fetchColumn('SELECT id FROM settings WHERE setting_key = ? LIMIT 1', [$key]);
+            if ($exists) {
+                Database::update('settings', ['setting_value' => $val, 'updated_by' => $adminId], 'setting_key = ?', [$key]);
+            } else {
+                Database::insert('settings', [
+                    'setting_key' => $key,
+                    'setting_value' => $val,
+                    'setting_group' => 'presensi_posko',
+                    'is_encrypted' => 0,
+                    'updated_by' => $adminId,
+                ]);
+            }
+        };
+
+        $upsert('presensi_share_group_jids', (string) $jsonGroups);
+        $upsert('presensi_share_phones', $phonesClean);
+        AuditLogger::log('presensi_share_targets_updated', 'presensi_posko', 'settings', 'presensi_share_group_jids', 'Memperbarui daftar grup WA tujuan share link presensi');
+    }
+
     public static function shareGuideToWa(
         array $groupJids,
         string $manualGroupJids,
