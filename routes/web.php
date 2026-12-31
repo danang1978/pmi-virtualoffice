@@ -20,6 +20,7 @@ use App\Controllers\MjController;
 use App\Controllers\NataruPoskoController;
 use App\Controllers\NewsroomController;
 use App\Controllers\NotificationsController;
+use App\Controllers\PresensiPoskoController;
 use App\Controllers\ReportsController;
 use App\Controllers\SettingsController;
 use App\Controllers\SocialMediaController;
@@ -142,6 +143,23 @@ $router->post('/form/posko-nataru', [NataruPoskoController::class, 'submitPublic
 $router->get('/form/posko-nataru/update', [NataruPoskoController::class, 'publicUpdateForm']);
 $router->post('/form/posko-nataru/update', [NataruPoskoController::class, 'submitPublicUpdate'], ['csrf', 'rate:40']);
 $router->get('/infografis/posko-nataru', [NataruPoskoController::class, 'infografis']);
+
+// Presensi Petugas Piket Posko — Public Shared Link & Admin Monitoring
+$router->get('/presensi', [PresensiPoskoController::class, 'publicIndex']);
+$router->get('/presensi/verify-status', [PresensiPoskoController::class, 'verifyStatus'], ['rate:120']);
+$router->post('/presensi/verify-refresh', [PresensiPoskoController::class, 'refreshChallenge'], ['csrf', 'rate:15']);
+$router->post('/presensi/check-location', [PresensiPoskoController::class, 'checkLocation'], ['csrf', 'rate:60']);
+$router->post('/presensi/checkin', [PresensiPoskoController::class, 'checkIn'], ['csrf', 'rate:20']);
+$router->post('/presensi/checkout', [PresensiPoskoController::class, 'checkOut'], ['csrf', 'rate:20']);
+$router->post('/presensi/logout-session', [PresensiPoskoController::class, 'logoutSession'], ['csrf']);
+
+$router->get('/presensi-posko', [PresensiPoskoController::class, 'adminIndex'], ['auth', 'can:admin_office.view']);
+$router->get('/presensi-posko/detail/{id}', [PresensiPoskoController::class, 'adminDetail'], ['auth', 'can:admin_office.view']);
+$router->post('/presensi-posko/{id}/correct', [PresensiPoskoController::class, 'adminCorrect'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/presensi-posko/settings', [PresensiPoskoController::class, 'saveSettings'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/presensi-posko/petugas/toggle', [PresensiPoskoController::class, 'togglePetugas'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/presensi-posko/sessions/{id}/revoke', [PresensiPoskoController::class, 'revokeSession'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->get('/presensi-posko/export', [PresensiPoskoController::class, 'exportReport'], ['auth', 'can:admin_office.view']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)
 $router->get('/layanan/mobil-jenazah', [MjController::class, 'publicForm']);

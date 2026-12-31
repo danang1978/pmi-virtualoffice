@@ -13,6 +13,7 @@ use App\Controllers\MediaLibraryController;
 use App\Controllers\MediaMonitoringController;
 use App\Controllers\MeetingsController;
 use App\Controllers\NewsroomController;
+use App\Controllers\PresensiPoskoController;
 use App\Controllers\ReportsController;
 use App\Controllers\SettingsController;
 use App\Controllers\SocialMediaController;
@@ -63,3 +64,6 @@ $router->post('/api/webhooks/n8n', [AutomationController::class, 'receiveN8n'], 
 // WhatsApp AI Chatbot APIs (Hybrid n8n + Direct WAGW HMAC Webhook)
 $router->post('/api/wa-bot/reply', [WhatsAppBotController::class, 'apiReplyFromN8n'], ['rate:120']);
 $router->post('/api/webhooks/wagw', [WhatsAppBotController::class, 'webhookDirectWagw'], ['rate:120']);
+
+// Presensi Petugas Piket Posko Verification Webhook (WAGW HMAC / n8n Secret)
+$router->post('/api/presensi/verify-webhook', [PresensiPoskoController::class, 'webhookVerify'], ['rate:120']);

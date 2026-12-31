@@ -518,6 +518,33 @@ final class WhatsAppBotController
             return ['success' => true, 'should_reply' => false, 'reason' => 'Pesan kosong', 'choices' => []];
         }
 
+        // 0. PRESENSI PETUGAS PIKET POSKO — One-time WhatsApp Verification (Private DM only)
+        if (!$isGroup && \App\Services\PresensiPoskoService::isVerificationMessage($content)) {
+            $extraCandidates = $this->extractSenderIdentifiers($senderPhone, $data);
+            $vRes = \App\Services\PresensiPoskoService::processWebhookVerification($senderPhone, $content, 'wagw', $extraCandidates);
+            $replyText = (string) ($vRes['reply_text'] ?? 'Proses verifikasi selesai.');
+            $this->logMessage(
+                $extMsgId,
+                $chatType,
+                $senderPhone,
+                $senderName,
+                $chatJid,
+                $content,
+                $replyText,
+                false,
+                'Presensi Piket Posko Verifier',
+                !empty($vRes['success']) ? 'replied' : 'blocked',
+                'Verifikasi Presensi Posko: ' . ($vRes['status'] ?? 'unknown')
+            );
+            return [
+                'success' => true,
+                'should_reply' => true,
+                'reply_text' => $replyText,
+                'reason' => 'Verifikasi Presensi Piket Posko',
+                'choices' => [],
+            ];
+        }
+
         // 1. Master ON/OFF
         if (empty($settings['is_enabled'])) {
             $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, null, false, null, 'ignored', 'Chatbot sedang dinonaktifkan');

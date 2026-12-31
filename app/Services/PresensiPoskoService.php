@@ -1,0 +1,1044 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Controllers\EmployeesController;
+use App\Core\AuditLogger;
+use App\Core\Database;
+use App\Core\RateLimiter;
+use Throwable;
+
+final class PresensiPoskoService
+{
+    public const CHALLENGE_TTL_MINUTES = 10;
+    public const VERIF_CODE_REGEX = '/\b(VERIF-[A-F0-9]{8})\b/i';
+
+    public static function ensureTablesExist(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+
+        try {
+            Database::fetchColumn('SELECT 1 FROM presensi_settings LIMIT 1');
+            Database::fetchColumn('SELECT 1 FROM presensi_log LIMIT 1');
+            return;
+        } catch (Throwable) {
+            // Run idempotent schema creation
+        }
+
+        $sqlFile = BASE_PATH . '/database/migrations/008_presensi_posko.sql';
+        if (!is_file($sqlFile)) {
+            return;
+        }
+        $sql = (string) file_get_contents($sqlFile);
+        $pdo = Database::connect();
+        $statements = array_filter(array_map('trim', explode(";\n", $sql)));
+        foreach ($statements as $stmt) {
+            $clean = preg_replace('/^--.*$/m', '', $stmt);
+            if (trim((string) $clean) !== '') {
+                $pdo->exec((string) $clean);
+            }
+        }
+    }
+
+    public static function getSettings(): array
+    {
+        self::ensureTablesExist();
+        $row = Database::fetch('SELECT * FROM presensi_settings WHERE id = 1 LIMIT 1');
+        if (!$row) {
+            Database::insert('presensi_settings', [
+                'id' => 1,
+                'nama_posko' => 'Posko PMI Provinsi Jawa Tengah',
+                'latitude' => -7.0301750,
+                'longitude' => 110.4553370,
+                'radius_meter' => 100,
+                'max_gps_accuracy' => 150,
+                'session_expiry_days' => 30,
+                'geofence_enabled' => 1,
+                'jadwal_enabled' => 0,
+                'jadwal_mulai' => '08:00:00',
+                'jadwal_selesai' => '16:00:00',
+                'toleransi_terlambat_menit' => 15,
+                'restrict_to_petugas_list' => 0,
+                'bot_wa_number' => '',
+                'wa_verify_template' => 'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
+                'wa_reply_success_template' => "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.",
+                'geocoder_provider' => 'nominatim',
+                'geocoder_url' => 'https://nominatim.openstreetmap.org/reverse',
+                'n8n_webhook_url' => '',
+            ]);
+            $row = Database::fetch('SELECT * FROM presensi_settings WHERE id = 1 LIMIT 1') ?: [];
+        }
+        return $row;
+    }
+
+    public static function saveSettings(array $input, int $userId): void
+    {
+        self::ensureTablesExist();
+        $old = self::getSettings();
+
+        $botPhone = trim((string) ($input['bot_wa_number'] ?? ''));
+        if ($botPhone !== '') {
+            $botPhone = EmployeesController::normalizeWaPhone($botPhone) ?? preg_replace('/[^0-9]/', '', $botPhone);
+        }
+
+        $data = [
+            'nama_posko' => mb_substr(trim((string) ($input['nama_posko'] ?? 'Posko PMI Provinsi Jawa Tengah')), 0, 190) ?: 'Posko PMI Provinsi Jawa Tengah',
+            'latitude' => round((float) ($input['latitude'] ?? -7.0301750), 7),
+            'longitude' => round((float) ($input['longitude'] ?? 110.4553370), 7),
+            'radius_meter' => max(10, min(50000, (int) ($input['radius_meter'] ?? 100))),
+            'max_gps_accuracy' => max(10, min(5000, (int) ($input['max_gps_accuracy'] ?? 150))),
+            'session_expiry_days' => max(1, min(365, (int) ($input['session_expiry_days'] ?? 30))),
+            'geofence_enabled' => !empty($input['geofence_enabled']) ? 1 : 0,
+            'jadwal_enabled' => !empty($input['jadwal_enabled']) ? 1 : 0,
+            'jadwal_mulai' => self::normalizeTime((string) ($input['jadwal_mulai'] ?? '08:00'), '08:00:00'),
+            'jadwal_selesai' => self::normalizeTime((string) ($input['jadwal_selesai'] ?? '16:00'), '16:00:00'),
+            'toleransi_terlambat_menit' => max(0, min(240, (int) ($input['toleransi_terlambat_menit'] ?? 15))),
+            'restrict_to_petugas_list' => !empty($input['restrict_to_petugas_list']) ? 1 : 0,
+            'bot_wa_number' => $botPhone,
+            'wa_verify_template' => trim((string) ($input['wa_verify_template'] ?? '')) ?: 'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
+            'wa_reply_success_template' => trim((string) ($input['wa_reply_success_template'] ?? '')) ?: ($old['wa_reply_success_template'] ?? ''),
+            'geocoder_provider' => in_array((string) ($input['geocoder_provider'] ?? 'nominatim'), ['nominatim', 'disabled'], true)
+                ? (string) $input['geocoder_provider']
+                : 'nominatim',
+            'geocoder_url' => trim((string) ($input['geocoder_url'] ?? 'https://nominatim.openstreetmap.org/reverse')) ?: 'https://nominatim.openstreetmap.org/reverse',
+            'n8n_webhook_url' => trim((string) ($input['n8n_webhook_url'] ?? '')),
+            'updated_by' => $userId,
+        ];
+
+        Database::update('presensi_settings', $data, 'id = 1');
+        AuditLogger::log('presensi_settings_updated', 'presensi_posko', 'presensi_settings', '1', 'Memperbarui pengaturan Posko & Geofencing Presensi', $old, $data);
+    }
+
+    private static function normalizeTime(string $raw, string $fallback): string
+    {
+        $raw = trim($raw);
+        if (preg_match('/^(\d{2}):(\d{2})(?::(\d{2}))?$/', $raw, $m)) {
+            $h = min(23, (int) $m[1]);
+            $i = min(59, (int) $m[2]);
+            $s = isset($m[3]) ? min(59, (int) $m[3]) : 0;
+            return sprintf('%02d:%02d:%02d', $h, $i, $s);
+        }
+        return $fallback;
+    }
+
+    /**
+     * Haversine distance in meters between two WGS84 coordinates.
+     */
+    public static function haversineDistanceMeters(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $earthRadius = 6371000.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+        $a = sin($dLat / 2) * sin($dLat / 2)
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2))
+            * sin($dLon / 2) * sin($dLon / 2);
+        $c = 2 * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
+        return round($earthRadius * $c, 2);
+    }
+
+    /**
+     * Server-side GPS, accuracy, geofence, and anomaly validation.
+     */
+    public static function validateLocation(float $lat, float $lng, float $accuracy, array $settings, ?array $previousCheckin = null): array
+    {
+        if (!is_finite($lat) || !is_finite($lng) || $lat < -90.0 || $lat > 90.0 || $lng < -180.0 || $lng > 180.0) {
+            return ['valid' => false, 'message' => 'Koordinat GPS tidak valid.', 'distance' => 0.0, 'anomaly' => 'Invalid coordinates'];
+        }
+        if (abs($lat) < 0.0001 && abs($lng) < 0.0001) {
+            return ['valid' => false, 'message' => 'Koordinat GPS (0, 0) tidak valid. Aktifkan GPS perangkat Anda.', 'distance' => 0.0, 'anomaly' => 'Zero coordinates'];
+        }
+
+        $maxAcc = max(10, (int) ($settings['max_gps_accuracy'] ?? 150));
+        if (!is_finite($accuracy) || $accuracy < 0.0) {
+            return ['valid' => false, 'message' => 'Nilai akurasi GPS tidak valid. Silakan ambil lokasi ulang.', 'distance' => 0.0, 'anomaly' => 'Negative/invalid accuracy'];
+        }
+        if ($accuracy > $maxAcc) {
+            return [
+                'valid' => false,
+                'message' => sprintf('Akurasi GPS terlalu rendah (%.0f m, batas maksimal %d m). Silakan berpindah ke area terbuka dan ambil lokasi kembali.', $accuracy, $maxAcc),
+                'distance' => 0.0,
+                'accuracy_too_low' => true,
+                'anomaly' => null,
+            ];
+        }
+
+        $poskoLat = (float) ($settings['latitude'] ?? -7.0301750);
+        $poskoLng = (float) ($settings['longitude'] ?? 110.4553370);
+        $radius = max(10, (int) ($settings['radius_meter'] ?? 100));
+        $geofenceOn = !empty($settings['geofence_enabled']);
+        $distance = self::haversineDistanceMeters($lat, $lng, $poskoLat, $poskoLng);
+
+        $anomalies = [];
+        if ($accuracy == 0.0) {
+            $anomalies[] = 'Akurasi GPS tepat 0m (indikasi mock/emulasi)';
+        }
+        if ($previousCheckin && !empty($previousCheckin['checkin_latitude']) && !empty($previousCheckin['checkin_at'])) {
+            $dtSec = max(1, time() - strtotime((string) $previousCheckin['checkin_at']));
+            $jumpMeters = self::haversineDistanceMeters(
+                (float) $previousCheckin['checkin_latitude'],
+                (float) $previousCheckin['checkin_longitude'],
+                $lat,
+                $lng
+            );
+            // Flag impossible travel (> 150 km/h within short window)
+            if ($dtSec < 3600 && ($jumpMeters / $dtSec) > 42.0) {
+                $anomalies[] = sprintf('Perpindahan lokasi tidak wajar (%.0f m dalam %d detik)', $jumpMeters, $dtSec);
+            }
+        }
+
+        if ($geofenceOn && $distance > $radius) {
+            return [
+                'valid' => false,
+                'in_radius' => false,
+                'distance' => $distance,
+                'radius' => $radius,
+                'geofence_enabled' => true,
+                'message' => sprintf('Lokasi Anda berada %.0f meter dari %s (batas radius %d meter). Presensi hanya dapat dilakukan di area posko.', $distance, $settings['nama_posko'] ?? 'posko', $radius),
+                'anomaly' => !empty($anomalies) ? implode('; ', $anomalies) : null,
+            ];
+        }
+
+        return [
+            'valid' => true,
+            'in_radius' => $distance <= $radius,
+            'distance' => $distance,
+            'radius' => $radius,
+            'geofence_enabled' => $geofenceOn,
+            'message' => $geofenceOn
+                ? sprintf('Lokasi valid (%.0f meter dari posko, batas %d m).', $distance, $radius)
+                : sprintf('Lokasi tercatat (%.0f meter dari posko — geofencing nonaktif).', $distance),
+            'anomaly' => !empty($anomalies) ? implode('; ', $anomalies) : null,
+        ];
+    }
+
+    /**
+     * Best-effort reverse geocoding; never throws or blocks attendance if service is down.
+     */
+    public static function reverseGeocode(float $lat, float $lng, array $settings): ?string
+    {
+        if (($settings['geocoder_provider'] ?? 'nominatim') === 'disabled') {
+            return null;
+        }
+        if (!function_exists('curl_init')) {
+            return null;
+        }
+
+        $baseUrl = trim((string) ($settings['geocoder_url'] ?? 'https://nominatim.openstreetmap.org/reverse'));
+        if ($baseUrl === '' || !str_starts_with($baseUrl, 'http')) {
+            return null;
+        }
+
+        $sep = str_contains($baseUrl, '?') ? '&' : '?';
+        $url = $baseUrl . $sep . http_build_query([
+            'format' => 'jsonv2',
+            'lat' => $lat,
+            'lon' => $lng,
+            'zoom' => 18,
+            'addressdetails' => 1,
+            'accept-language' => 'id',
+        ]);
+
+        try {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 3,
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_USERAGENT => 'PMI-Jateng-VirtualOffice/1.0 (+https://virtualoffice.pmi-jateng.or.id)',
+                CURLOPT_SSL_VERIFYPEER => true,
+            ]);
+            $resp = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($resp && $code >= 200 && $code < 300) {
+                $json = json_decode((string) $resp, true);
+                $display = trim((string) ($json['display_name'] ?? ''));
+                if ($display !== '') {
+                    return mb_substr($display, 0, 500);
+                }
+            }
+        } catch (Throwable) {
+            // Silently ignore so attendance never fails because of geocoding
+        }
+
+        return null;
+    }
+
+    public static function maskPhone(?string $phone): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', (string) $phone) ?? '';
+        $len = strlen($digits);
+        if ($len <= 6) {
+            return $digits !== '' ? substr($digits, 0, 2) . '****' : '-';
+        }
+        return substr($digits, 0, 4) . str_repeat('*', max(3, $len - 7)) . substr($digits, -3);
+    }
+
+    public static function formatDuration(?int $seconds): string
+    {
+        if ($seconds === null || $seconds <= 0) {
+            return '-';
+        }
+        $hours = intdiv($seconds, 3600);
+        $mins = intdiv($seconds % 3600, 60);
+        if ($hours > 0) {
+            return "{$hours} jam {$mins} menit";
+        }
+        return "{$mins} menit";
+    }
+
+    public static function isVerificationMessage(string $content): bool
+    {
+        return (bool) preg_match(self::VERIF_CODE_REGEX, $content);
+    }
+
+    public static function extractVerificationCode(string $content): ?string
+    {
+        if (preg_match(self::VERIF_CODE_REGEX, $content, $m)) {
+            return strtoupper($m[1]);
+        }
+        return null;
+    }
+
+    public static function resolveBotWaNumber(array $settings): string
+    {
+        $num = trim((string) ($settings['bot_wa_number'] ?? ''));
+        if ($num !== '') {
+            return EmployeesController::normalizeWaPhone($num) ?? preg_replace('/[^0-9]/', '', $num);
+        }
+        $envBot = trim((string) \App\Core\Env::get('WAGW_BOT_NUMBER', ''));
+        if ($envBot !== '') {
+            return EmployeesController::normalizeWaPhone($envBot) ?? preg_replace('/[^0-9]/', '', $envBot);
+        }
+        try {
+            $mention = trim((string) (Database::fetchColumn('SELECT bot_mention_id FROM wa_bot_settings WHERE id = 1 LIMIT 1') ?: ''));
+            if ($mention !== '' && preg_match('/^62\d{8,14}$/', $mention)) {
+                return $mention;
+            }
+        } catch (Throwable) {
+        }
+        // Fallback to Posko PMI Jateng official WA contact
+        $waPmi = NataruPoskoController::getPmiWaContact();
+        return (string) ($waPmi['nataru'] ?? '6285181857175');
+    }
+
+    /**
+     * Create one-time WhatsApp verification challenge bound to browser polling token.
+     */
+    public static function createVerificationChallenge(string $ip, string $ua): array
+    {
+        self::ensureTablesExist();
+        $settings = self::getSettings();
+
+        // Mark stale challenges expired
+        try {
+            Database::execute("UPDATE presensi_verif_challenges SET status = 'expired' WHERE status = 'pending' AND expires_at < NOW()");
+        } catch (Throwable) {
+        }
+
+        $code = 'VERIF-' . strtoupper(bin2hex(random_bytes(4)));
+        $pollToken = bin2hex(random_bytes(32));
+        $pollHash = hash('sha256', $pollToken);
+        $expiresAt = date('Y-m-d H:i:s', time() + (self::CHALLENGE_TTL_MINUTES * 60));
+
+        Database::insert('presensi_verif_challenges', [
+            'challenge_code' => $code,
+            'poll_token_hash' => $pollHash,
+            'status' => 'pending',
+            'ip_address' => substr($ip, 0, 45),
+            'user_agent' => substr($ua, 0, 255),
+            'expires_at' => $expiresAt,
+        ]);
+
+        $template = trim((string) ($settings['wa_verify_template'] ?? ''));
+        if ($template === '') {
+            $template = 'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}';
+        }
+        $waText = str_replace('{KODE}', $code, $template);
+        $botNum = self::resolveBotWaNumber($settings);
+        $waLink = 'https://wa.me/' . $botNum . '?text=' . rawurlencode($waText);
+
+        return [
+            'challenge_code' => $code,
+            'poll_token' => $pollToken,
+            'wa_text' => $waText,
+            'wa_link' => $waLink,
+            'bot_number' => $botNum,
+            'expires_at' => $expiresAt,
+        ];
+    }
+
+    /**
+     * Process inbound WhatsApp verification from WAGW / n8n.
+     * NEVER trusts browser-supplied phone numbers; uses verified sender from WAGW payload.
+     */
+    public static function processWebhookVerification(
+        string $rawSenderPhone,
+        string $content,
+        string $source = 'wagw',
+        array $extraCandidates = []
+    ): array {
+        self::ensureTablesExist();
+        $settings = self::getSettings();
+        $now = date('Y-m-d H:i:s');
+        $ip = client_ip();
+
+        $code = self::extractVerificationCode($content);
+        $candidates = [];
+        $allRaw = array_merge([$rawSenderPhone], $extraCandidates);
+        foreach ($allRaw as $raw) {
+            $clean = trim((string) $raw);
+            if ($clean === '' || str_contains($clean, '@g.us')) {
+                continue;
+            }
+            $base = explode(':', explode('@', $clean)[0])[0];
+            $digits = preg_replace('/[^0-9]/', '', $base) ?? '';
+            if (strlen($digits) >= 8) {
+                $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+                $candidates[$norm] = true;
+            }
+        }
+        $normPhones = array_map('strval', array_keys($candidates));
+        $primaryPhone = $normPhones[0] ?? (preg_replace('/[^0-9]/', '', $rawSenderPhone) ?: 'unknown');
+
+        // Rate limit per sender phone (max 10 verification attempts per 5 minutes)
+        if (!RateLimiter::check('presensi_verif_wa_' . $primaryPhone, 10, 300)) {
+            self::logVerification($primaryPhone, null, $code, 'rate_limited', $source, 'Terlalu banyak percobaan verifikasi dalam 5 menit', $ip);
+            return [
+                'success' => false,
+                'status' => 'rate_limited',
+                'reply_text' => "⏳ *Terlalu Banyak Percobaan*\n\nMohon tunggu beberapa menit sebelum mencoba verifikasi kembali.",
+            ];
+        }
+
+        if ($code === null) {
+            self::logVerification($primaryPhone, null, null, 'invalid_code', $source, 'Kode verifikasi tidak ditemukan pada pesan', $ip);
+            return [
+                'success' => false,
+                'status' => 'invalid_code',
+                'reply_text' => "❌ *Kode Verifikasi Tidak Valid*\n\nPastikan Anda mengirim pesan verifikasi langsung dari tombol *Verifikasi Melalui WhatsApp* di halaman presensi tanpa mengubah kode.",
+            ];
+        }
+
+        $challenge = Database::fetch('SELECT * FROM presensi_verif_challenges WHERE challenge_code = ? LIMIT 1', [$code]);
+        if (!$challenge || $challenge['status'] !== 'pending' || strtotime((string) $challenge['expires_at']) < time()) {
+            if ($challenge && $challenge['status'] === 'pending') {
+                Database::update('presensi_verif_challenges', ['status' => 'expired', 'status_message' => 'Kode verifikasi kedaluwarsa'], 'id = ?', [(int) $challenge['id']]);
+            }
+            self::logVerification($primaryPhone, null, $code, 'invalid_code', $source, 'Kode verifikasi tidak ditemukan atau sudah kedaluwarsa', $ip);
+            return [
+                'success' => false,
+                'status' => 'invalid_code',
+                'reply_text' => "⌛ *Kode Verifikasi Kedaluwarsa / Tidak Berlaku*\n\nSilakan tekan tombol *Muat Ulang Kode* di halaman presensi dan kirim pesan verifikasi yang baru.",
+            ];
+        }
+
+        if (empty($normPhones)) {
+            Database::update('presensi_verif_challenges', [
+                'status' => 'failed',
+                'status_message' => 'Nomor WhatsApp pengirim tidak terbaca dari gateway.',
+            ], 'id = ?', [(int) $challenge['id']]);
+            self::logVerification($primaryPhone, null, $code, 'not_found', $source, 'Nomor WA pengirim kosong/tidak valid', $ip);
+            return [
+                'success' => false,
+                'status' => 'not_found',
+                'reply_text' => "❌ Nomor WhatsApp Anda tidak dapat dikenali oleh sistem. Hubungi administrator.",
+            ];
+        }
+
+        // Lookup employee in master `employees` table (avoid duplicate master table)
+        $allEmployees = Database::fetchAll(
+            'SELECT id, name, person_type, position, unit_name, bagian_name, seksi_name, phone_wa, is_active
+             FROM employees
+             WHERE deleted_at IS NULL AND phone_wa IS NOT NULL AND phone_wa != ""'
+        );
+
+        $matches = [];
+        foreach ($allEmployees as $emp) {
+            $empNorm = EmployeesController::normalizeWaPhone((string) $emp['phone_wa']);
+            if ($empNorm !== null && in_array($empNorm, $normPhones, true)) {
+                $matches[] = $emp;
+            }
+        }
+
+        if (count($matches) === 0) {
+            $msgFail = 'Nomor WhatsApp Anda belum terdaftar di database pegawai Virtual Office. Silakan hubungi administrator.';
+            Database::update('presensi_verif_challenges', [
+                'status' => 'failed',
+                'status_message' => $msgFail,
+            ], 'id = ?', [(int) $challenge['id']]);
+            self::logVerification($primaryPhone, null, $code, 'not_found', $source, 'Nomor WA tidak ditemukan di tabel employees', $ip);
+            return [
+                'success' => false,
+                'status' => 'not_found',
+                'reply_text' => "❌ *Nomor WhatsApp Belum Terdaftar*\n\nNomor `{$primaryPhone}` belum terdaftar pada data pegawai PMI Jateng. Silakan hubungi Administrator untuk mendaftarkan nomor WhatsApp Anda.",
+            ];
+        }
+
+        if (count($matches) > 1) {
+            $msgFail = 'Nomor WhatsApp terdaftar pada lebih dari satu pegawai. Silakan hubungi administrator untuk perbaikan data.';
+            Database::update('presensi_verif_challenges', [
+                'status' => 'failed',
+                'status_message' => $msgFail,
+            ], 'id = ?', [(int) $challenge['id']]);
+            self::logVerification($primaryPhone, null, $code, 'duplicate', $source, 'Nomor WA ganda (' . count($matches) . ' pegawai)', $ip);
+            return [
+                'success' => false,
+                'status' => 'duplicate',
+                'reply_text' => "⚠️ *Data Nomor WhatsApp Ganda*\n\nNomor `{$primaryPhone}` tercatat pada lebih dari satu data pegawai. Demi keamanan, verifikasi ditolak sementara. Mohon hubungi Administrator.",
+            ];
+        }
+
+        $emp = $matches[0];
+        $empId = (int) $emp['id'];
+
+        if (empty($emp['is_active'])) {
+            $msgFail = 'Status kepegawaian Anda saat ini nonaktif. Silakan hubungi administrator.';
+            Database::update('presensi_verif_challenges', [
+                'status' => 'failed',
+                'pegawai_id' => $empId,
+                'status_message' => $msgFail,
+            ], 'id = ?', [(int) $challenge['id']]);
+            self::logVerification($primaryPhone, $empId, $code, 'inactive', $source, 'Pegawai berstatus nonaktif', $ip);
+            return [
+                'success' => false,
+                'status' => 'inactive',
+                'reply_text' => "⛔ *Akun Pegawai Nonaktif*\n\nData atas nama *{$emp['name']}* berstatus nonaktif. Silakan hubungi Administrator.",
+            ];
+        }
+
+        // Optional check: restrict to active presensi_petugas roster
+        if (!empty($settings['restrict_to_petugas_list'])) {
+            $petugasRow = Database::fetch('SELECT id, status_aktif FROM presensi_petugas WHERE pegawai_id = ? LIMIT 1', [$empId]);
+            if (!$petugasRow || empty($petugasRow['status_aktif'])) {
+                $msgFail = 'Anda belum terdaftar sebagai petugas piket posko aktif. Silakan hubungi administrator.';
+                Database::update('presensi_verif_challenges', [
+                    'status' => 'failed',
+                    'pegawai_id' => $empId,
+                    'status_message' => $msgFail,
+                ], 'id = ?', [(int) $challenge['id']]);
+                self::logVerification($primaryPhone, $empId, $code, 'not_petugas', $source, 'Pegawai tidak aktif di presensi_petugas', $ip);
+                return [
+                    'success' => false,
+                    'status' => 'not_petugas',
+                    'reply_text' => "⛔ *Belum Terdaftar di Jadwal Piket*\n\nHalo *{$emp['name']}*, Anda belum terdaftar sebagai petugas piket posko aktif. Silakan hubungi Administrator.",
+                ];
+            }
+        }
+
+        // Create cryptographic session token & store SHA-256 hash
+        $rawSessionToken = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $rawSessionToken);
+        $expiryDays = max(1, (int) ($settings['session_expiry_days'] ?? 30));
+        $expiresAt = date('Y-m-d H:i:s', time() + ($expiryDays * 86400));
+
+        $sessionId = Database::insert('presensi_sessions', [
+            'pegawai_id' => $empId,
+            'token_hash' => $tokenHash,
+            'device_identifier' => substr((string) ($challenge['user_agent'] ?? ''), 0, 255),
+            'ip_address' => (string) ($challenge['ip_address'] ?? $ip),
+            'expires_at' => $expiresAt,
+            'last_used_at' => $now,
+            'status' => 'active',
+        ]);
+
+        Database::update('presensi_verif_challenges', [
+            'pegawai_id' => $empId,
+            'session_id' => $sessionId,
+            'claim_token_encrypted' => encrypt_secret($rawSessionToken),
+            'status' => 'verified',
+            'status_message' => 'Verifikasi berhasil untuk ' . $emp['name'],
+        ], 'id = ?', [(int) $challenge['id']]);
+
+        self::logVerification($primaryPhone, $empId, $code, 'verified', $source, 'Verifikasi berhasil -> session #' . $sessionId, $ip);
+
+        $unitLabel = self::formatEmployeeUnit($emp);
+        $replyTpl = trim((string) ($settings['wa_reply_success_template'] ?? ''));
+        if ($replyTpl === '') {
+            $replyTpl = "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.";
+        }
+        $replyMsg = str_replace(
+            ['{NAMA}', '{UNIT}', '{EXPIRY}', '{POSKO}'],
+            [(string) $emp['name'], $unitLabel, (string) $expiryDays, (string) ($settings['nama_posko'] ?? 'Posko PMI Jateng')],
+            $replyTpl
+        );
+
+        return [
+            'success' => true,
+            'status' => 'verified',
+            'pegawai_id' => $empId,
+            'session_id' => $sessionId,
+            'reply_text' => $replyMsg,
+        ];
+    }
+
+    /**
+     * Poll verification status and atomically claim one-time session token for HttpOnly cookie.
+     */
+    public static function pollAndClaimChallenge(string $pollToken): array
+    {
+        self::ensureTablesExist();
+        if (strlen($pollToken) < 32) {
+            return ['status' => 'invalid', 'message' => 'Token polling tidak valid.'];
+        }
+
+        $pollHash = hash('sha256', $pollToken);
+        $ch = Database::fetch('SELECT * FROM presensi_verif_challenges WHERE poll_token_hash = ? LIMIT 1', [$pollHash]);
+        if (!$ch) {
+            return ['status' => 'invalid', 'message' => 'Sesi verifikasi tidak ditemukan. Silakan muat ulang halaman.'];
+        }
+
+        if ($ch['status'] === 'pending' && strtotime((string) $ch['expires_at']) < time()) {
+            Database::update('presensi_verif_challenges', ['status' => 'expired', 'status_message' => 'Kode verifikasi kedaluwarsa'], 'id = ?', [(int) $ch['id']]);
+            return ['status' => 'expired', 'message' => 'Kode verifikasi sudah kedaluwarsa. Silakan muat ulang kode.'];
+        }
+
+        if ($ch['status'] === 'verified' && !empty($ch['claim_token_encrypted'])) {
+            $rawToken = decrypt_secret((string) $ch['claim_token_encrypted']);
+            if ($rawToken === '') {
+                return ['status' => 'failed', 'message' => 'Gagal mendekripsi token sesi.'];
+            }
+            // Single-use claim: clear encrypted token immediately
+            Database::update('presensi_verif_challenges', [
+                'status' => 'claimed',
+                'claim_token_encrypted' => null,
+            ], 'id = ?', [(int) $ch['id']]);
+
+            $settings = self::getSettings();
+            return [
+                'status' => 'verified',
+                'session_token' => $rawToken,
+                'expiry_days' => max(1, (int) ($settings['session_expiry_days'] ?? 30)),
+                'message' => (string) ($ch['status_message'] ?? 'Verifikasi berhasil!'),
+            ];
+        }
+
+        return [
+            'status' => (string) $ch['status'],
+            'message' => (string) ($ch['status_message'] ?? ''),
+        ];
+    }
+
+    /**
+     * Resolve active browser session from cookie token hash + verify active employee.
+     */
+    public static function resolveActiveSession(?string $rawCookieToken): ?array
+    {
+        self::ensureTablesExist();
+        if (!$rawCookieToken || strlen($rawCookieToken) < 32) {
+            return null;
+        }
+
+        $tokenHash = hash('sha256', $rawCookieToken);
+        $row = Database::fetch(
+            "SELECT s.id AS session_id, s.pegawai_id, s.expires_at, s.status AS session_status, s.revoked_at,
+                    e.id, e.name, e.person_type, e.position, e.unit_name, e.bagian_name, e.seksi_name,
+                    e.phone_wa, e.is_active, e.deleted_at, e.nip
+             FROM presensi_sessions s
+             INNER JOIN employees e ON e.id = s.pegawai_id
+             WHERE s.token_hash = ? LIMIT 1",
+            [$tokenHash]
+        );
+
+        if (!$row) {
+            return null;
+        }
+        if ($row['session_status'] !== 'active' || $row['revoked_at'] !== null) {
+            return null;
+        }
+        if (strtotime((string) $row['expires_at']) <= time()) {
+            Database::update('presensi_sessions', ['status' => 'expired'], 'id = ?', [(int) $row['session_id']]);
+            return null;
+        }
+        if ($row['deleted_at'] !== null || empty($row['is_active'])) {
+            return null;
+        }
+
+        $settings = self::getSettings();
+        if (!empty($settings['restrict_to_petugas_list'])) {
+            $petugas = Database::fetch('SELECT status_aktif FROM presensi_petugas WHERE pegawai_id = ? LIMIT 1', [(int) $row['pegawai_id']]);
+            if (!$petugas || empty($petugas['status_aktif'])) {
+                return null;
+            }
+        }
+
+        Database::update('presensi_sessions', ['last_used_at' => date('Y-m-d H:i:s')], 'id = ?', [(int) $row['session_id']]);
+        return $row;
+    }
+
+    public static function revokeSession(int $sessionId, ?int $adminId = null): bool
+    {
+        self::ensureTablesExist();
+        $affected = Database::update(
+            'presensi_sessions',
+            [
+                'status' => 'revoked',
+                'revoked_at' => date('Y-m-d H:i:s'),
+                'revoked_by' => $adminId,
+            ],
+            "id = ? AND status = 'active'",
+            [$sessionId]
+        );
+        if ($affected > 0 && $adminId !== null) {
+            AuditLogger::log('presensi_session_revoked', 'presensi_posko', 'presensi_sessions', (string) $sessionId, "Mencabut sesi verifikasi presensi #{$sessionId}");
+        }
+        return $affected > 0;
+    }
+
+    public static function revokeSessionByRawToken(?string $rawCookieToken): void
+    {
+        if (!$rawCookieToken || strlen($rawCookieToken) < 32) {
+            return;
+        }
+        $hash = hash('sha256', $rawCookieToken);
+        Database::update(
+            'presensi_sessions',
+            ['status' => 'revoked', 'revoked_at' => date('Y-m-d H:i:s')],
+            "token_hash = ? AND status = 'active'",
+            [$hash]
+        );
+    }
+
+    public static function formatEmployeeUnit(array $emp): string
+    {
+        $parts = array_values(array_filter([
+            trim((string) ($emp['position'] ?? '')),
+            trim((string) ($emp['bagian_name'] ?? '')),
+            trim((string) ($emp['unit_name'] ?? '')),
+        ]));
+        return !empty($parts) ? implode(' — ', array_unique($parts)) : 'Petugas Piket Posko';
+    }
+
+    public static function getTodayLog(int $pegawaiId, ?string $date = null): ?array
+    {
+        self::ensureTablesExist();
+        $tgl = $date ?: date('Y-m-d');
+        return Database::fetch(
+            'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? LIMIT 1',
+            [$pegawaiId, $tgl]
+        );
+    }
+
+    /**
+     * Transactional server-time Check-In with row lock & geofence check.
+     */
+    public static function performCheckIn(array $emp, float $lat, float $lng, float $accuracy): array
+    {
+        self::ensureTablesExist();
+        $settings = self::getSettings();
+        $loc = self::validateLocation($lat, $lng, $accuracy, $settings);
+        if (!$loc['valid']) {
+            return ['success' => false, 'message' => $loc['message'], 'location' => $loc];
+        }
+
+        $empId = (int) $emp['pegawai_id'];
+        $today = date('Y-m-d');
+        $now = date('Y-m-d H:i:s');
+        $address = self::reverseGeocode($lat, $lng, $settings);
+
+        // Determine status based on optional schedule & anomaly
+        $status = 'SEDANG_BERTUGAS';
+        if (!empty($loc['anomaly'])) {
+            $status = 'PERLU_VERIFIKASI';
+        } elseif (!empty($settings['jadwal_enabled'])) {
+            $mulai = (string) ($settings['jadwal_mulai'] ?? '08:00:00');
+            $tol = max(0, (int) ($settings['toleransi_terlambat_menit'] ?? 15));
+            $deadlineTs = strtotime($today . ' ' . $mulai) + ($tol * 60);
+            if (time() > $deadlineTs) {
+                $status = 'TERLAMBAT';
+            }
+        }
+
+        try {
+            Database::beginTransaction();
+            $existing = Database::fetch(
+                'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? FOR UPDATE',
+                [$empId, $today]
+            );
+            if ($existing) {
+                Database::rollBack();
+                return [
+                    'success' => false,
+                    'message' => 'Anda sudah melakukan check-in pada sesi piket hari ini (' . substr((string) $existing['checkin_at'], 11, 5) . ' WIB).',
+                ];
+            }
+
+            $logId = Database::insert('presensi_log', [
+                'pegawai_id' => $empId,
+                'snapshot_nama' => (string) $emp['name'],
+                'snapshot_unit' => self::formatEmployeeUnit($emp),
+                'snapshot_jabatan' => (string) ($emp['position'] ?? ''),
+                'snapshot_phone_wa' => (string) ($emp['phone_wa'] ?? ''),
+                'tanggal_presensi' => $today,
+                'checkin_at' => $now,
+                'checkin_latitude' => round($lat, 7),
+                'checkin_longitude' => round($lng, 7),
+                'checkin_accuracy' => round($accuracy, 2),
+                'checkin_address' => $address,
+                'checkin_distance' => $loc['distance'],
+                'status' => $status,
+                'anomaly_notes' => $loc['anomaly'] ?? null,
+            ]);
+            Database::commit();
+
+            return [
+                'success' => true,
+                'log_id' => $logId,
+                'message' => 'Check-In berhasil tercatat pada ' . date('H:i:s') . ' WIB.',
+                'log' => self::getTodayLog($empId, $today),
+            ];
+        } catch (Throwable $e) {
+            Database::rollBack();
+            return ['success' => false, 'message' => 'Gagal menyimpan check-in: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Transactional server-time Check-Out with duration calculation & anomaly detection.
+     */
+    public static function performCheckOut(array $emp, float $lat, float $lng, float $accuracy): array
+    {
+        self::ensureTablesExist();
+        $settings = self::getSettings();
+        $empId = (int) $emp['pegawai_id'];
+        $today = date('Y-m-d');
+        $now = date('Y-m-d H:i:s');
+
+        try {
+            Database::beginTransaction();
+            $existing = Database::fetch(
+                'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? FOR UPDATE',
+                [$empId, $today]
+            );
+            if (!$existing || empty($existing['checkin_at'])) {
+                Database::rollBack();
+                return ['success' => false, 'message' => 'Anda belum melakukan check-in hari ini. Silakan check-in terlebih dahulu.'];
+            }
+            if (!empty($existing['checkout_at'])) {
+                Database::rollBack();
+                return ['success' => false, 'message' => 'Anda sudah melakukan check-out pada ' . substr((string) $existing['checkout_at'], 11, 5) . ' WIB.'];
+            }
+
+            $loc = self::validateLocation($lat, $lng, $accuracy, $settings, $existing);
+            if (!$loc['valid']) {
+                Database::rollBack();
+                return ['success' => false, 'message' => $loc['message'], 'location' => $loc];
+            }
+
+            $address = self::reverseGeocode($lat, $lng, $settings);
+            $duration = max(0, strtotime($now) - strtotime((string) $existing['checkin_at']));
+
+            $newAnomalies = array_filter([
+                trim((string) ($existing['anomaly_notes'] ?? '')),
+                trim((string) ($loc['anomaly'] ?? '')),
+            ]);
+            $newStatus = !empty($newAnomalies) ? 'PERLU_VERIFIKASI' : 'SELESAI';
+
+            Database::update('presensi_log', [
+                'checkout_at' => $now,
+                'checkout_latitude' => round($lat, 7),
+                'checkout_longitude' => round($lng, 7),
+                'checkout_accuracy' => round($accuracy, 2),
+                'checkout_address' => $address,
+                'checkout_distance' => $loc['distance'],
+                'duration_seconds' => $duration,
+                'status' => $newStatus,
+                'anomaly_notes' => !empty($newAnomalies) ? implode(' | ', $newAnomalies) : null,
+            ], 'id = ?', [(int) $existing['id']]);
+            Database::commit();
+
+            return [
+                'success' => true,
+                'message' => 'Check-Out berhasil tercatat pada ' . date('H:i:s') . ' WIB. Durasi piket: ' . self::formatDuration($duration) . '.',
+                'log' => self::getTodayLog($empId, $today),
+            ];
+        } catch (Throwable $e) {
+            Database::rollBack();
+            return ['success' => false, 'message' => 'Gagal menyimpan check-out: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Admin correction with mandatory reason and immutable audit trail.
+     */
+    public static function correctLog(int $logId, array $input, int $adminId): array
+    {
+        self::ensureTablesExist();
+        $old = Database::fetch('SELECT * FROM presensi_log WHERE id = ? LIMIT 1', [$logId]);
+        if (!$old) {
+            return ['success' => false, 'message' => 'Data presensi tidak ditemukan.'];
+        }
+        $reason = trim((string) ($input['correction_reason'] ?? ''));
+        if ($reason === '') {
+            return ['success' => false, 'message' => 'Alasan koreksi wajib diisi.'];
+        }
+
+        $tgl = (string) $old['tanggal_presensi'];
+        $checkinAt = trim((string) ($input['checkin_at'] ?? ''));
+        $checkoutAt = trim((string) ($input['checkout_at'] ?? ''));
+
+        $parseDt = static function (string $val) use ($tgl): ?string {
+            if ($val === '') {
+                return null;
+            }
+            if (preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $val)) {
+                return $tgl . ' ' . (strlen($val) === 5 ? $val . ':00' : $val);
+            }
+            $ts = strtotime($val);
+            return $ts ? date('Y-m-d H:i:s', $ts) : null;
+        };
+
+        $newIn = $parseDt($checkinAt) ?? $old['checkin_at'];
+        $newOut = $checkoutAt === '' ? null : ($parseDt($checkoutAt) ?? $old['checkout_at']);
+        $duration = ($newIn && $newOut) ? max(0, strtotime($newOut) - strtotime($newIn)) : null;
+
+        $allowedStatuses = ['SEDANG_BERTUGAS', 'SELESAI', 'TERLAMBAT', 'PERLU_VERIFIKASI'];
+        $newStatus = in_array((string) ($input['status'] ?? ''), $allowedStatuses, true)
+            ? (string) $input['status']
+            : ($newOut ? 'SELESAI' : (string) $old['status']);
+
+        $newData = [
+            'checkin_at' => $newIn,
+            'checkout_at' => $newOut,
+            'duration_seconds' => $duration,
+            'status' => $newStatus,
+            'corrected_by' => $adminId,
+            'corrected_at' => date('Y-m-d H:i:s'),
+            'correction_reason' => $reason,
+        ];
+
+        Database::update('presensi_log', $newData, 'id = ?', [$logId]);
+        AuditLogger::log(
+            'presensi_corrected',
+            'presensi_posko',
+            'presensi_log',
+            (string) $logId,
+            "Koreksi presensi #{$logId} ({$old['snapshot_nama']} - {$tgl}): {$reason}",
+            $old,
+            $newData
+        );
+
+        return ['success' => true, 'message' => 'Data presensi berhasil dikoreksi dan dicatat pada Audit Log.'];
+    }
+
+    public static function getDashboardSummary(?string $date = null): array
+    {
+        self::ensureTablesExist();
+        $tgl = $date ?: date('Y-m-d');
+        $settings = self::getSettings();
+
+        if (!empty($settings['restrict_to_petugas_list'])) {
+            $totalPetugas = (int) Database::fetchColumn(
+                'SELECT COUNT(*) FROM presensi_petugas pp INNER JOIN employees e ON e.id = pp.pegawai_id WHERE pp.status_aktif = 1 AND e.deleted_at IS NULL AND e.is_active = 1'
+            );
+        } else {
+            $totalPetugas = (int) Database::fetchColumn(
+                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'"
+            );
+        }
+
+        $checkedIn = (int) Database::fetchColumn('SELECT COUNT(*) FROM presensi_log WHERE tanggal_presensi = ? AND checkin_at IS NOT NULL', [$tgl]);
+        $onDuty = (int) Database::fetchColumn("SELECT COUNT(*) FROM presensi_log WHERE tanggal_presensi = ? AND checkout_at IS NULL AND checkin_at IS NOT NULL", [$tgl]);
+        $checkedOut = (int) Database::fetchColumn('SELECT COUNT(*) FROM presensi_log WHERE tanggal_presensi = ? AND checkout_at IS NOT NULL', [$tgl]);
+        $totalDuration = (int) Database::fetchColumn('SELECT COALESCE(SUM(duration_seconds), 0) FROM presensi_log WHERE tanggal_presensi = ?', [$tgl]);
+
+        return [
+            'total_petugas' => $totalPetugas,
+            'checked_in' => $checkedIn,
+            'on_duty' => $onDuty,
+            'checked_out' => $checkedOut,
+            'not_checked_in' => max(0, $totalPetugas - $checkedIn),
+            'total_duration_seconds' => $totalDuration,
+            'total_duration_label' => self::formatDuration($totalDuration),
+        ];
+    }
+
+    public static function queryLogs(array $filters, int $page = 1, int $perPage = 25): array
+    {
+        self::ensureTablesExist();
+        $where = ['1=1'];
+        $params = [];
+
+        if (!empty($filters['q'])) {
+            $q = '%' . trim((string) $filters['q']) . '%';
+            $where[] = '(pl.snapshot_nama LIKE ? OR pl.snapshot_unit LIKE ? OR pl.snapshot_phone_wa LIKE ?)';
+            array_push($params, $q, $q, $q);
+        }
+        if (!empty($filters['date_from'])) {
+            $where[] = 'pl.tanggal_presensi >= ?';
+            $params[] = (string) $filters['date_from'];
+        }
+        if (!empty($filters['date_to'])) {
+            $where[] = 'pl.tanggal_presensi <= ?';
+            $params[] = (string) $filters['date_to'];
+        }
+        if (!empty($filters['pegawai_id'])) {
+            $where[] = 'pl.pegawai_id = ?';
+            $params[] = (int) $filters['pegawai_id'];
+        }
+        if (!empty($filters['unit'])) {
+            $where[] = 'pl.snapshot_unit LIKE ?';
+            $params[] = '%' . trim((string) $filters['unit']) . '%';
+        }
+        if (!empty($filters['status'])) {
+            $where[] = 'pl.status = ?';
+            $params[] = (string) $filters['status'];
+        }
+
+        $whereSql = implode(' AND ', $where);
+        $total = (int) Database::fetchColumn("SELECT COUNT(*) FROM presensi_log pl WHERE {$whereSql}", $params);
+
+        $perPage = max(1, min(500, $perPage));
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($totalPages, $page));
+        $offset = ($page - 1) * $perPage;
+
+        $rows = Database::fetchAll(
+            "SELECT pl.*, u.name AS corrected_by_name
+             FROM presensi_log pl
+             LEFT JOIN users u ON u.id = pl.corrected_by
+             WHERE {$whereSql}
+             ORDER BY pl.tanggal_presensi DESC, pl.checkin_at DESC, pl.id DESC
+             LIMIT {$perPage} OFFSET {$offset}",
+            $params
+        );
+
+        return [
+            'rows' => $rows,
+            'total' => $total,
+            'page' => $page,
+            'per_page' => $perPage,
+            'total_pages' => $totalPages,
+        ];
+    }
+
+    private static function logVerification(
+        string $phone,
+        ?int $pegawaiId,
+        ?string $code,
+        string $status,
+        string $source,
+        string $desc,
+        string $ip
+    ): void {
+        try {
+            Database::insert('presensi_verification_logs', [
+                'nomor_whatsapp' => substr($phone, 0, 40),
+                'pegawai_id' => $pegawaiId,
+                'challenge_code' => $code,
+                'status_verifikasi' => $status,
+                'sumber_verifikasi' => substr($source, 0, 40),
+                'waktu_verifikasi' => date('Y-m-d H:i:s'),
+                'keterangan' => substr($desc, 0, 255),
+                'ip_address' => substr($ip, 0, 45),
+            ]);
+        } catch (Throwable) {
+        }
+    }
+}
