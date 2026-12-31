@@ -14,6 +14,7 @@ use App\Services\AIGatewayService;
 use App\Services\AIOrchestratorService;
 use App\Services\DocumentParserService;
 use App\Services\ExportService;
+use App\Services\NewsSearchService;
 
 final class AIController
 {
@@ -218,6 +219,12 @@ final class AIController
             'content' => $message,
             'attachments' => !empty($attachmentsMeta) ? json_encode($attachmentsMeta) : null,
         ]);
+
+        if (NewsSearchService::isNewsOrIncidentQuery($message)) {
+            $sq = NewsSearchService::extractSearchQuery($message);
+            $newsResults = NewsSearchService::search($sq, 8);
+            $docContext .= NewsSearchService::formatContextForAI($sq, $newsResults);
+        }
 
         $aiRes = AIGatewayService::chat($message, $agent, $history, [
             'action_type' => 'chat',

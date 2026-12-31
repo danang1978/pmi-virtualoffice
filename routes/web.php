@@ -28,6 +28,7 @@ use App\Controllers\TasksController;
 use App\Controllers\UddController;
 use App\Controllers\UsersController;
 use App\Controllers\VirtualOfficeController;
+use App\Controllers\WaGroupRecapController;
 use App\Controllers\WhatsAppBotController;
 
 /** @var \App\Core\Router $router */
@@ -143,6 +144,16 @@ $router->post('/form/posko-nataru', [NataruPoskoController::class, 'submitPublic
 $router->get('/form/posko-nataru/update', [NataruPoskoController::class, 'publicUpdateForm']);
 $router->post('/form/posko-nataru/update', [NataruPoskoController::class, 'submitPublicUpdate'], ['csrf', 'rate:40']);
 $router->get('/infografis/posko-nataru', [NataruPoskoController::class, 'infografis']);
+
+// Rekap Laporan Grup WA (AI) — Kejadian, Tautan Instagram & Posko
+$router->get('/group-ai-recap', [WaGroupRecapController::class, 'index'], ['auth', 'can:info.view']);
+$router->post('/group-ai-recap/generate', [WaGroupRecapController::class, 'generate'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/group-ai-recap/config', [WaGroupRecapController::class, 'saveConfig'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/group-ai-recap/{id}/update', [WaGroupRecapController::class, 'updateReport'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/group-ai-recap/{id}/send-wa', [WaGroupRecapController::class, 'sendWa'], ['auth', 'csrf', 'can:info.view']);
+$router->post('/group-ai-recap/{id}/delete', [WaGroupRecapController::class, 'delete'], ['auth', 'csrf', 'can:info.view']);
+$router->get('/group-ai-recap/{id}/export-doc', [WaGroupRecapController::class, 'exportDoc'], ['auth', 'can:info.view']);
+$router->get('/group-ai-recap/{id}/export-pdf', [WaGroupRecapController::class, 'exportPdf'], ['auth', 'can:info.view']);
 
 // Presensi Petugas Piket Posko — Public Shared Link & Admin Monitoring
 $router->get('/presensi', [PresensiPoskoController::class, 'publicIndex']);

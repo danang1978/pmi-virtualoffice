@@ -425,6 +425,10 @@ final class EofficeOpsService
                 \App\Services\PresensiPoskoService::sendScheduledShiftRecaps(false);
             } catch (\Throwable) {
             }
+            try {
+                \App\Services\WaGroupRecapService::runScheduledAutoRecap();
+            } catch (\Throwable) {
+            }
         }
 
         $totalSent = (int) ($vRes['alerts_sent'] ?? 0)

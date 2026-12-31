@@ -20,6 +20,7 @@ use App\Services\MorningGreetingService;
 use App\Services\NewsSearchService;
 use App\Services\UddSyncService;
 use App\Services\WaContentGeneratorService;
+use App\Services\WaGroupRecapService;
 use App\Services\WeatherService;
 
 final class WhatsAppBotController
@@ -941,6 +942,18 @@ final class WhatsAppBotController
                 );
                 return $this->buildCommandResponse($chatType, $eoReply, 'E-Office Surat, Presensi & Kendaraan');
             }
+        }
+
+        // 3.47. REKAP LAPORAN GRUP WA (AI) — Kejadian, Tautan Instagram & Posko (Khusus Internal PMI)
+        if (WaGroupRecapService::isGroupRecapQuery($cleanQuestion)) {
+            if (!$isInternal) {
+                $pubMsg = $this->buildPublicOnlyNotice();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari rekap grup internal');
+                return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
+            }
+            $recapReply = WaGroupRecapService::answerWhatsAppRecapQuery($cleanQuestion, $isGroup, $chatJid);
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $recapReply, false, 'WA Group AI Recap', 'replied', 'Rekap laporan grup WA oleh AI');
+            return $this->buildCommandResponse($chatType, $recapReply, 'WA Group AI Recap');
         }
 
         // 3.5. LIVE WEATHER CHECK (Real-time Open-Meteo — supports Share Location GPS, city name, or default Semarang)
