@@ -8,6 +8,7 @@ $radiusMeter = (int) ($settings['radius_meter'] ?? 100);
 $geofenceOn = !empty($settings['geofence_enabled']);
 $hasCheckIn = !empty($todayLog['checkin_at']);
 $hasCheckOut = !empty($todayLog['checkout_at']);
+$logoPath = trim((string) ($appSettings['official_logo_path'] ?? ''));
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -43,16 +44,16 @@ $hasCheckOut = !empty($todayLog['checkout_at']);
       margin-bottom: 14px;
     }
     .pmi-logo-pill {
-      width: 44px;
-      height: 44px;
+      width: 52px;
+      height: 52px;
       border-radius: 12px;
       background: #fff;
       color: var(--pmi-red);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.45rem;
-      font-weight: 800;
+      padding: 4px;
+      overflow: hidden;
       flex-shrink: 0;
     }
     .card-clean {
@@ -125,7 +126,23 @@ $hasCheckOut = !empty($todayLog['checkout_at']);
     <!-- Top Branding -->
     <div class="pmi-header">
       <div class="d-flex align-items-center gap-3">
-        <div class="pmi-logo-pill"><i class="fa-solid fa-plus"></i></div>
+        <div class="pmi-logo-pill">
+          <?php if ($logoPath !== ''): ?>
+            <img src="<?= e(url($logoPath)) ?>" alt="Logo Resmi PMI" style="width:100%;height:100%;object-fit:contain;">
+          <?php else: ?>
+            <svg viewBox="0 0 100 100" width="40" height="40" aria-label="Logo PMI">
+              <g fill="none" stroke="#D71920" stroke-width="5" stroke-linejoin="round">
+                <circle cx="50" cy="24" r="16"/>
+                <circle cx="75" cy="42" r="16"/>
+                <circle cx="65" cy="72" r="16"/>
+                <circle cx="35" cy="72" r="16"/>
+                <circle cx="25" cy="42" r="16"/>
+              </g>
+              <circle cx="50" cy="50" r="24" fill="#fff"/>
+              <path d="M43 32 H57 V43 H68 V57 H57 V68 H43 V57 H32 V43 H43 Z" fill="#D71920"/>
+            </svg>
+          <?php endif; ?>
+        </div>
         <div>
           <div class="fw-bold" style="font-size:1.06rem;letter-spacing:.02em;">PRESENSI PETUGAS PIKET POSKO</div>
           <div class="opacity-90" style="font-size:0.84rem;">PMI Provinsi Jawa Tengah</div>
