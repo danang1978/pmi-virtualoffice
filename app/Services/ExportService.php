@@ -80,6 +80,83 @@ final class ExportService
     }
 
     /**
+     * Format standard Markdown (# headings, **bold**, *italic*, `code`, bullet/numbered lists) into clean HTML for Word/PDF.
+     */
+    public static function formatMarkdownToHtml(string $markdown): string
+    {
+        $normalized = str_replace(["\r\n", "\r"], "\n", trim($markdown));
+        $lines = explode("\n", $normalized);
+        $html = [];
+        $listType = '';
+
+        $closeList = static function () use (&$html, &$listType): void {
+            if ($listType !== '') {
+                $html[] = "</{$listType}>";
+                $listType = '';
+            }
+        };
+
+        $inline = static function (string $escaped): string {
+            $escaped = preg_replace('/\*\*([^*\n]+)\*\*/u', '<strong>$1</strong>', $escaped) ?? $escaped;
+            $escaped = preg_replace('/\*([^*\n]+)\*/u', '<em>$1</em>', $escaped) ?? $escaped;
+            $escaped = preg_replace('/`([^`\n]+)`/u', '<code style="background:#f3f4f6;padding:1px 4px;border-radius:3px;">$1</code>', $escaped) ?? $escaped;
+            return $escaped;
+        };
+
+        foreach ($lines as $rawLine) {
+            $line = trim($rawLine);
+            if ($line === '') {
+                $closeList();
+                continue;
+            }
+            if (preg_match('/^(---|\*\*\*)$/', $line)) {
+                $closeList();
+                $html[] = '<hr style="border:none;border-top:1px solid #ddd;margin:12px 0;">';
+                continue;
+            }
+            if (preg_match('/^###\s+(.+)$/u', $line, $m)) {
+                $closeList();
+                $html[] = '<h4 style="margin:12px 0 4px;color:#1f2937;">' . $inline(e($m[1])) . '</h4>';
+                continue;
+            }
+            if (preg_match('/^##\s+(.+)$/u', $line, $m)) {
+                $closeList();
+                $html[] = '<h3 style="margin:14px 0 6px;color:#111827;">' . $inline(e($m[1])) . '</h3>';
+                continue;
+            }
+            if (preg_match('/^#\s+(.+)$/u', $line, $m)) {
+                $closeList();
+                $html[] = '<h2 style="margin:16px 0 8px;color:#D71920;">' . $inline(e($m[1])) . '</h2>';
+                continue;
+            }
+            if (preg_match('/^[-*•]\s+(.+)$/u', $line, $m)) {
+                if ($listType !== 'ul') {
+                    $closeList();
+                    $html[] = '<ul style="margin:6px 0 10px 20px;padding:0;">';
+                    $listType = 'ul';
+                }
+                $html[] = '<li style="margin:3px 0;">' . $inline(e($m[1])) . '</li>';
+                continue;
+            }
+            if (preg_match('/^\d+\.\s+(.+)$/u', $line, $m)) {
+                if ($listType !== 'ol') {
+                    $closeList();
+                    $html[] = '<ol style="margin:6px 0 10px 20px;padding:0;">';
+                    $listType = 'ol';
+                }
+                $html[] = '<li style="margin:3px 0;">' . $inline(e($m[1])) . '</li>';
+                continue;
+            }
+
+            $closeList();
+            $html[] = '<p style="margin:6px 0;">' . $inline(e($line)) . '</p>';
+        }
+        $closeList();
+
+        return implode("\n", $html);
+    }
+
+    /**
      * Render attached upload photos as HTML (base64-embedded for Word .doc, public URL for PDF print).
      */
     public static function renderPhotosHtml(array $paths, bool $embedBase64 = false): string

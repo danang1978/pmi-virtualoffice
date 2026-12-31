@@ -51,10 +51,18 @@
       <?php else: ?>
         <div class="list-group list-group-flush">
           <?php foreach ($recentConvs as $c): ?>
-            <a href="<?= e(url('/ai/chat?conversation_id=' . $c['id'])) ?>" class="list-group-item list-group-item-action px-0 bg-transparent small">
-              <div class="fw-semibold text-truncate"><?= e($c['title']) ?></div>
-              <div class="text-muted" style="font-size:0.74rem;"><?= e(format_date_id($c['updated_at'], true)) ?></div>
-            </a>
+            <div class="list-group-item px-0 bg-transparent small d-flex align-items-center justify-content-between gap-2">
+              <a href="<?= e(url('/ai/chat?conversation_id=' . $c['id'])) ?>" class="text-decoration-none text-body min-w-0 flex-grow-1">
+                <div class="fw-semibold text-truncate"><?= e($c['title']) ?></div>
+                <div class="text-muted" style="font-size:0.74rem;"><?= e(format_date_id($c['updated_at'], true)) ?></div>
+              </a>
+              <?php if (!empty($c['last_msg_id'])): ?>
+                <div class="d-flex gap-1 flex-shrink-0">
+                  <a href="<?= e(url('/ai/messages/' . (int) $c['last_msg_id'] . '/export?format=doc')) ?>" class="btn btn-outline-primary btn-sm py-0 px-2" title="Unduh Word (.doc)">Word</a>
+                  <a href="<?= e(url('/ai/messages/' . (int) $c['last_msg_id'] . '/export?format=pdf')) ?>" target="_blank" class="btn btn-outline-danger btn-sm py-0 px-2" title="Cetak / Simpan PDF">PDF</a>
+                </div>
+              <?php endif; ?>
+            </div>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>

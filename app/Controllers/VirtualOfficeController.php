@@ -116,7 +116,11 @@ final class VirtualOfficeController
 
             // Recent conversations for this agent
             $recentConvs = Database::fetchAll(
-                'SELECT id, title, updated_at FROM ai_conversations WHERE agent_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 3',
+                "SELECT c.id, c.title, c.updated_at,
+                        (SELECT m.id FROM ai_messages m WHERE m.conversation_id = c.id AND m.sender_type = 'assistant' ORDER BY m.id DESC LIMIT 1) AS last_msg_id
+                 FROM ai_conversations c
+                 WHERE c.agent_id = ? AND c.deleted_at IS NULL
+                 ORDER BY c.updated_at DESC LIMIT 5",
                 [(int) $ag['id']]
             );
             $workItems = [];
@@ -126,6 +130,8 @@ final class VirtualOfficeController
                     'status' => 'selesai',
                     'progress' => 100,
                     'url' => url('/ai/chat?conversation_id=' . $rc['id']),
+                    'download_doc_url' => !empty($rc['last_msg_id']) ? url('/ai/messages/' . (int) $rc['last_msg_id'] . '/export?format=doc') : '',
+                    'download_pdf_url' => !empty($rc['last_msg_id']) ? url('/ai/messages/' . (int) $rc['last_msg_id'] . '/export?format=pdf') : '',
                 ];
             }
 

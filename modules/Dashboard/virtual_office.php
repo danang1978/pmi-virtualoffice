@@ -684,15 +684,21 @@
     if (ent.work_items && ent.work_items.length) {
       itemsBox.innerHTML = '<div class="fw-semibold text-muted mb-1" style="font-size:0.72rem;">Pekerjaan Terkait:</div>' +
         ent.work_items.map(wi => `
-          <a href="${wi.url}" class="d-block text-decoration-none p-2 mb-1 rounded border bg-body-tertiary">
+          <div class="p-2 mb-2 rounded border bg-body-tertiary">
             <div class="d-flex justify-content-between align-items-center" style="font-size:0.74rem;">
-              <span class="text-truncate fw-semibold text-body me-1">${escapeHtml(wi.title)}</span>
+              <a href="${wi.url}" class="text-truncate fw-semibold text-body text-decoration-none me-1">${escapeHtml(wi.title)}</a>
               <span class="badge bg-light text-dark border">${wi.progress}%</span>
             </div>
             <div class="progress mt-1" style="height:4px;">
               <div class="progress-bar" style="width:${wi.progress}%;background:${progressColor(wi.progress, ent.type)};"></div>
             </div>
-          </a>`).join('');
+            ${(wi.download_doc_url || wi.download_pdf_url) ? `
+            <div class="d-flex flex-wrap gap-1 mt-2">
+              ${wi.download_doc_url ? `<a href="${wi.download_doc_url}" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:0.68rem;"><i class="fa-solid fa-file-word me-1"></i>Unduh Word</a>` : ''}
+              ${wi.download_pdf_url ? `<a href="${wi.download_pdf_url}" target="_blank" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size:0.68rem;"><i class="fa-solid fa-file-pdf me-1"></i>PDF</a>` : ''}
+              <a href="${wi.url}" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.68rem;">Buka</a>
+            </div>` : ''}
+          </div>`).join('');
     } else {
       itemsBox.innerHTML = '';
     }

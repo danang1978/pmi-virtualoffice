@@ -60,7 +60,11 @@ final class AIController
         }
 
         $recentConvs = Database::fetchAll(
-            'SELECT * FROM ai_conversations WHERE agent_id = ? AND user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 10',
+            "SELECT c.*,
+                    (SELECT m.id FROM ai_messages m WHERE m.conversation_id = c.id AND m.sender_type = 'assistant' ORDER BY m.id DESC LIMIT 1) AS last_msg_id
+             FROM ai_conversations c
+             WHERE c.agent_id = ? AND c.user_id = ? AND c.deleted_at IS NULL
+             ORDER BY c.updated_at DESC LIMIT 10",
             [(int) $agent['id'], Auth::id()]
         );
 
@@ -271,11 +275,13 @@ final class AIController
             Response::html(View::renderError(403, 'Akses ditolak.'), 403);
         }
 
-        $htmlBody = '<div style="white-space:pre-wrap;">' . e($msg['content']) . '</div>';
+        $htmlBody = ExportService::formatMarkdownToHtml((string) $msg['content']);
         if ($format === 'pdf') {
-            ExportService::sendPrintablePdfView($msg['title'], $htmlBody);
+            ExportService::sendPrintablePdfView((string) $msg['title'], $htmlBody);
         }
-        ExportService::sendDoc('ai-output-' . $msgId . '.doc', $msg['title'], $htmlBody);
+        $slugTitle = trim((string) preg_replace('/[^A-Za-z0-9]+/', '-', (string) $msg['title']), '-');
+        $slugTitle = $slugTitle !== '' ? mb_substr($slugTitle, 0, 60) : 'ai-output';
+        ExportService::sendDoc($slugTitle . '-' . $msgId . '.doc', (string) $msg['title'], $htmlBody);
     }
 
     public function saveToArchive(Request $request): void
