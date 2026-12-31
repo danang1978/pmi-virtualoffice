@@ -813,6 +813,23 @@ final class WhatsAppBotController
             return $this->buildCommandResponse($chatType, $whoReply, 'Tabel Pegawai (Identitas WA)');
         }
 
+        // 3.25. GROUP MEMBERS ("siapa saja di group ini" / "daftar anggota group ini")
+        if (preg_match('/\b(siapa\s+(saja|aja)(\s+yang\s+ada)?\s+di\s+(group|grup)\s+ini|daftar\s+(anggota|member|peserta|nama|kontak)\s+(group|grup)(\s+ini)?|(anggota|member|peserta)\s+(group|grup)\s+ini|(list|cek)\s+(anggota|member|peserta|kontak)\s+(group|grup)(\s+ini)?)\b/iu', $cleanQuestion)) {
+            if (!$isGroup) {
+                $msg = 'Perintah daftar anggota grup hanya dapat digunakan di dalam grup WhatsApp ya, Bapak/Ibu.';
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $msg, false, 'Daftar Anggota Grup', 'replied', 'Dipanggil dari chat pribadi');
+                return $this->buildCommandResponse($chatType, $msg, 'Daftar Anggota Grup');
+            }
+            if (!$isInternal) {
+                $pubMsg = $this->buildPublicOnlyNotice();
+                $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $pubMsg, false, 'Akses Publik', 'replied', 'Masyarakat umum dibatasi dari daftar anggota grup');
+                return $this->buildCommandResponse($chatType, $pubMsg, 'Akses Publik');
+            }
+            $membersReply = $this->formatGroupMembersReply($chatJid, $settings, $data);
+            $this->logMessage($extMsgId, $chatType, $senderPhone, $senderName, $chatJid, $content, $membersReply, false, 'Daftar Anggota Grup', 'replied', 'Daftar anggota grup ' . $chatJid);
+            return $this->buildCommandResponse($chatType, $membersReply, 'Daftar Anggota Grup');
+        }
+
         // 3.3. LAYANAN MOBIL JENAZAH (MJ) — Kirim link form publik yang auto-share ke Grup Layanan MJ
         if (preg_match('/\b(mobil\s+jenazah|mobile\s+jenazah|layanan\s+mj|permintaan\s+mj|ambulan[cs]?e?\s+jenazah|pesan\s+mj|butuh\s+mj)\b/iu', $cleanQuestion)) {
             $formUrl = MjController::publicFormUrl();
@@ -1838,6 +1855,273 @@ final class WhatsAppBotController
             . "• *Status:* {$statusLbl}";
 
         return $msg;
+    }
+
+    /**
+     * Fetch live group participants list from WAGW API if supported.
+     * Returns normalized list of ['id' => ..., 'phone' => ..., 'name' => ..., 'admin' => ...].
+     */
+    private function fetchWagwGroupParticipants(array $settings, string $chatJid): array
+    {
+        $baseUrl = rtrim((string) ($settings['wagw_base_url'] ?? ''), '/');
+        $device = trim((string) ($settings['wagw_device_key'] ?? ''));
+        $token = !empty($settings['wagw_token_encrypted']) ? decrypt_secret((string) $settings['wagw_token_encrypted']) : '';
+        $token = preg_replace('/^Bearer\s+/i', '', trim($token)) ?? trim($token);
+
+        if ($baseUrl === '' || $device === '' || $token === '' || $chatJid === '') {
+            return [];
+        }
+
+        $endpoints = [
+            "{$baseUrl}/api/v1/groups/" . urlencode($chatJid) . "?device=" . urlencode($device),
+            "{$baseUrl}/api/v1/groups/" . urlencode($chatJid) . "/participants?device=" . urlencode($device),
+            "{$baseUrl}/api/v1/groups/participants?device=" . urlencode($device) . "&group_jid=" . urlencode($chatJid),
+            "{$baseUrl}/api/v1/devices/" . urlencode($device) . "/groups/" . urlencode($chatJid),
+            "{$baseUrl}/api/v1/groups?device=" . urlencode($device),
+        ];
+
+        $normalizeItems = static function (array $items): array {
+            $out = [];
+            foreach ($items as $p) {
+                if (is_string($p)) {
+                    $base = explode(':', explode('@', $p)[0])[0];
+                    $digits = preg_replace('/[^0-9]/', '', $base) ?? '';
+                    if ($digits !== '') {
+                        $out[] = ['id' => $p, 'phone' => $digits, 'name' => '', 'admin' => ''];
+                    }
+                    continue;
+                }
+                if (!is_array($p)) {
+                    continue;
+                }
+                $rawId = (string) ($p['phone'] ?? $p['phoneNumber'] ?? $p['pn'] ?? $p['jid'] ?? $p['id'] ?? '');
+                $base = explode(':', explode('@', $rawId)[0])[0];
+                $digits = preg_replace('/[^0-9]/', '', $base) ?? '';
+                $pName = trim((string) ($p['name'] ?? $p['notify'] ?? $p['pushName'] ?? $p['push_name'] ?? ''));
+                $admin = (string) ($p['admin'] ?? '');
+                if ($digits !== '' || $pName !== '') {
+                    $out[] = [
+                        'id' => $rawId,
+                        'phone' => $digits,
+                        'name' => $pName,
+                        'admin' => $admin,
+                    ];
+                }
+            }
+            return $out;
+        };
+
+        foreach ($endpoints as $idx => $ep) {
+            $ch = curl_init($ep);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 8,
+                CURLOPT_HTTPHEADER => [
+                    'Authorization: Bearer ' . $token,
+                    'Accept: application/json',
+                ],
+            ]);
+            $raw = curl_exec($ch);
+            $err = curl_error($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($err !== '' || $code < 200 || $code >= 300 || !is_string($raw)) {
+                continue;
+            }
+            $json = json_decode($raw, true);
+            if (!is_array($json)) {
+                continue;
+            }
+
+            if ($idx === 4) {
+                $groupList = $json['data'] ?? $json['groups'] ?? (array_is_list($json) ? $json : []);
+                if (is_array($groupList)) {
+                    foreach ($groupList as $g) {
+                        if (!is_array($g)) {
+                            continue;
+                        }
+                        $gJid = (string) ($g['jid'] ?? $g['id'] ?? $g['group_jid'] ?? '');
+                        if ($gJid === $chatJid) {
+                            $pList = $g['participants'] ?? $g['members'] ?? [];
+                            if (is_array($pList) && !empty($pList)) {
+                                $norm = $normalizeItems($pList);
+                                if (!empty($norm)) {
+                                    return $norm;
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+
+            $candidates = $json['data']['participants']
+                ?? $json['data']['members']
+                ?? $json['participants']
+                ?? $json['members']
+                ?? (isset($json['data']) && is_array($json['data']) && array_is_list($json['data']) ? $json['data'] : []);
+
+            if (is_array($candidates) && !empty($candidates)) {
+                $norm = $normalizeItems($candidates);
+                if (!empty($norm)) {
+                    return $norm;
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * Format daftar nama & kontak anggota grup WhatsApp (WAGW live participants + fallback riwayat wa_messages).
+     */
+    private function formatGroupMembersReply(string $chatJid, array $settings, array $data): string
+    {
+        $groupName = 'Grup Ini';
+        foreach (self::getKnownGroups() as $g) {
+            if (($g['jid'] ?? '') === $chatJid && !empty($g['name'])) {
+                $groupName = (string) $g['name'];
+                break;
+            }
+        }
+
+        $botIds = [];
+        $botMentionId = preg_replace('/[^0-9]/', '', (string) ($settings['bot_mention_id'] ?? '')) ?? '';
+        if ($botMentionId !== '') {
+            $botIds[$botMentionId] = true;
+        }
+        try {
+            $botWa = preg_replace('/[^0-9]/', '', \App\Services\PresensiPoskoService::resolveBotWaNumber([])) ?? '';
+            if ($botWa !== '') {
+                $botIds[$botWa] = true;
+            }
+        } catch (\Throwable) {
+        }
+
+        $usedFallback = false;
+        $rawMembers = $this->fetchWagwGroupParticipants($settings, $chatJid);
+        if (empty($rawMembers)) {
+            $usedFallback = true;
+            try {
+                $rows = Database::fetchAll(
+                    "SELECT sender_phone,
+                            MAX(CASE WHEN sender_name IS NOT NULL AND sender_name != '' AND sender_name != sender_phone THEN sender_name ELSE NULL END) AS last_name,
+                            MAX(created_at) AS last_seen
+                     FROM wa_messages
+                     WHERE chat_jid = ?
+                       AND sender_phone IS NOT NULL AND sender_phone != ''
+                       AND status NOT IN ('outbound_manual')
+                     GROUP BY sender_phone
+                     ORDER BY last_seen DESC
+                     LIMIT 80",
+                    [$chatJid]
+                );
+                foreach ($rows as $r) {
+                    $rawMembers[] = [
+                        'id' => (string) ($r['sender_phone'] ?? ''),
+                        'phone' => preg_replace('/[^0-9]/', '', (string) ($r['sender_phone'] ?? '')) ?? '',
+                        'name' => trim((string) ($r['last_name'] ?? '')),
+                        'admin' => '',
+                    ];
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $members = [];
+        $seen = [];
+        foreach ($rawMembers as $rm) {
+            $digits = preg_replace('/[^0-9]/', '', (string) ($rm['phone'] ?? '')) ?? '';
+            if ($digits !== '' && isset($botIds[$digits])) {
+                continue;
+            }
+            $waName = trim((string) ($rm['name'] ?? ''));
+            $emp = $this->resolveSenderEmployee($digits, $waName, []);
+
+            if (!$emp && $waName === '' && $digits !== '') {
+                try {
+                    $waName = trim((string) (Database::fetchColumn(
+                        "SELECT sender_name FROM wa_messages
+                         WHERE sender_phone = ? AND sender_name IS NOT NULL AND sender_name != '' AND sender_name != sender_phone
+                         ORDER BY id DESC LIMIT 1",
+                        [$digits]
+                    ) ?: ''));
+                } catch (\Throwable) {
+                }
+                if ($waName !== '') {
+                    $emp = $this->resolveSenderEmployee('', $waName, []);
+                }
+            }
+
+            if (!$emp && $waName === '' && $digits !== '') {
+                try {
+                    $norm = EmployeesController::normalizeWaPhone($digits) ?? $digits;
+                    $uRow = Database::fetch('SELECT name FROM users WHERE deleted_at IS NULL AND (phone = ? OR phone = ?) LIMIT 1', [$digits, $norm]);
+                    if ($uRow && !empty($uRow['name'])) {
+                        $waName = (string) $uRow['name'];
+                    }
+                } catch (\Throwable) {
+                }
+            }
+
+            $dedupKey = $emp ? 'emp:' . (int) $emp['id'] : ($digits !== '' ? 'ph:' . $digits : 'nm:' . mb_strtolower($waName));
+            if ($dedupKey === 'nm:' || isset($seen[$dedupKey])) {
+                continue;
+            }
+            $seen[$dedupKey] = true;
+
+            $displayName = $emp ? (string) $emp['name'] : ($waName !== '' ? $waName : ($digits !== '' ? $digits : 'Tanpa Nama'));
+            $position = $emp ? trim((string) ($emp['position'] ?? '')) : '';
+
+            $displayPhone = '';
+            if ($emp && !empty($emp['phone_wa'])) {
+                $displayPhone = trim((string) $emp['phone_wa']);
+            } elseif ($digits !== '' && (str_starts_with($digits, '62') || str_starts_with($digits, '08')) && strlen($digits) <= 14) {
+                $displayPhone = $digits;
+            } elseif ($displayName === $digits && $digits !== '') {
+                $displayPhone = $digits;
+            }
+
+            $isAdmin = in_array(strtolower((string) ($rm['admin'] ?? '')), ['admin', 'superadmin', '1', 'true'], true);
+
+            $members[] = [
+                'name' => $displayName,
+                'position' => $position,
+                'phone' => $displayPhone,
+                'is_admin' => $isAdmin,
+            ];
+        }
+
+        if (empty($members)) {
+            return "👥 *Daftar Anggota Grup — {$groupName}*\n\nMaaf, belum ada data anggota yang tercatat di grup ini.";
+        }
+
+        $total = count($members);
+        $shown = array_slice($members, 0, 60);
+        $lines = [];
+        foreach ($shown as $i => $m) {
+            $line = ($i + 1) . ". *{$m['name']}*";
+            if ($m['position'] !== '') {
+                $line .= " ({$m['position']})";
+            }
+            if ($m['phone'] !== '' && $m['phone'] !== $m['name']) {
+                $line .= " — {$m['phone']}";
+            }
+            if ($m['is_admin']) {
+                $line .= " _(Admin)_";
+            }
+            $lines[] = $line;
+        }
+
+        $reply = "👥 *Daftar Anggota Grup — {$groupName}* ({$total} orang)\n\n" . implode("\n", $lines);
+        if ($total > 60) {
+            $reply .= "\n\n... dan " . ($total - 60) . " anggota lainnya.";
+        }
+        if ($usedFallback) {
+            $reply .= "\n\n_Catatan: Menampilkan anggota yang tercatat aktif di grup ini (data peserta live dari WAGW belum tersedia)._";
+        }
+        return $reply;
     }
 
     private function extractSenderIdentifiers(string $senderPhone, array $data): array
