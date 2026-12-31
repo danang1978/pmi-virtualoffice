@@ -56,8 +56,21 @@ final class NewsSearchService
     public static function isNewsOrIncidentQuery(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(cari\s+info|cari\s+informasi|cari\s+berita|carikan\s+info|carikan\s+informasi|carikan\s+berita|informasi\s+berita|info\s+berita|informasi\s+kejadian|berita\s+kejadian|cari(kan)?\s+(tahu|tau|kabar|kejadian|peristiwa|insiden)|ada\s+kejadian|kejadian\s+di|google\s+berita|cari\s+di\s+google|kumpulkan\s+link|kumpulkan\s+berita|link\s+berita|tautan\s+berita|daftar\s+link|daftar\s+berita|kliping|pemberitaan|berita\s+terkini|berita\s+hari\s+ini|berita\s+terbaru|berita\s+terkait|berita\s+tentang|berita\s+mengenai|artikel\s+terkait|info\s+kejadian|informasi\s+terkait|kebakaran|banjir|longsor|gempa|kecelakaan|bencana|angin\s+kencang|puting\s+beliung|erupsi|kronologi|insiden|update\s+berita|kabar\s+terbaru)\b/iu',
+            '/\b(cari\s+info|cari\s+informasi|cari\s+berita|carikan\s+info|carikan\s+informasi|carikan\s+berita|informasi\s+berita|info\s+berita|informasi\s+kejadian|berita\s+kejadian|cari(kan)?\s+(tahu|tau|kabar|kejadian|peristiwa|insiden)|ada\s+kejadian|kejadian\s+di|google\s+berita|cari\s+di\s+google|kumpulkan\s+link|kumpulkan\s+berita|link\s+berita|tautan\s+berita|daftar\s+link|daftar\s+berita|kliping|pemberitaan|berita\s+terkini|berita\s+hari\s+ini|berita\s+terbaru|berita\s+terkait|berita\s+tentang|berita\s+mengenai|artikel\s+terkait|info\s+kejadian|informasi\s+terkait|berita-?beritanya|beritanya|link\s+beritanya|tautan\s+beritanya|cari(kan)?\s+berita-?beritanya|ada\s+beritanya|mana\s+beritanya|artikelnya|kebakaran|banjir|longsor|gempa|kecelakaan|bencana|angin\s+kencang|puting\s+beliung|erupsi|kronologi|insiden|update\s+berita|kabar\s+terbaru)\b/iu',
             $text
+        );
+    }
+
+    public static function isGenericNewsFollowup(string $text): bool
+    {
+        $clean = trim((string) preg_replace('/@\S+/u', ' ', $text));
+        $clean = trim((string) preg_replace('/\s+/u', ' ', $clean), " \t\n\r\0\x0B?!.:;,");
+        if ($clean === '') {
+            return false;
+        }
+        return (bool) preg_match(
+            '/^(tolong\s+|coba\s+)?(cari(kan)?|kasih|kirim(kan)?|mana|ada|lihat|cek|share)?\s*(link\s+|tautan\s+|daftar\s+)?(berita-?beritanya|beritanya|artikelnya|pemberitaannya|kabarnya|beritanya\s+(apa\s+saja|dong|ya|mana|tidak|gak))(\s+(dong|ya|pak|bu|min|bot|tidak|gak|nggak|apa\s+saja))?$/iu',
+            $clean
         );
     }
 

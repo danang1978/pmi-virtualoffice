@@ -912,42 +912,53 @@ final class WhatsAppBotController
             return $this->buildCommandResponse($chatType, $nReply, 'Menu Posko Nataru');
         }
 
+        $bmkgContext = '';
+        $asksForNews = (bool) preg_match('/\b(berita|beritanya|berita-?beritanya|pemberitaan|artikel|kliping|link\s+berita|tautan\s+berita|kabar|cari(kan)?\s+(info|informasi|berita))\b/iu', $cleanQuestion);
+
         // 3.44. PERINGATAN DINI CUACA JAWA TENGAH (BMKG NOWCASTING)
         if (BmkgAlertService::isWeatherWarningQuery($cleanQuestion)) {
             $wReply = BmkgAlertService::answerWeatherWarningWhatsApp();
-            $this->logMessage(
-                $extMsgId,
-                $chatType,
-                $senderPhone,
-                $senderName,
-                $chatJid,
-                $content,
-                $wReply,
-                false,
-                'BMKG Nowcast Jateng',
-                'replied',
-                'Peringatan Dini Cuaca Jawa Tengah BMKG'
-            );
-            return $this->buildCommandResponse($chatType, $wReply, 'BMKG Nowcast Jateng');
+            if ($asksForNews) {
+                $bmkgContext = $wReply;
+            } else {
+                $this->logMessage(
+                    $extMsgId,
+                    $chatType,
+                    $senderPhone,
+                    $senderName,
+                    $chatJid,
+                    $content,
+                    $wReply,
+                    false,
+                    'BMKG Nowcast Jateng',
+                    'replied',
+                    'Peringatan Dini Cuaca Jawa Tengah BMKG'
+                );
+                return $this->buildCommandResponse($chatType, $wReply, 'BMKG Nowcast Jateng');
+            }
         }
 
         // 3.45. INFO GEMPA BMKG REAL-TIME
         if (BmkgAlertService::isEarthquakeQuery($cleanQuestion)) {
             $eqReply = BmkgAlertService::answerWhatsAppQuery();
-            $this->logMessage(
-                $extMsgId,
-                $chatType,
-                $senderPhone,
-                $senderName,
-                $chatJid,
-                $content,
-                $eqReply,
-                false,
-                'BMKG TEWS Real-Time',
-                'replied',
-                'Informasi gempa bumi terkini BMKG'
-            );
-            return $this->buildCommandResponse($chatType, $eqReply, 'BMKG TEWS Real-Time');
+            if ($asksForNews) {
+                $bmkgContext = $eqReply;
+            } else {
+                $this->logMessage(
+                    $extMsgId,
+                    $chatType,
+                    $senderPhone,
+                    $senderName,
+                    $chatJid,
+                    $content,
+                    $eqReply,
+                    false,
+                    'BMKG TEWS Real-Time',
+                    'replied',
+                    'Informasi gempa bumi terkini BMKG'
+                );
+                return $this->buildCommandResponse($chatType, $eqReply, 'BMKG TEWS Real-Time');
+            }
         }
 
         // 3.46. SURAT MASUK / KELUAR HARI INI, PRESENSI, DINAS LUAR, KENDARAAN & PENGADAAN/KASBON E-OFFICE (Khusus Internal PMI)
@@ -1012,11 +1023,49 @@ final class WhatsAppBotController
 
         // Optional Verified Information Center Context & Live News Search
         $extraContext = '';
+        if ($bmkgContext !== '') {
+            $extraContext .= "\n\n=== DATA RESMI BMKG TERKINI ===\n{$bmkgContext}\n";
+        }
         $usedNewsSearch = false;
         if (NewsSearchService::isNewsOrIncidentQuery($cleanQuestion)) {
             $searchQuery = NewsSearchService::extractSearchQuery($cleanQuestion);
+            if (NewsSearchService::isGenericNewsFollowup($cleanQuestion) && $chatJid !== '') {
+                try {
+                    $recentRows = Database::fetchAll(
+                        "SELECT incoming_text, reply_text FROM wa_messages
+                         WHERE chat_type = ? AND chat_jid = ? AND status = 'replied'
+                           AND created_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)
+                         ORDER BY id DESC LIMIT 3",
+                        [$chatType, $chatJid]
+                    );
+                    foreach ($recentRows as $rr) {
+                        $prevReply = (string) ($rr['reply_text'] ?? '');
+                        if (str_contains($prevReply, 'INFO GEMPA BUMI TERKINI') && preg_match('/Wilayah:\s*([^\n]+)/iu', $prevReply, $wm)) {
+                            $rawLoc = trim((string) $wm[1]);
+                            $cleanLoc = trim((string) preg_replace('/^\d+\s*km\s+[A-Za-z\-]+\s+/iu', '', $rawLoc));
+                            $cleanLoc = trim(str_replace('-', ' ', $cleanLoc));
+                            $searchQuery = $cleanLoc !== '' ? ('gempa ' . $cleanLoc) : 'gempa bumi hari ini';
+                            break;
+                        }
+                        $prevIn = trim((string) ($rr['incoming_text'] ?? ''));
+                        if ($prevIn !== '' && !NewsSearchService::isGenericNewsFollowup($prevIn)) {
+                            $prevClean = $this->stripInvisibleAndPrefixes($prevIn, $settings);
+                            $extracted = NewsSearchService::extractSearchQuery($prevClean !== '' ? $prevClean : $prevIn);
+                            if ($extracted !== '') {
+                                $searchQuery = $extracted;
+                                break;
+                            }
+                        }
+                    }
+                } catch (\Throwable) {
+                }
+            }
+
             $isLinkList = NewsSearchService::isLinkCollectionQuery($cleanQuestion);
             $newsResults = NewsSearchService::search($searchQuery, $isLinkList ? 10 : 6);
+            if (empty($newsResults['web_news']) && stripos($searchQuery, 'gempa') !== false && mb_strtolower($searchQuery) !== 'gempa bumi hari ini') {
+                $newsResults = NewsSearchService::search('gempa bumi hari ini', $isLinkList ? 10 : 6);
+            }
 
             // If user specifically asks to collect news links/kliping, return clean clickable links directly (100% factual, 0 AI tokens)
             if ($isLinkList) {
