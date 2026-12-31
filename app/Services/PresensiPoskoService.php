@@ -609,7 +609,7 @@ final class PresensiPoskoService
         }
 
         if (count($matches) === 0) {
-            $msgFail = 'Nomor WhatsApp Anda belum terdaftar di database pegawai Virtual Office. Silakan hubungi administrator.';
+            $msgFail = 'Nomor WhatsApp Anda belum terdaftar di database pegawai/relawan Virtual Office. Silakan hubungi administrator.';
             Database::update('presensi_verif_challenges', [
                 'status' => 'failed',
                 'status_message' => $msgFail,
@@ -618,12 +618,12 @@ final class PresensiPoskoService
             return [
                 'success' => false,
                 'status' => 'not_found',
-                'reply_text' => "❌ *Nomor WhatsApp Belum Terdaftar*\n\nNomor `{$primaryPhone}` belum terdaftar pada data pegawai PMI Jateng. Silakan hubungi Administrator untuk mendaftarkan nomor WhatsApp Anda.",
+                'reply_text' => "❌ *Nomor WhatsApp Belum Terdaftar*\n\nNomor `{$primaryPhone}` belum terdaftar pada data pegawai/relawan PMI Jateng. Silakan hubungi Administrator untuk mendaftarkan nomor WhatsApp Anda.",
             ];
         }
 
         if (count($matches) > 1) {
-            $msgFail = 'Nomor WhatsApp terdaftar pada lebih dari satu pegawai. Silakan hubungi administrator untuk perbaikan data.';
+            $msgFail = 'Nomor WhatsApp terdaftar pada lebih dari satu pegawai/relawan. Silakan hubungi administrator untuk perbaikan data.';
             Database::update('presensi_verif_challenges', [
                 'status' => 'failed',
                 'status_message' => $msgFail,
@@ -853,6 +853,14 @@ final class PresensiPoskoService
             trim((string) ($emp['bagian_name'] ?? '')),
             trim((string) ($emp['unit_name'] ?? '')),
         ]));
+        if (($emp['person_type'] ?? '') === 'relawan') {
+            if (empty($parts)) {
+                return 'Relawan Posko';
+            }
+            if (!preg_match('/relawan/i', implode(' ', $parts))) {
+                array_unshift($parts, 'Relawan Posko');
+            }
+        }
         return !empty($parts) ? implode(' — ', array_unique($parts)) : 'Petugas Piket Posko';
     }
 
@@ -1080,7 +1088,7 @@ final class PresensiPoskoService
             );
         } else {
             $totalPetugas = (int) Database::fetchColumn(
-                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai'"
+                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type IN ('pegawai', 'relawan')"
             );
         }
 

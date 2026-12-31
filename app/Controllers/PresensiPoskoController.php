@@ -280,13 +280,13 @@ final class PresensiPoskoController
         $logsResult = PresensiPoskoService::queryLogs($filters, $page, 25);
 
         $employees = Database::fetchAll(
-            "SELECT e.id, e.name, e.position, e.unit_name, e.bagian_name, e.phone_wa, e.is_active,
+            "SELECT e.id, e.name, e.person_type, e.position, e.unit_name, e.bagian_name, e.phone_wa, e.is_active,
                     COALESCE(pp.status_aktif, 0) AS petugas_aktif,
                     pp.id AS petugas_row_id
              FROM employees e
              LEFT JOIN presensi_petugas pp ON pp.pegawai_id = e.id
-             WHERE e.deleted_at IS NULL AND e.person_type = 'pegawai'
-             ORDER BY e.is_active DESC, e.name ASC"
+             WHERE e.deleted_at IS NULL AND e.person_type IN ('pegawai', 'relawan')
+             ORDER BY e.is_active DESC, e.person_type ASC, e.name ASC"
         );
 
         $activeSessions = Database::fetchAll(

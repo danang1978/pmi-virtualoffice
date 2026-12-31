@@ -263,6 +263,9 @@ $hasCheckOut = !empty($todayLog['checkout_at']);
             <div class="d-flex align-items-center gap-2 flex-wrap">
               <span class="fw-bold text-dark" style="font-size:1rem;"><?= e((string) $session['name']) ?></span>
               <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="fa-solid fa-circle-check me-1"></i>Terverifikasi WA</span>
+              <?php if (($session['person_type'] ?? 'pegawai') === 'relawan'): ?>
+                <span class="badge bg-info-subtle text-dark border">Relawan</span>
+              <?php endif; ?>
             </div>
             <div class="text-muted small text-truncate"><?= e($unitStr) ?></div>
             <div class="text-muted" style="font-size:0.76rem;">

@@ -221,18 +221,23 @@ $statusBadge = static function (string $st): string {
     <div class="row g-3">
       <div class="col-lg-6">
         <div class="card-enterprise p-3 h-100">
-          <h6 class="fw-bold mb-2"><i class="fa-solid fa-user-check text-danger me-2"></i>Daftar Petugas Piket (Master Pegawai)</h6>
+          <h6 class="fw-bold mb-2"><i class="fa-solid fa-user-check text-danger me-2"></i>Daftar Petugas Piket (Pegawai &amp; Relawan)</h6>
           <div class="text-muted small mb-3">
-            Mode saat ini: <strong><?= !empty($settings['restrict_to_petugas_list']) ? 'Hanya Petugas Terpilih' : 'Semua Pegawai Aktif Dapat Presensi' ?></strong> (ubah di tab Pengaturan).
+            Mode saat ini: <strong><?= !empty($settings['restrict_to_petugas_list']) ? 'Hanya Petugas Terpilih' : 'Semua Pegawai &amp; Relawan Aktif Dapat Presensi' ?></strong> (ubah di tab Pengaturan).
           </div>
           <div class="table-responsive" style="max-height:420px;overflow:auto;">
             <table class="table table-sm table-striped align-middle mb-0" style="font-size:0.84rem;">
-              <thead><tr><th>Nama Pegawai</th><th>Unit / Jabatan</th><th>No. WA</th><th class="text-end">Status Piket</th></tr></thead>
+              <thead><tr><th>Nama Personil</th><th>Unit / Jabatan</th><th>No. WA</th><th class="text-end">Status Piket</th></tr></thead>
               <tbody>
                 <?php foreach ($employees as $emp): ?>
                 <tr>
                   <td class="fw-semibold">
                     <?= e($emp['name']) ?>
+                    <?php if (($emp['person_type'] ?? 'pegawai') === 'relawan'): ?>
+                      <span class="badge bg-success-subtle text-success ms-1">Relawan</span>
+                    <?php else: ?>
+                      <span class="badge bg-primary-subtle text-primary ms-1">Pegawai</span>
+                    <?php endif; ?>
                     <?= empty($emp['is_active']) ? '<span class="badge bg-secondary ms-1">Nonaktif</span>' : '' ?>
                   </td>
                   <td class="small"><?= e(($emp['position'] ?: '-') . ($emp['bagian_name'] ? ' — ' . $emp['bagian_name'] : '')) ?></td>
@@ -315,7 +320,7 @@ $statusBadge = static function (string $st): string {
           <select name="pegawai_id" class="form-select form-select-sm">
             <option value="">Semua Petugas</option>
             <?php foreach ($employees as $emp): ?>
-              <option value="<?= (int) $emp['id'] ?>"><?= e($emp['name']) ?></option>
+              <option value="<?= (int) $emp['id'] ?>"><?= e($emp['name']) ?><?= ($emp['person_type'] ?? 'pegawai') === 'relawan' ? ' [Relawan]' : '' ?></option>
             <?php endforeach; ?>
           </select>
         </div>
@@ -379,7 +384,7 @@ $statusBadge = static function (string $st): string {
           </div>
           <div class="form-check form-switch mb-3">
             <input class="form-check-input" type="checkbox" name="restrict_to_petugas_list" id="chkRestrict" <?= !empty($settings['restrict_to_petugas_list']) ? 'checked' : '' ?>>
-            <label class="form-check-label small fw-semibold" for="chkRestrict">Batasi Hanya Pegawai yang Aktif di Tab Monitoring Petugas</label>
+            <label class="form-check-label small fw-semibold" for="chkRestrict">Batasi Hanya Pegawai/Relawan yang Aktif di Tab Monitoring Petugas</label>
           </div>
 
           <h6 class="fw-bold mb-2 pt-2 border-top"><i class="fa-regular fa-clock text-primary me-2"></i>Pengaturan Jadwal Piket &amp; Keterlambatan</h6>
