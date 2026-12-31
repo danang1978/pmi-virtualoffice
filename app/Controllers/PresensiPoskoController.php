@@ -292,6 +292,7 @@ final class PresensiPoskoController
             'pegawai_id' => (int) $request->input('pegawai_id', 0),
             'unit' => trim((string) $request->input('unit', '')),
             'status' => trim((string) $request->input('status', '')),
+            'shift_type' => trim((string) $request->input('shift_type', '')),
         ];
         $page = max(1, (int) $request->input('page', 1));
         $logsResult = PresensiPoskoService::queryLogs($filters, $page, 25);
@@ -359,6 +360,7 @@ final class PresensiPoskoController
             'webhookVerifyUrl' => $baseUrl . '/api/presensi/verify-webhook',
             'waGroups' => WhatsAppBotController::getKnownGroups(),
             'shareTargets' => PresensiPoskoService::getShareTargetConfig(),
+            'recapShiftConfig' => PresensiPoskoService::getRecapShiftConfig(),
             'defaultShareMessage' => PresensiPoskoService::composeShareGuideMessage($settings),
         ]);
     }
@@ -561,15 +563,17 @@ final class PresensiPoskoController
             'pegawai_id' => (int) $request->input('pegawai_id', 0),
             'unit' => trim((string) $request->input('unit', '')),
             'status' => trim((string) $request->input('status', '')),
+            'shift_type' => trim((string) $request->input('shift_type', '')),
         ];
 
         $res = PresensiPoskoService::queryLogs($filters, 1, 500);
-        $headers = ['No', 'Tanggal', 'Nama Petugas', 'Unit Kerja', 'No. WhatsApp', 'Check-In', 'Jarak In (m)', 'Check-Out', 'Jarak Out (m)', 'Durasi', 'Status', 'Alamat Check-In'];
+        $headers = ['No', 'Tanggal', 'Shift', 'Nama Petugas', 'Unit Kerja', 'No. WhatsApp', 'Check-In', 'Jarak In (m)', 'Check-Out', 'Jarak Out (m)', 'Durasi', 'Status', 'Alamat Check-In'];
         $rows = [];
         foreach ($res['rows'] as $i => $r) {
             $rows[] = [
                 $i + 1,
                 $r['tanggal_presensi'],
+                ($r['shift_type'] ?? 'pagi') === 'malam' ? 'Shift Malam (19.00-07.00)' : 'Shift Pagi (07.00-19.00)',
                 $r['snapshot_nama'],
                 $r['snapshot_unit'] ?: '-',
                 $r['snapshot_phone_wa'] ?: '-',
@@ -608,5 +612,27 @@ final class PresensiPoskoController
         }
 
         ExportService::sendExcel($fname . '.xls', 'Laporan Presensi Petugas Piket Posko', $headers, $rows);
+    }
+
+    /**
+     * Save shift-based WA recap settings: POST /presensi-posko/recap/config
+     */
+    public function saveRecapShiftConfig(Request $request): void
+    {
+        PresensiPoskoService::saveRecapShiftConfig($request->body, (int) Auth::id());
+        flash('success', 'Pengaturan Rekap Presensi per Shift ke WhatsApp berhasil disimpan.');
+        Response::redirect('/presensi-posko#tab-laporan');
+    }
+
+    /**
+     * Send shift-based WA recap immediately: POST /presensi-posko/recap/send
+     */
+    public function sendShiftRecapNow(Request $request): void
+    {
+        $shift = (string) $request->input('shift', 'all');
+        $date = trim((string) $request->input('recap_date', date('Y-m-d'))) ?: date('Y-m-d');
+        $res = PresensiPoskoService::sendShiftRecap($shift, $date, true);
+        flash($res['success'] ? 'success' : 'error', (string) $res['message']);
+        Response::redirect('/presensi-posko#tab-laporan');
     }
 }

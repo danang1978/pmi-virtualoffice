@@ -58,5 +58,18 @@ assertTrue(PresensiPoskoService::isVerificationMessage('Halo PMI Jateng, kode: V
 assertTrue(PresensiPoskoService::extractVerificationCode('kode verif-deadbeef ok') === 'VERIF-DEADBEEF', 'Extracts uppercase verification code');
 assertTrue(PresensiPoskoService::isVerificationMessage('Presensi hari ini') === false, 'Does not false-trigger on regular message');
 
+// 5. 2-Shift detection tests (Shift Pagi 07:00-19:00, Shift Malam 19:00-07:00)
+$sPagiStart = PresensiPoskoService::determineShiftInfo(strtotime('2026-12-31 07:00:00'));
+assertTrue($sPagiStart['shift_type'] === 'pagi' && $sPagiStart['shift_date'] === '2026-12-31', '07:00 maps to Shift Pagi same day');
+
+$sPagiEnd = PresensiPoskoService::determineShiftInfo(strtotime('2026-12-31 18:59:00'));
+assertTrue($sPagiEnd['shift_type'] === 'pagi' && $sPagiEnd['shift_date'] === '2026-12-31', '18:59 maps to Shift Pagi same day');
+
+$sMalamStart = PresensiPoskoService::determineShiftInfo(strtotime('2026-12-31 19:00:00'));
+assertTrue($sMalamStart['shift_type'] === 'malam' && $sMalamStart['shift_date'] === '2026-12-31', '19:00 maps to Shift Malam same day');
+
+$sMalamOvernight = PresensiPoskoService::determineShiftInfo(strtotime('2027-01-01 02:30:00'));
+assertTrue($sMalamOvernight['shift_type'] === 'malam' && $sMalamOvernight['shift_date'] === '2026-12-31', '02:30 overnight maps to Shift Malam previous day');
+
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit($failed > 0 ? 1 : 0);

@@ -114,12 +114,11 @@ $statusBadge = static function (string $st): string {
           <input type="date" name="date_to" class="form-control form-control-sm" value="<?= e($filters['date_to']) ?>">
         </div>
         <div class="col-md-2">
-          <label class="form-label small fw-semibold mb-1">Unit Kerja</label>
-          <select name="unit" class="form-select form-select-sm">
-            <option value="">Semua Unit</option>
-            <?php foreach ($units as $u): ?>
-              <option value="<?= e($u) ?>" <?= $filters['unit'] === $u ? 'selected' : '' ?>><?= e($u) ?></option>
-            <?php endforeach; ?>
+          <label class="form-label small fw-semibold mb-1">Shift</label>
+          <select name="shift_type" class="form-select form-select-sm">
+            <option value="">Semua Shift</option>
+            <option value="pagi" <?= ($filters['shift_type'] ?? '') === 'pagi' ? 'selected' : '' ?>>☀️ Pagi (07–19)</option>
+            <option value="malam" <?= ($filters['shift_type'] ?? '') === 'malam' ? 'selected' : '' ?>>🌙 Malam (19–07)</option>
           </select>
         </div>
         <div class="col-md-2">
@@ -131,7 +130,7 @@ $statusBadge = static function (string $st): string {
             <?php endforeach; ?>
           </select>
         </div>
-        <div class="col-md-1 d-grid">
+        <div class="col-md-12 col-lg-1 d-grid">
           <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-magnifying-glass"></i></button>
         </div>
       </div>
@@ -154,6 +153,7 @@ $statusBadge = static function (string $st): string {
                 <th>Unit Kerja</th>
                 <th>No. WA</th>
                 <th>Tanggal</th>
+                <th>Shift</th>
                 <th class="text-center">Check-In</th>
                 <th class="text-center">Check-Out</th>
                 <th>Durasi</th>
@@ -176,6 +176,13 @@ $statusBadge = static function (string $st): string {
                 <td><?= e($r['snapshot_unit'] ?: '-') ?></td>
                 <td class="font-monospace small"><?= e(PresensiPoskoService::maskPhone($r['snapshot_phone_wa'] ?? '')) ?></td>
                 <td class="text-nowrap"><?= e(format_date_id((string) $r['tanggal_presensi'])) ?></td>
+                <td class="text-nowrap">
+                  <?php if (($r['shift_type'] ?? 'pagi') === 'malam'): ?>
+                    <span class="badge bg-dark">🌙 Malam</span>
+                  <?php else: ?>
+                    <span class="badge bg-warning-subtle text-dark border">☀️ Pagi</span>
+                  <?php endif; ?>
+                </td>
                 <td class="text-center">
                   <?= $r['checkin_at'] ? '<span class="badge bg-success-subtle text-success">' . e(substr((string) $r['checkin_at'], 11, 5)) . ' WIB</span>' : '-' ?>
                 </td>
@@ -344,18 +351,90 @@ $statusBadge = static function (string $st): string {
     </div>
   </div>
 
-  <!-- TAB 3: LAPORAN & EXPORT -->
+  <!-- TAB 3: LAPORAN & REKAP WA PER SHIFT -->
   <div class="tab-pane fade" id="tab-laporan">
+    <div class="card-enterprise p-4 mb-3">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-2 border-bottom gap-2">
+        <div>
+          <h6 class="fw-bold mb-0"><i class="fa-brands fa-whatsapp text-success me-2"></i>Kirim Rekap Presensi Piket per Shift ke Grup / Perorangan WA</h6>
+          <div class="text-muted small">Shift Pagi: <strong>07.00 – 19.00 WIB</strong> &bull; Shift Malam: <strong>19.00 – 07.00 WIB</strong></div>
+        </div>
+      </div>
+
+      <form method="POST" action="<?= e(url('/presensi-posko/recap/config')) ?>" class="row g-3 mb-4">
+        <?= csrf_field() ?>
+        <div class="col-lg-5">
+          <label class="form-label small fw-semibold mb-1">Grup WA Tujuan Rekap Shift (bisa lebih dari 1)</label>
+          <div class="border rounded p-2 bg-body-tertiary mb-2" style="max-height:150px;overflow:auto;">
+            <?php $recapJids = $recapShiftConfig['group_jids'] ?? []; ?>
+            <?php if (empty($waGroups)): ?>
+              <div class="text-muted small py-2 text-center">Belum ada grup WA tersinkron.</div>
+            <?php else: ?>
+              <?php foreach ($waGroups as $wg): ?>
+              <label class="form-check small mb-1" style="cursor:pointer;">
+                <input class="form-check-input" type="checkbox" name="recap_group_jids[]" value="<?= e($wg['jid']) ?>" <?= in_array($wg['jid'], $recapJids, true) ? 'checked' : '' ?>>
+                <span class="fw-semibold"><?= e($wg['name']) ?></span>
+              </label>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </div>
+          <input type="text" name="recap_manual_group_jids" class="form-control form-control-sm" placeholder="JID Grup tambahan (opsional): 120363xxxx@g.us">
+        </div>
+
+        <div class="col-lg-4">
+          <label class="form-label small fw-semibold mb-1">Nomor WA Perorangan Tujuan (opsional)</label>
+          <textarea name="recap_phones" rows="3" class="form-control form-control-sm mb-2" placeholder="0812xxxx, 0818xxxx (pisahkan koma/baris)"><?= e((string) ($recapShiftConfig['phones_raw'] ?? '')) ?></textarea>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="recap_enabled" id="chkRecapShiftEn" <?= !empty($recapShiftConfig['enabled']) ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-semibold" for="chkRecapShiftEn">Aktifkan Kirim Rekap Otomatis Harian</label>
+          </div>
+        </div>
+
+        <div class="col-lg-3">
+          <label class="form-label small fw-semibold mb-1">Jam Kirim Rekap Shift Pagi (WIB)</label>
+          <input type="time" name="recap_time_pagi" class="form-control form-control-sm mb-2" value="<?= e((string) ($recapShiftConfig['time_pagi'] ?? '08:30')) ?>">
+          <label class="form-label small fw-semibold mb-1">Jam Kirim Rekap Shift Malam (WIB)</label>
+          <input type="time" name="recap_time_malam" class="form-control form-control-sm mb-2" value="<?= e((string) ($recapShiftConfig['time_malam'] ?? '20:30')) ?>">
+          <?php if ($canManage): ?>
+          <button type="submit" class="btn btn-pmi btn-sm w-100"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Tujuan &amp; Jadwal</button>
+          <?php endif; ?>
+        </div>
+      </form>
+
+      <?php if ($canManage): ?>
+      <form method="POST" action="<?= e(url('/presensi-posko/recap/send')) ?>" class="p-3 rounded bg-body-tertiary border d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <?= csrf_field() ?>
+        <div class="d-flex align-items-center gap-2">
+          <label class="small fw-semibold mb-0">Tanggal Rekap:</label>
+          <input type="date" name="recap_date" class="form-control form-control-sm" style="width:auto;" value="<?= e(date('Y-m-d')) ?>">
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="submit" name="shift" value="pagi" class="btn btn-warning btn-sm fw-semibold">☀️ Kirim Rekap Shift Pagi (07–19)</button>
+          <button type="submit" name="shift" value="malam" class="btn btn-dark btn-sm fw-semibold">🌙 Kirim Rekap Shift Malam (19–07)</button>
+          <button type="submit" name="shift" value="all" class="btn btn-success btn-sm fw-semibold"><i class="fa-brands fa-whatsapp me-1"></i>Kirim Rekap 2 Shift</button>
+        </div>
+      </form>
+      <?php endif; ?>
+    </div>
+
     <div class="card-enterprise p-4">
       <h6 class="fw-bold mb-3"><i class="fa-solid fa-file-arrow-down text-danger me-2"></i>Export Laporan Presensi Petugas Piket Posko</h6>
       <form method="GET" action="<?= e(url('/presensi-posko/export')) ?>" target="_blank" class="row g-3">
-        <div class="col-md-3">
+        <div class="col-md-2">
           <label class="form-label small fw-semibold">Dari Tanggal</label>
           <input type="date" name="date_from" class="form-control form-control-sm" value="<?= e(date('Y-m-01')) ?>">
         </div>
-        <div class="col-md-3">
+        <div class="col-md-2">
           <label class="form-label small fw-semibold">Sampai Tanggal</label>
           <input type="date" name="date_to" class="form-control form-control-sm" value="<?= e(date('Y-m-d')) ?>">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Shift</label>
+          <select name="shift_type" class="form-select form-select-sm">
+            <option value="">Semua Shift</option>
+            <option value="pagi">Shift Pagi (07–19)</option>
+            <option value="malam">Shift Malam (19–07)</option>
+          </select>
         </div>
         <div class="col-md-3">
           <label class="form-label small fw-semibold">Petugas (Opsional)</label>

@@ -343,10 +343,20 @@ $logoPath = trim((string) ($appSettings['official_logo_path'] ?? ''));
       </div>
 
       <!-- Waktu Server & Status Presensi Hari Ini -->
+      <?php
+        $curShift = !empty($todayLog['shift_type'])
+            ? ['shift_type' => (string) $todayLog['shift_type'], 'label' => PresensiPoskoService::getShiftLabel((string) $todayLog['shift_type'])]
+            : PresensiPoskoService::determineShiftInfo();
+      ?>
       <div class="card-clean">
         <div class="clock-box mb-3">
           <div class="text-muted small fw-semibold"><?= e(format_date_id(date('Y-m-d'))) ?></div>
           <div class="clock-time" id="serverClockDisplay"><?= date('H:i:s') ?> WIB</div>
+          <div class="mt-1">
+            <span class="badge <?= $curShift['shift_type'] === 'malam' ? 'bg-dark' : 'bg-warning text-dark' ?>">
+              <?= $curShift['shift_type'] === 'malam' ? '🌙' : '☀️' ?> <?= e($curShift['label']) ?>
+            </span>
+          </div>
         </div>
 
         <div class="row g-2 mb-3">

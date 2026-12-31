@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS presensi_log (
     snapshot_jabatan VARCHAR(150) NULL,
     snapshot_phone_wa VARCHAR(32) NULL,
     tanggal_presensi DATE NOT NULL,
+    shift_type ENUM('pagi', 'malam') NOT NULL DEFAULT 'pagi',
     checkin_at DATETIME NULL,
     checkin_latitude DECIMAL(10,7) NULL,
     checkin_longitude DECIMAL(10,7) NULL,
@@ -127,8 +128,9 @@ CREATE TABLE IF NOT EXISTS presensi_log (
     correction_reason TEXT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_presensi_pegawai_tgl (pegawai_id, tanggal_presensi),
+    UNIQUE KEY uq_presensi_pegawai_tgl_shift (pegawai_id, tanggal_presensi, shift_type),
     INDEX idx_presensi_log_tgl (tanggal_presensi),
+    INDEX idx_presensi_log_shift (tanggal_presensi, shift_type),
     INDEX idx_presensi_log_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

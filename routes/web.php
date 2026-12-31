@@ -163,6 +163,8 @@ $router->post('/presensi-posko/petugas/save-roster', [PresensiPoskoController::c
 $router->post('/presensi-posko/petugas/add-relawan', [PresensiPoskoController::class, 'storeRelawan'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/presensi-posko/sessions/{id}/revoke', [PresensiPoskoController::class, 'revokeSession'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->post('/presensi-posko/share-wa', [PresensiPoskoController::class, 'shareToWa'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/presensi-posko/recap/config', [PresensiPoskoController::class, 'saveRecapShiftConfig'], ['auth', 'csrf', 'can:admin_office.manage']);
+$router->post('/presensi-posko/recap/send', [PresensiPoskoController::class, 'sendShiftRecapNow'], ['auth', 'csrf', 'can:admin_office.manage']);
 $router->get('/presensi-posko/export', [PresensiPoskoController::class, 'exportReport'], ['auth', 'can:admin_office.view']);
 
 // Public Form Layanan Mobil Jenazah & 1-Click Posko Officer Claim (No Login Required)

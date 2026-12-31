@@ -29,7 +29,7 @@ final class PresensiPoskoService
             Database::fetchColumn('SELECT 1 FROM presensi_petugas LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_sessions LIMIT 1');
             Database::fetchColumn('SELECT magic_token_hash FROM presensi_verif_challenges LIMIT 1');
-            Database::fetchColumn('SELECT 1 FROM presensi_log LIMIT 1');
+            Database::fetchColumn('SELECT shift_type FROM presensi_log LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_verification_logs LIMIT 1');
             return;
         } catch (Throwable) {
@@ -116,6 +116,7 @@ final class PresensiPoskoService
                 snapshot_jabatan VARCHAR(150) NULL,
                 snapshot_phone_wa VARCHAR(32) NULL,
                 tanggal_presensi DATE NOT NULL,
+                shift_type ENUM('pagi', 'malam') NOT NULL DEFAULT 'pagi',
                 checkin_at DATETIME NULL,
                 checkin_latitude DECIMAL(10,7) NULL,
                 checkin_longitude DECIMAL(10,7) NULL,
@@ -136,8 +137,9 @@ final class PresensiPoskoService
                 correction_reason TEXT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                UNIQUE KEY uq_presensi_pegawai_tgl (pegawai_id, tanggal_presensi),
+                UNIQUE KEY uq_presensi_pegawai_tgl_shift (pegawai_id, tanggal_presensi, shift_type),
                 INDEX idx_presensi_log_tgl (tanggal_presensi),
+                INDEX idx_presensi_log_shift (tanggal_presensi, shift_type),
                 INDEX idx_presensi_log_status (status)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS presensi_verification_logs (
@@ -169,6 +171,16 @@ final class PresensiPoskoService
         // Default unedited installations to selected picket personnel only
         try {
             $pdo->exec('UPDATE presensi_settings SET restrict_to_petugas_list = 1 WHERE id = 1 AND updated_by IS NULL AND restrict_to_petugas_list = 0');
+        } catch (Throwable) {
+        }
+
+        // Upgrade existing presensi_log table with shift_type and per-shift unique key
+        try {
+            $pdo->exec("ALTER TABLE presensi_log ADD COLUMN shift_type ENUM('pagi', 'malam') NOT NULL DEFAULT 'pagi' AFTER tanggal_presensi");
+        } catch (Throwable) {
+        }
+        try {
+            $pdo->exec('ALTER TABLE presensi_log DROP INDEX uq_presensi_pegawai_tgl, ADD UNIQUE KEY uq_presensi_pegawai_tgl_shift (pegawai_id, tanggal_presensi, shift_type), ADD INDEX idx_presensi_log_shift (tanggal_presensi, shift_type)');
         } catch (Throwable) {
         }
 
@@ -954,18 +966,68 @@ final class PresensiPoskoService
         return !empty($parts) ? implode(' — ', array_unique($parts)) : 'Petugas Piket Posko';
     }
 
+    /**
+     * Determine current Posko picket shift:
+     * - Shift Pagi: 07:00 - 18:59 WIB (same date)
+     * - Shift Malam: 19:00 - 06:59 WIB (19:00-23:59 same date, 00:00-06:59 belongs to previous day's Shift Malam)
+     */
+    public static function determineShiftInfo(?int $timestamp = null): array
+    {
+        $ts = $timestamp ?? time();
+        $hour = (int) date('G', $ts);
+        if ($hour >= 7 && $hour < 19) {
+            return [
+                'shift_type' => 'pagi',
+                'shift_date' => date('Y-m-d', $ts),
+                'label' => 'Shift Pagi (07.00–19.00 WIB)',
+            ];
+        }
+        $shiftDate = $hour < 7 ? date('Y-m-d', strtotime('-1 day', $ts)) : date('Y-m-d', $ts);
+        return [
+            'shift_type' => 'malam',
+            'shift_date' => $shiftDate,
+            'label' => 'Shift Malam (19.00–07.00 WIB)',
+        ];
+    }
+
+    public static function getShiftLabel(string $shiftType): string
+    {
+        return $shiftType === 'malam'
+            ? 'Shift Malam (19.00–07.00 WIB)'
+            : 'Shift Pagi (07.00–19.00 WIB)';
+    }
+
     public static function getTodayLog(int $pegawaiId, ?string $date = null): ?array
     {
         self::ensureTablesExist();
-        $tgl = $date ?: date('Y-m-d');
+        if ($date !== null) {
+            return Database::fetch(
+                'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? ORDER BY id DESC LIMIT 1',
+                [$pegawaiId, $date]
+            );
+        }
+
+        // First check if officer has an open unclosed shift (handles overnight Shift Malam checkout)
+        $open = Database::fetch(
+            "SELECT * FROM presensi_log
+             WHERE pegawai_id = ? AND checkin_at IS NOT NULL AND checkout_at IS NULL
+               AND checkin_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+             ORDER BY id DESC LIMIT 1",
+            [$pegawaiId]
+        );
+        if ($open) {
+            return $open;
+        }
+
+        $shiftInfo = self::determineShiftInfo();
         return Database::fetch(
-            'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? LIMIT 1',
-            [$pegawaiId, $tgl]
+            'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? AND shift_type = ? LIMIT 1',
+            [$pegawaiId, $shiftInfo['shift_date'], $shiftInfo['shift_type']]
         );
     }
 
     /**
-     * Transactional server-time Check-In with row lock & geofence check.
+     * Transactional server-time Check-In with row lock, shift detection & geofence check.
      */
     public static function performCheckIn(array $emp, float $lat, float $lng, float $accuracy): array
     {
@@ -977,8 +1039,11 @@ final class PresensiPoskoService
         }
 
         $empId = (int) $emp['pegawai_id'];
-        $today = date('Y-m-d');
-        $now = date('Y-m-d H:i:s');
+        $nowTs = time();
+        $now = date('Y-m-d H:i:s', $nowTs);
+        $shiftInfo = self::determineShiftInfo($nowTs);
+        $shiftDate = $shiftInfo['shift_date'];
+        $shiftType = $shiftInfo['shift_type'];
         $address = self::reverseGeocode($lat, $lng, $settings);
 
         // Determine status based on optional schedule & anomaly
@@ -986,25 +1051,40 @@ final class PresensiPoskoService
         if (!empty($loc['anomaly'])) {
             $status = 'PERLU_VERIFIKASI';
         } elseif (!empty($settings['jadwal_enabled'])) {
-            $mulai = (string) ($settings['jadwal_mulai'] ?? '08:00:00');
+            $mulai = $shiftType === 'malam' ? '19:00:00' : (string) ($settings['jadwal_mulai'] ?? '07:00:00');
             $tol = max(0, (int) ($settings['toleransi_terlambat_menit'] ?? 15));
-            $deadlineTs = strtotime($today . ' ' . $mulai) + ($tol * 60);
-            if (time() > $deadlineTs) {
+            $deadlineTs = strtotime($shiftDate . ' ' . $mulai) + ($tol * 60);
+            if ($nowTs > $deadlineTs) {
                 $status = 'TERLAMBAT';
             }
         }
 
         try {
             Database::beginTransaction();
+            $openShift = Database::fetch(
+                "SELECT * FROM presensi_log
+                 WHERE pegawai_id = ? AND checkin_at IS NOT NULL AND checkout_at IS NULL
+                   AND checkin_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                 FOR UPDATE",
+                [$empId]
+            );
+            if ($openShift) {
+                Database::rollBack();
+                return [
+                    'success' => false,
+                    'message' => 'Anda masih memiliki sesi piket aktif (' . self::getShiftLabel((string) ($openShift['shift_type'] ?? 'pagi')) . '). Silakan check-out terlebih dahulu.',
+                ];
+            }
+
             $existing = Database::fetch(
-                'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? FOR UPDATE',
-                [$empId, $today]
+                'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? AND shift_type = ? FOR UPDATE',
+                [$empId, $shiftDate, $shiftType]
             );
             if ($existing) {
                 Database::rollBack();
                 return [
                     'success' => false,
-                    'message' => 'Anda sudah melakukan check-in pada sesi piket hari ini (' . substr((string) $existing['checkin_at'], 11, 5) . ' WIB).',
+                    'message' => 'Anda sudah melakukan check-in pada ' . $shiftInfo['label'] . ' (' . substr((string) $existing['checkin_at'], 11, 5) . ' WIB).',
                 ];
             }
 
@@ -1014,7 +1094,8 @@ final class PresensiPoskoService
                 'snapshot_unit' => self::formatEmployeeUnit($emp),
                 'snapshot_jabatan' => (string) ($emp['position'] ?? ''),
                 'snapshot_phone_wa' => (string) ($emp['phone_wa'] ?? ''),
-                'tanggal_presensi' => $today,
+                'tanggal_presensi' => $shiftDate,
+                'shift_type' => $shiftType,
                 'checkin_at' => $now,
                 'checkin_latitude' => round($lat, 7),
                 'checkin_longitude' => round($lng, 7),
@@ -1029,8 +1110,8 @@ final class PresensiPoskoService
             return [
                 'success' => true,
                 'log_id' => $logId,
-                'message' => 'Check-In berhasil tercatat pada ' . date('H:i:s') . ' WIB.',
-                'log' => self::getTodayLog($empId, $today),
+                'message' => 'Check-In ' . $shiftInfo['label'] . ' berhasil tercatat pada ' . date('H:i:s', $nowTs) . ' WIB.',
+                'log' => Database::fetch('SELECT * FROM presensi_log WHERE id = ? LIMIT 1', [$logId]),
             ];
         } catch (Throwable $e) {
             Database::rollBack();
@@ -1046,22 +1127,20 @@ final class PresensiPoskoService
         self::ensureTablesExist();
         $settings = self::getSettings();
         $empId = (int) $emp['pegawai_id'];
-        $today = date('Y-m-d');
         $now = date('Y-m-d H:i:s');
 
         try {
             Database::beginTransaction();
             $existing = Database::fetch(
-                'SELECT * FROM presensi_log WHERE pegawai_id = ? AND tanggal_presensi = ? FOR UPDATE',
-                [$empId, $today]
+                "SELECT * FROM presensi_log
+                 WHERE pegawai_id = ? AND checkin_at IS NOT NULL AND checkout_at IS NULL
+                   AND checkin_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                 ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                [$empId]
             );
-            if (!$existing || empty($existing['checkin_at'])) {
+            if (!$existing) {
                 Database::rollBack();
-                return ['success' => false, 'message' => 'Anda belum melakukan check-in hari ini. Silakan check-in terlebih dahulu.'];
-            }
-            if (!empty($existing['checkout_at'])) {
-                Database::rollBack();
-                return ['success' => false, 'message' => 'Anda sudah melakukan check-out pada ' . substr((string) $existing['checkout_at'], 11, 5) . ' WIB.'];
+                return ['success' => false, 'message' => 'Tidak ditemukan sesi check-in aktif. Silakan check-in terlebih dahulu.'];
             }
 
             $loc = self::validateLocation($lat, $lng, $accuracy, $settings, $existing);
@@ -1094,8 +1173,8 @@ final class PresensiPoskoService
 
             return [
                 'success' => true,
-                'message' => 'Check-Out berhasil tercatat pada ' . date('H:i:s') . ' WIB. Durasi piket: ' . self::formatDuration($duration) . '.',
-                'log' => self::getTodayLog($empId, $today),
+                'message' => 'Check-Out ' . self::getShiftLabel((string) ($existing['shift_type'] ?? 'pagi')) . ' berhasil tercatat pada ' . date('H:i:s') . ' WIB. Durasi piket: ' . self::formatDuration($duration) . '.',
+                'log' => Database::fetch('SELECT * FROM presensi_log WHERE id = ? LIMIT 1', [(int) $existing['id']]),
             ];
         } catch (Throwable $e) {
             Database::rollBack();
@@ -1242,6 +1321,10 @@ final class PresensiPoskoService
         if (!empty($filters['status'])) {
             $where[] = 'pl.status = ?';
             $params[] = (string) $filters['status'];
+        }
+        if (!empty($filters['shift_type']) && in_array($filters['shift_type'], ['pagi', 'malam'], true)) {
+            $where[] = 'pl.shift_type = ?';
+            $params[] = (string) $filters['shift_type'];
         }
 
         $whereSql = implode(' AND ', $where);
@@ -1477,6 +1560,202 @@ final class PresensiPoskoService
             Database::rollBack();
             throw $e;
         }
+    }
+
+    public static function getRecapShiftConfig(): array
+    {
+        $rawGroups = (string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_group_jids' LIMIT 1") ?: '[]');
+        $groups = json_decode($rawGroups, true);
+        if (!is_array($groups)) {
+            $groups = [];
+        }
+        return [
+            'enabled' => (int) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_enabled' LIMIT 1") ?: 0),
+            'group_jids' => array_values(array_filter(array_map('strval', $groups))),
+            'phones_raw' => trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_phones' LIMIT 1") ?: '')),
+            'time_pagi' => trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_time_pagi' LIMIT 1") ?: '08:30')),
+            'time_malam' => trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_time_malam' LIMIT 1") ?: '20:30')),
+            'last_sent_pagi' => trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_last_pagi' LIMIT 1") ?: '')),
+            'last_sent_malam' => trim((string) (Database::fetchColumn("SELECT setting_value FROM settings WHERE setting_key = 'presensi_recap_last_malam' LIMIT 1") ?: '')),
+        ];
+    }
+
+    public static function saveRecapShiftConfig(array $input, int $adminId): void
+    {
+        $groupJids = is_array($input['recap_group_jids'] ?? null) ? $input['recap_group_jids'] : [];
+        $manualGroups = (string) ($input['recap_manual_group_jids'] ?? '');
+        $cleanGroups = [];
+        foreach ($groupJids as $gj) {
+            $gj = trim((string) $gj);
+            if ($gj !== '') {
+                $cleanGroups[$gj] = true;
+            }
+        }
+        foreach ((preg_split('/[\r\n,;]+/', $manualGroups) ?: []) as $mg) {
+            $mg = trim($mg);
+            if ($mg !== '') {
+                if (!str_contains($mg, '@')) {
+                    $mg .= '@g.us';
+                }
+                $cleanGroups[$mg] = true;
+            }
+        }
+
+        $upsert = static function (string $key, string $val) use ($adminId): void {
+            $exists = Database::fetchColumn('SELECT id FROM settings WHERE setting_key = ? LIMIT 1', [$key]);
+            if ($exists) {
+                Database::update('settings', ['setting_value' => $val, 'updated_by' => $adminId], 'setting_key = ?', [$key]);
+            } else {
+                Database::insert('settings', [
+                    'setting_key' => $key,
+                    'setting_value' => $val,
+                    'setting_group' => 'presensi_posko',
+                    'is_encrypted' => 0,
+                    'updated_by' => $adminId,
+                ]);
+            }
+        };
+
+        $upsert('presensi_recap_enabled', !empty($input['recap_enabled']) ? '1' : '0');
+        $upsert('presensi_recap_group_jids', (string) json_encode(array_keys($cleanGroups)));
+        $upsert('presensi_recap_phones', trim((string) ($input['recap_phones'] ?? '')));
+        $upsert('presensi_recap_time_pagi', substr(self::normalizeTime((string) ($input['recap_time_pagi'] ?? '08:30'), '08:30:00'), 0, 5));
+        $upsert('presensi_recap_time_malam', substr(self::normalizeTime((string) ($input['recap_time_malam'] ?? '20:30'), '20:30:00'), 0, 5));
+        AuditLogger::log('presensi_recap_config_updated', 'presensi_posko', 'settings', 'presensi_recap_enabled', 'Memperbarui konfigurasi Rekap Presensi Piket Posko per Shift');
+    }
+
+    public static function composeShiftRecapMessage(string $shift = 'all', ?string $date = null): string
+    {
+        self::ensureTablesExist();
+        $settings = self::getSettings();
+        $tgl = $date ?: date('Y-m-d');
+        $tglId = format_date_id($tgl);
+        $namaPosko = (string) ($settings['nama_posko'] ?? 'Posko PMI Provinsi Jawa Tengah');
+
+        $shiftsToBuild = ($shift === 'pagi' || $shift === 'malam') ? [$shift] : ['pagi', 'malam'];
+        $sections = [];
+
+        foreach ($shiftsToBuild as $sh) {
+            $rows = Database::fetchAll(
+                'SELECT * FROM presensi_log WHERE tanggal_presensi = ? AND shift_type = ? ORDER BY checkin_at ASC, id ASC',
+                [$tgl, $sh]
+            );
+            $shTitle = $sh === 'malam' ? '🌙 *SHIFT MALAM (19.00 – 07.00 WIB)*' : '☀️ *SHIFT PAGI (07.00 – 19.00 WIB)*';
+            if (empty($rows)) {
+                $sections[] = "{$shTitle}\n_Belum ada personil piket yang check-in._";
+                continue;
+            }
+            $lines = [];
+            foreach ($rows as $i => $r) {
+                $in = $r['checkin_at'] ? substr((string) $r['checkin_at'], 11, 5) . ' WIB' : '-';
+                $out = $r['checkout_at'] ? substr((string) $r['checkout_at'], 11, 5) . ' WIB' : 'Belum Check-Out';
+                $dur = $r['duration_seconds'] ? ' | ⏱️ ' . self::formatDuration((int) $r['duration_seconds']) : '';
+                $st = str_replace('_', ' ', (string) $r['status']);
+                $lines[] = ($i + 1) . ". *{$r['snapshot_nama']}* ({$st})\n   Masuk: *{$in}* | Pulang: *{$out}*{$dur}";
+            }
+            $sections[] = "{$shTitle} (" . count($rows) . " personil):\n" . implode("\n", $lines);
+        }
+
+        return "📋 *REKAP PRESENSI PIKET POSKO PER SHIFT*\n"
+            . "*{$namaPosko}*\n"
+            . "📅 _{$tglId} • Dicatat pukul " . date('H:i') . " WIB_\n\n"
+            . implode("\n\n", $sections) . "\n\n"
+            . "🔗 *Link Presensi:* " . self::getPublicBaseUrl() . '/presensi';
+    }
+
+    public static function sendShiftRecap(string $shift = 'all', ?string $date = null, bool $force = true): array
+    {
+        self::ensureTablesExist();
+        $cfg = self::getRecapShiftConfig();
+        $targets = [];
+        foreach (($cfg['group_jids'] ?? []) as $gj) {
+            if (trim((string) $gj) !== '') {
+                $targets[trim((string) $gj)] = 'group';
+            }
+        }
+        foreach ((preg_split('/[\r\n,;]+/', (string) ($cfg['phones_raw'] ?? '')) ?: []) as $mp) {
+            $norm = EmployeesController::normalizeWaPhone(trim($mp));
+            if ($norm !== null) {
+                $targets[$norm] = 'private';
+            }
+        }
+
+        if (empty($targets)) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Belum ada grup atau nomor WA tujuan yang diatur untuk Rekap Presensi Piket Posko.'];
+        }
+
+        $msg = self::composeShiftRecapMessage($shift, $date);
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, (string) $target, $msg);
+            if (!empty($res['success'])) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            try {
+                Database::insert('wa_messages', [
+                    'chat_type' => $type,
+                    'chat_jid' => (string) $target,
+                    'sender_name' => 'Rekap Presensi Posko (' . strtoupper($shift) . ')',
+                    'incoming_text' => '[Rekap Presensi Posko Shift ' . strtoupper($shift) . ' ' . ($date ?: date('Y-m-d')) . ']',
+                    'reply_text' => $msg,
+                    'model_used' => 'Presensi Piket Posko Shift',
+                    'status' => !empty($res['success']) ? 'outbound_manual' : 'error',
+                    'reason' => !empty($res['success']) ? 'Rekap shift terkirim' : ($res['error'] ?? 'Gagal'),
+                ]);
+            } catch (Throwable) {
+            }
+        }
+
+        if ($sent > 0) {
+            AuditLogger::log('presensi_shift_recap_sent', 'presensi_posko', 'presensi_log', null, "Rekap presensi shift ({$shift}) dikirim ke {$sent} tujuan WA");
+            return ['success' => true, 'sent' => $sent, 'message' => "Rekap presensi shift (" . strtoupper($shift) . ") berhasil dikirim ke {$sent} tujuan WA!"];
+        }
+        return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim rekap presensi shift: ' . implode('; ', $errors)];
+    }
+
+    public static function sendScheduledShiftRecaps(bool $force = false): array
+    {
+        self::ensureTablesExist();
+        $cfg = self::getRecapShiftConfig();
+        if (!$force && empty($cfg['enabled'])) {
+            return ['success' => false, 'sent' => 0];
+        }
+
+        $today = date('Y-m-d');
+        $nowHm = date('H:i');
+        $sentTotal = 0;
+
+        $upsert = static function (string $key, string $val): void {
+            $exists = Database::fetchColumn('SELECT id FROM settings WHERE setting_key = ? LIMIT 1', [$key]);
+            if ($exists) {
+                Database::update('settings', ['setting_value' => $val], 'setting_key = ?', [$key]);
+            } else {
+                Database::insert('settings', ['setting_key' => $key, 'setting_value' => $val, 'setting_group' => 'presensi_posko', 'is_encrypted' => 0]);
+            }
+        };
+
+        if ($cfg['time_pagi'] !== '' && $cfg['last_sent_pagi'] !== $today && $nowHm >= $cfg['time_pagi']) {
+            $r1 = self::sendShiftRecap('pagi', $today, $force);
+            if (!empty($r1['success'])) {
+                $upsert('presensi_recap_last_pagi', $today);
+                $sentTotal += (int) ($r1['sent'] ?? 0);
+            }
+        }
+
+        if ($cfg['time_malam'] !== '' && $cfg['last_sent_malam'] !== $today && $nowHm >= $cfg['time_malam']) {
+            $r2 = self::sendShiftRecap('malam', $today, $force);
+            if (!empty($r2['success'])) {
+                $upsert('presensi_recap_last_malam', $today);
+                $sentTotal += (int) ($r2['sent'] ?? 0);
+            }
+        }
+
+        return ['success' => $sentTotal > 0, 'sent' => $sentTotal];
     }
 
     private static function logVerification(

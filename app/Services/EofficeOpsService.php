@@ -421,6 +421,10 @@ final class EofficeOpsService
                 \App\Controllers\NataruPoskoController::sendScheduledPicReminders(false, null);
             } catch (\Throwable) {
             }
+            try {
+                \App\Services\PresensiPoskoService::sendScheduledShiftRecaps(false);
+            } catch (\Throwable) {
+            }
         }
 
         $totalSent = (int) ($vRes['alerts_sent'] ?? 0)
