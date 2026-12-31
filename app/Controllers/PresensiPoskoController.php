@@ -303,7 +303,7 @@ final class PresensiPoskoController
              FROM employees e
              LEFT JOIN presensi_petugas pp ON pp.pegawai_id = e.id
              WHERE e.deleted_at IS NULL AND (e.person_type IN ('pegawai', 'relawan') OR e.employment_status = 'relawan')
-             ORDER BY e.is_active DESC, e.person_type ASC, e.name ASC"
+             ORDER BY petugas_aktif DESC, e.is_active DESC, e.person_type ASC, e.name ASC"
         );
 
         $activeSessions = Database::fetchAll(
@@ -475,6 +475,17 @@ final class PresensiPoskoController
 
         AuditLogger::log('presensi_petugas_toggled', 'presensi_posko', 'presensi_petugas', (string) $empId, ($active ? 'Mengaktifkan' : 'Menonaktifkan') . " petugas piket {$emp['name']}");
         flash('success', "Status piket {$emp['name']} berhasil diperbarui.");
+        Response::redirect('/presensi-posko#tab-petugas');
+    }
+
+    /**
+     * Bulk save selected Posko picket roster: POST /presensi-posko/petugas/save-roster
+     */
+    public function savePetugasRoster(Request $request): void
+    {
+        $selectedIds = is_array($request->body['petugas_ids'] ?? null) ? $request->body['petugas_ids'] : [];
+        $count = PresensiPoskoService::savePetugasRoster($selectedIds, (int) Auth::id());
+        flash('success', "Daftar personil piket posko berhasil disimpan ({$count} personil aktif bertugas).");
         Response::redirect('/presensi-posko#tab-petugas');
     }
 

@@ -42,7 +42,7 @@ $statusBadge = static function (string $st): string {
 <div class="row g-3 mb-3">
   <div class="col-6 col-md-4 col-xl-2">
     <div class="card-enterprise p-3 h-100">
-      <div class="kpi-label">Total Petugas</div>
+      <div class="kpi-label">Personil Piket Posko</div>
       <div class="kpi-value text-dark"><?= (int) $summary['total_petugas'] ?></div>
       <div class="text-muted" style="font-size:0.74rem;">Pegawai: <strong><?= (int) ($summary['total_pegawai'] ?? 0) ?></strong> &bull; Relawan: <strong><?= (int) ($summary['total_relawan'] ?? 0) ?></strong></div>
     </div>
@@ -228,9 +228,9 @@ $statusBadge = static function (string $st): string {
         <div class="card-enterprise p-3 h-100">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <div>
-              <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-danger me-2"></i>Daftar Personil Piket (Pegawai &amp; Relawan)</h6>
+              <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-danger me-2"></i>Daftar Personil Piket Posko (Pegawai &amp; Relawan)</h6>
               <div class="text-muted small">
-                Mode saat ini: <strong><?= !empty($settings['restrict_to_petugas_list']) ? 'Hanya Personil Terpilih' : 'Semua Pegawai &amp; Relawan Aktif Dapat Presensi' ?></strong>
+                Mode: <strong><?= !empty($settings['restrict_to_petugas_list']) ? 'Hanya Personil Terpilih (Checklist)' : 'Semua Pegawai &amp; Relawan Aktif' ?></strong>
               </div>
             </div>
             <?php if ($canManage): ?>
@@ -245,49 +245,64 @@ $statusBadge = static function (string $st): string {
             </div>
             <div class="col-5">
               <select id="filterPersonilType" class="form-select form-select-sm">
-                <option value="">Semua (Pegawai &amp; Relawan)</option>
+                <option value="">Semua Personil</option>
+                <option value="active_piket">Hanya Piket Aktif</option>
                 <option value="pegawai">Hanya Pegawai</option>
                 <option value="relawan">Hanya Relawan</option>
               </select>
             </div>
           </div>
-          <div class="table-responsive" style="max-height:420px;overflow:auto;">
-            <table class="table table-sm table-striped align-middle mb-0" id="tblPersonilPosko" style="font-size:0.84rem;">
-              <thead><tr><th>Nama Personil</th><th>Unit / Jabatan</th><th>No. WA</th><th class="text-end">Status Piket</th></tr></thead>
-              <tbody>
-                <?php foreach ($employees as $emp): ?>
-                <?php $isRelawan = (($emp['person_type'] ?? 'pegawai') === 'relawan') || (($emp['employment_status'] ?? '') === 'relawan'); ?>
-                <tr data-ptype="<?= $isRelawan ? 'relawan' : 'pegawai' ?>" data-search="<?= e(mb_strtolower($emp['name'] . ' ' . ($emp['phone_wa'] ?? '') . ' ' . ($emp['position'] ?? ''))) ?>">
-                  <td class="fw-semibold">
-                    <?= e($emp['name']) ?>
-                    <?php if ($isRelawan): ?>
-                      <span class="badge bg-success-subtle text-success ms-1">Relawan</span>
-                    <?php else: ?>
-                      <span class="badge bg-primary-subtle text-primary ms-1">Pegawai</span>
-                    <?php endif; ?>
-                    <?= empty($emp['is_active']) ? '<span class="badge bg-secondary ms-1">Nonaktif</span>' : '' ?>
-                  </td>
-                  <td class="small"><?= e(($emp['position'] ?: '-') . ($emp['bagian_name'] ? ' — ' . $emp['bagian_name'] : '')) ?></td>
-                  <td class="font-monospace small"><?= e($emp['phone_wa'] ?: '-') ?></td>
-                  <td class="text-end">
+          <form method="POST" action="<?= e(url('/presensi-posko/petugas/save-roster')) ?>">
+            <?= csrf_field() ?>
+            <div class="table-responsive" style="max-height:380px;overflow:auto;">
+              <table class="table table-sm table-striped align-middle mb-0" id="tblPersonilPosko" style="font-size:0.84rem;">
+                <thead>
+                  <tr>
+                    <?php if ($canManage): ?><th style="width:32px;" class="text-center">Piket</th><?php endif; ?>
+                    <th>Nama Personil</th>
+                    <th>Unit / Jabatan</th>
+                    <th>No. WA</th>
+                    <th class="text-end">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <?php foreach ($employees as $emp): ?>
+                  <?php
+                    $isRelawan = (($emp['person_type'] ?? 'pegawai') === 'relawan') || (($emp['employment_status'] ?? '') === 'relawan');
+                    $isPiketAktif = !empty($emp['petugas_aktif']);
+                  ?>
+                  <tr data-ptype="<?= $isRelawan ? 'relawan' : 'pegawai' ?>" data-piket="<?= $isPiketAktif ? '1' : '0' ?>" data-search="<?= e(mb_strtolower($emp['name'] . ' ' . ($emp['phone_wa'] ?? '') . ' ' . ($emp['position'] ?? ''))) ?>">
                     <?php if ($canManage): ?>
-                    <form method="POST" action="<?= e(url('/presensi-posko/petugas/toggle')) ?>" class="d-inline">
-                      <?= csrf_field() ?>
-                      <input type="hidden" name="pegawai_id" value="<?= (int) $emp['id'] ?>">
-                      <input type="hidden" name="status_aktif" value="<?= !empty($emp['petugas_aktif']) ? '0' : '1' ?>">
-                      <button type="submit" class="btn btn-sm py-0 px-2 <?= !empty($emp['petugas_aktif']) ? 'btn-success' : 'btn-outline-secondary' ?>">
-                        <?= !empty($emp['petugas_aktif']) ? 'Aktif Piket' : 'Nonaktif' ?>
-                      </button>
-                    </form>
-                    <?php else: ?>
-                      <span class="badge bg-<?= !empty($emp['petugas_aktif']) ? 'success' : 'secondary' ?>"><?= !empty($emp['petugas_aktif']) ? 'Aktif' : 'Nonaktif' ?></span>
+                    <td class="text-center">
+                      <input type="checkbox" class="form-check-input personil-piket-chk" name="petugas_ids[]" value="<?= (int) $emp['id'] ?>" <?= $isPiketAktif ? 'checked' : '' ?>>
+                    </td>
                     <?php endif; ?>
-                  </td>
-                </tr>
-                <?php endforeach; ?>
-              </tbody>
-            </table>
-          </div>
+                    <td class="fw-semibold">
+                      <?= e($emp['name']) ?>
+                      <?php if ($isRelawan): ?>
+                        <span class="badge bg-success-subtle text-success ms-1">Relawan</span>
+                      <?php else: ?>
+                        <span class="badge bg-primary-subtle text-primary ms-1">Pegawai</span>
+                      <?php endif; ?>
+                      <?= empty($emp['is_active']) ? '<span class="badge bg-secondary ms-1">Nonaktif</span>' : '' ?>
+                    </td>
+                    <td class="small"><?= e(($emp['position'] ?: '-') . ($emp['bagian_name'] ? ' — ' . $emp['bagian_name'] : '')) ?></td>
+                    <td class="font-monospace small"><?= e($emp['phone_wa'] ?: '-') ?></td>
+                    <td class="text-end">
+                      <span class="badge bg-<?= $isPiketAktif ? 'success' : 'secondary' ?>"><?= $isPiketAktif ? 'Piket Aktif' : 'Bukan Piket' ?></span>
+                    </td>
+                  </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+            <?php if ($canManage): ?>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 pt-2 border-top">
+              <span class="small text-muted"><strong id="piketSelectedCount">0</strong> personil piket dipilih</span>
+              <button type="submit" class="btn btn-pmi btn-sm"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Daftar Personil Piket</button>
+            </div>
+            <?php endif; ?>
+          </form>
         </div>
       </div>
 
@@ -709,12 +724,26 @@ document.addEventListener('DOMContentLoaded', function () {
     var t = typeSel ? typeSel.value : '';
     document.querySelectorAll('#tblPersonilPosko tbody tr').forEach(function (tr) {
       var matchQ = q === '' || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
-      var matchT = t === '' || tr.getAttribute('data-ptype') === t;
+      var matchT = true;
+      if (t === 'active_piket') {
+        matchT = tr.getAttribute('data-piket') === '1';
+      } else if (t !== '') {
+        matchT = tr.getAttribute('data-ptype') === t;
+      }
       tr.style.display = (matchQ && matchT) ? '' : 'none';
     });
   }
   if (searchInp) searchInp.addEventListener('input', applyPersonilFilter);
   if (typeSel) typeSel.addEventListener('change', applyPersonilFilter);
+
+  function updatePiketSelectedCount() {
+    var el = document.getElementById('piketSelectedCount');
+    if (el) el.textContent = document.querySelectorAll('.personil-piket-chk:checked').length;
+  }
+  document.querySelectorAll('.personil-piket-chk').forEach(function (chk) {
+    chk.addEventListener('change', updatePiketSelectedCount);
+  });
+  updatePiketSelectedCount();
 
   function countSelectedShareTargets() {
     var chks = document.querySelectorAll('.share-group-chk:checked').length;

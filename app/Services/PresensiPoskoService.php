@@ -166,6 +166,12 @@ final class PresensiPoskoService
         } catch (Throwable) {
         }
 
+        // Default unedited installations to selected picket personnel only
+        try {
+            $pdo->exec('UPDATE presensi_settings SET restrict_to_petugas_list = 1 WHERE id = 1 AND updated_by IS NULL AND restrict_to_petugas_list = 0');
+        } catch (Throwable) {
+        }
+
         // Seed default settings row if missing
         try {
             $exists = Database::fetchColumn('SELECT id FROM presensi_settings WHERE id = 1 LIMIT 1');
@@ -183,7 +189,7 @@ final class PresensiPoskoService
                     'jadwal_mulai' => '08:00:00',
                     'jadwal_selesai' => '16:00:00',
                     'toleransi_terlambat_menit' => 15,
-                    'restrict_to_petugas_list' => 0,
+                    'restrict_to_petugas_list' => 1,
                     'bot_wa_number' => '',
                     'wa_verify_template' => 'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
                     'wa_reply_success_template' => "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.",
@@ -214,7 +220,7 @@ final class PresensiPoskoService
                 'jadwal_mulai' => '08:00:00',
                 'jadwal_selesai' => '16:00:00',
                 'toleransi_terlambat_menit' => 15,
-                'restrict_to_petugas_list' => 0,
+                'restrict_to_petugas_list' => 1,
                 'bot_wa_number' => '',
                 'wa_verify_template' => 'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
                 'wa_reply_success_template' => "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.",
@@ -1428,6 +1434,49 @@ final class PresensiPoskoService
             return ['success' => true, 'sent' => $sent, 'message' => "Link & tata cara presensi berhasil dikirim ke {$sent} tujuan WhatsApp!"];
         }
         return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim ke WhatsApp: ' . implode('; ', $errors)];
+    }
+
+    /**
+     * Bulk-save selected Posko picket personnel (Pegawai & Relawan) in `presensi_petugas`.
+     */
+    public static function savePetugasRoster(array $selectedIds, int $adminId): int
+    {
+        self::ensureTablesExist();
+        $cleanIds = [];
+        foreach ($selectedIds as $rawId) {
+            $id = (int) $rawId;
+            if ($id > 0) {
+                $cleanIds[$id] = true;
+            }
+        }
+        $ids = array_keys($cleanIds);
+
+        try {
+            Database::beginTransaction();
+            Database::execute('UPDATE presensi_petugas SET status_aktif = 0');
+
+            $activeCount = 0;
+            foreach ($ids as $empId) {
+                $existsEmp = Database::fetchColumn('SELECT id FROM employees WHERE id = ? AND deleted_at IS NULL LIMIT 1', [$empId]);
+                if (!$existsEmp) {
+                    continue;
+                }
+                $existing = Database::fetch('SELECT id FROM presensi_petugas WHERE pegawai_id = ? LIMIT 1', [$empId]);
+                if ($existing) {
+                    Database::update('presensi_petugas', ['status_aktif' => 1], 'id = ?', [(int) $existing['id']]);
+                } else {
+                    Database::insert('presensi_petugas', ['pegawai_id' => $empId, 'status_aktif' => 1]);
+                }
+                $activeCount++;
+            }
+            Database::commit();
+
+            AuditLogger::log('presensi_petugas_bulk_updated', 'presensi_posko', 'presensi_petugas', null, "Memperbarui daftar personil piket posko ({$activeCount} personil aktif)");
+            return $activeCount;
+        } catch (Throwable $e) {
+            Database::rollBack();
+            throw $e;
+        }
     }
 
     private static function logVerification(

@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS presensi_settings (
     jadwal_mulai TIME NOT NULL DEFAULT '08:00:00',
     jadwal_selesai TIME NOT NULL DEFAULT '16:00:00',
     toleransi_terlambat_menit INT UNSIGNED NOT NULL DEFAULT 15,
-    restrict_to_petugas_list TINYINT(1) NOT NULL DEFAULT 0,
+    restrict_to_petugas_list TINYINT(1) NOT NULL DEFAULT 1,
     bot_wa_number VARCHAR(32) NOT NULL DEFAULT '',
     wa_verify_template TEXT NULL,
     wa_reply_success_template TEXT NULL,
@@ -45,7 +45,7 @@ INSERT IGNORE INTO presensi_settings (
     '08:00:00',
     '16:00:00',
     15,
-    0,
+    1,
     'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
     '✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\n🔗 *Klik link berikut untuk langsung presensi:*\n{LINK}'
 );
