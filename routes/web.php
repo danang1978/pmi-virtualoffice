@@ -146,6 +146,7 @@ $router->get('/infografis/posko-nataru', [NataruPoskoController::class, 'infogra
 
 // Presensi Petugas Piket Posko — Public Shared Link & Admin Monitoring
 $router->get('/presensi', [PresensiPoskoController::class, 'publicIndex']);
+$router->get('/presensi/claim/{token}', [PresensiPoskoController::class, 'claimMagicLink'], ['rate:30']);
 $router->get('/presensi/verify-status', [PresensiPoskoController::class, 'verifyStatus'], ['rate:120']);
 $router->post('/presensi/verify-refresh', [PresensiPoskoController::class, 'refreshChallenge'], ['csrf', 'rate:15']);
 $router->post('/presensi/check-location', [PresensiPoskoController::class, 'checkLocation'], ['csrf', 'rate:60']);

@@ -431,7 +431,7 @@ $statusBadge = static function (string $st): string {
             <textarea name="wa_verify_template" rows="2" class="form-control form-control-sm"><?= e((string) $settings['wa_verify_template']) ?></textarea>
           </div>
           <div class="mb-2">
-            <label class="form-label small fw-semibold">Template Balasan Sukses Bot WA (<code>{NAMA}</code>, <code>{UNIT}</code>, <code>{EXPIRY}</code>)</label>
+            <label class="form-label small fw-semibold">Template Balasan Sukses Bot WA (<code>{NAMA}</code>, <code>{UNIT}</code>, <code>{EXPIRY}</code>, <code>{LINK}</code>)</label>
             <textarea name="wa_reply_success_template" rows="3" class="form-control form-control-sm"><?= e((string) $settings['wa_reply_success_template']) ?></textarea>
           </div>
           <div class="mb-2">

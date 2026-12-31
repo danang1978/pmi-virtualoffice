@@ -27,12 +27,12 @@ final class PresensiPoskoService
             Database::fetchColumn('SELECT 1 FROM presensi_settings LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_petugas LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_sessions LIMIT 1');
-            Database::fetchColumn('SELECT 1 FROM presensi_verif_challenges LIMIT 1');
+            Database::fetchColumn('SELECT magic_token_hash FROM presensi_verif_challenges LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_log LIMIT 1');
             Database::fetchColumn('SELECT 1 FROM presensi_verification_logs LIMIT 1');
             return;
         } catch (Throwable) {
-            // Create any missing tables idempotently
+            // Create any missing tables or columns idempotently
         }
 
         $pdo = Database::connect();
@@ -90,6 +90,7 @@ final class PresensiPoskoService
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 challenge_code VARCHAR(32) NOT NULL,
                 poll_token_hash CHAR(64) NOT NULL,
+                magic_token_hash CHAR(64) NULL,
                 pegawai_id INT UNSIGNED NULL,
                 session_id BIGINT UNSIGNED NULL,
                 claim_token_encrypted TEXT NULL,
@@ -98,10 +99,12 @@ final class PresensiPoskoService
                 ip_address VARCHAR(45) NULL,
                 user_agent VARCHAR(255) NULL,
                 expires_at DATETIME NOT NULL,
+                magic_claimed_at DATETIME NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 UNIQUE KEY uq_presensi_chal_code (challenge_code),
                 UNIQUE KEY uq_presensi_chal_poll (poll_token_hash),
+                INDEX idx_presensi_chal_magic (magic_token_hash),
                 INDEX idx_presensi_chal_status (status, expires_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS presensi_log (
@@ -154,6 +157,12 @@ final class PresensiPoskoService
 
         foreach ($ddlList as $ddl) {
             $pdo->exec($ddl);
+        }
+
+        // Upgrade existing presensi_verif_challenges table if magic_token_hash column was not present
+        try {
+            $pdo->exec('ALTER TABLE presensi_verif_challenges ADD COLUMN magic_token_hash CHAR(64) NULL AFTER poll_token_hash, ADD COLUMN magic_claimed_at DATETIME NULL AFTER expires_at, ADD INDEX idx_presensi_chal_magic (magic_token_hash)');
+        } catch (Throwable) {
         }
 
         // Seed default settings row if missing
@@ -689,9 +698,13 @@ final class PresensiPoskoService
             'status' => 'active',
         ]);
 
+        $magicToken = bin2hex(random_bytes(24));
+        $magicTokenHash = hash('sha256', $magicToken);
+
         Database::update('presensi_verif_challenges', [
             'pegawai_id' => $empId,
             'session_id' => $sessionId,
+            'magic_token_hash' => $magicTokenHash,
             'claim_token_encrypted' => encrypt_secret($rawSessionToken),
             'status' => 'verified',
             'status_message' => 'Verifikasi berhasil untuk ' . $emp['name'],
@@ -699,22 +712,28 @@ final class PresensiPoskoService
 
         self::logVerification($primaryPhone, $empId, $code, 'verified', $source, 'Verifikasi berhasil -> session #' . $sessionId, $ip);
 
+        $claimUrl = self::getPublicBaseUrl() . '/presensi/claim/' . $magicToken;
         $unitLabel = self::formatEmployeeUnit($emp);
         $replyTpl = trim((string) ($settings['wa_reply_success_template'] ?? ''));
         if ($replyTpl === '') {
-            $replyTpl = "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.";
+            $replyTpl = "✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\n🔗 *Klik link berikut untuk langsung presensi:*\n{LINK}";
         }
+        $hasLinkPlaceholder = str_contains($replyTpl, '{LINK}');
         $replyMsg = str_replace(
-            ['{NAMA}', '{UNIT}', '{EXPIRY}', '{POSKO}'],
-            [(string) $emp['name'], $unitLabel, (string) $expiryDays, (string) ($settings['nama_posko'] ?? 'Posko PMI Jateng')],
+            ['{NAMA}', '{UNIT}', '{EXPIRY}', '{POSKO}', '{LINK}'],
+            [(string) $emp['name'], $unitLabel, (string) $expiryDays, (string) ($settings['nama_posko'] ?? 'Posko PMI Jateng'), $claimUrl],
             $replyTpl
         );
+        if (!$hasLinkPlaceholder) {
+            $replyMsg .= "\n\n🔗 *Klik untuk langsung presensi:*\n{$claimUrl}";
+        }
 
         return [
             'success' => true,
             'status' => 'verified',
             'pegawai_id' => $empId,
             'session_id' => $sessionId,
+            'claim_url' => $claimUrl,
             'reply_text' => $replyMsg,
         ];
     }
@@ -763,6 +782,70 @@ final class PresensiPoskoService
         return [
             'status' => (string) $ch['status'],
             'message' => (string) ($ch['status_message'] ?? ''),
+        ];
+    }
+
+    public static function getPublicBaseUrl(): string
+    {
+        $base = rtrim((string) \App\Core\Env::get('APP_URL', ''), '/');
+        if ($base === '' || !str_starts_with($base, 'http')) {
+            return 'https://virtualoffice.pmi-jateng.or.id';
+        }
+        return $base;
+    }
+
+    /**
+     * Claim 1-tap clickable link sent via WhatsApp and issue a fresh session cookie for this browser.
+     */
+    public static function claimByMagicToken(string $magicToken, string $ip, string $ua): array
+    {
+        self::ensureTablesExist();
+        $magicToken = trim($magicToken);
+        if (strlen($magicToken) < 32 || !ctype_xdigit($magicToken)) {
+            return ['success' => false, 'message' => 'Link verifikasi tidak valid.'];
+        }
+
+        $magicHash = hash('sha256', $magicToken);
+        $ch = Database::fetch(
+            "SELECT * FROM presensi_verif_challenges
+             WHERE magic_token_hash = ? AND status IN ('verified', 'claimed') AND magic_claimed_at IS NULL
+             LIMIT 1",
+            [$magicHash]
+        );
+        if (!$ch || empty($ch['pegawai_id']) || strtotime((string) $ch['expires_at']) < time()) {
+            return ['success' => false, 'message' => 'Link verifikasi sudah kedaluwarsa atau telah digunakan.'];
+        }
+
+        $empId = (int) $ch['pegawai_id'];
+        $emp = Database::fetch('SELECT id, name, is_active, deleted_at FROM employees WHERE id = ? LIMIT 1', [$empId]);
+        if (!$emp || $emp['deleted_at'] !== null || empty($emp['is_active'])) {
+            return ['success' => false, 'message' => 'Akun pegawai/relawan tidak aktif.'];
+        }
+
+        $settings = self::getSettings();
+        $rawSessionToken = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $rawSessionToken);
+        $expiryDays = max(1, (int) ($settings['session_expiry_days'] ?? 30));
+        $expiresAt = date('Y-m-d H:i:s', time() + ($expiryDays * 86400));
+
+        Database::insert('presensi_sessions', [
+            'pegawai_id' => $empId,
+            'token_hash' => $tokenHash,
+            'device_identifier' => substr($ua, 0, 255),
+            'ip_address' => substr($ip, 0, 45),
+            'expires_at' => $expiresAt,
+            'last_used_at' => date('Y-m-d H:i:s'),
+            'status' => 'active',
+        ]);
+
+        Database::update('presensi_verif_challenges', [
+            'magic_claimed_at' => date('Y-m-d H:i:s'),
+        ], 'id = ?', [(int) $ch['id']]);
+
+        return [
+            'success' => true,
+            'session_token' => $rawSessionToken,
+            'expiry_days' => $expiryDays,
         ];
     }
 

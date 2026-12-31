@@ -92,6 +92,23 @@ final class PresensiPoskoController
     }
 
     /**
+     * 1-tap clickable link from WhatsApp reply: GET /presensi/claim/{token}
+     */
+    public function claimMagicLink(Request $request): void
+    {
+        $token = trim((string) ($request->params['token'] ?? ''));
+        $res = PresensiPoskoService::claimByMagicToken(
+            $token,
+            client_ip(),
+            (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')
+        );
+        if (!empty($res['success']) && !empty($res['session_token'])) {
+            $this->setSessionCookie((string) $res['session_token'], (int) ($res['expiry_days'] ?? 30));
+        }
+        Response::redirect('/presensi');
+    }
+
+    /**
      * Generate a fresh verification challenge: POST /presensi/verify-refresh
      */
     public function refreshChallenge(Request $request): void

@@ -47,7 +47,7 @@ INSERT IGNORE INTO presensi_settings (
     15,
     0,
     'Halo PMI Jateng, saya ingin verifikasi presensi piket posko dengan kode: {KODE}',
-    '✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\nSilakan kembali ke browser/halaman presensi Anda untuk melakukan Check-In atau Check-Out.'
+    '✅ Verifikasi Presensi Berhasil!\n\nNama: *{NAMA}*\nUnit/Jabatan: {UNIT}\nMasa aktif sesi: {EXPIRY} hari.\n\n🔗 *Klik link berikut untuk langsung presensi:*\n{LINK}'
 );
 
 CREATE TABLE IF NOT EXISTS presensi_petugas (
@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS presensi_verif_challenges (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     challenge_code VARCHAR(32) NOT NULL,
     poll_token_hash CHAR(64) NOT NULL,
+    magic_token_hash CHAR(64) NULL,
     pegawai_id INT UNSIGNED NULL,
     session_id BIGINT UNSIGNED NULL,
     claim_token_encrypted TEXT NULL,
@@ -89,10 +90,12 @@ CREATE TABLE IF NOT EXISTS presensi_verif_challenges (
     ip_address VARCHAR(45) NULL,
     user_agent VARCHAR(255) NULL,
     expires_at DATETIME NOT NULL,
+    magic_claimed_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_presensi_chal_code (challenge_code),
     UNIQUE KEY uq_presensi_chal_poll (poll_token_hash),
+    INDEX idx_presensi_chal_magic (magic_token_hash),
     INDEX idx_presensi_chal_status (status, expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
