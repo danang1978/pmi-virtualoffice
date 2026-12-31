@@ -44,7 +44,7 @@ $statusBadge = static function (string $st): string {
     <div class="card-enterprise p-3 h-100">
       <div class="kpi-label">Total Petugas</div>
       <div class="kpi-value text-dark"><?= (int) $summary['total_petugas'] ?></div>
-      <div class="text-muted" style="font-size:0.74rem;">Petugas terdaftar</div>
+      <div class="text-muted" style="font-size:0.74rem;">Pegawai: <strong><?= (int) ($summary['total_pegawai'] ?? 0) ?></strong> &bull; Relawan: <strong><?= (int) ($summary['total_relawan'] ?? 0) ?></strong></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-xl-2">
@@ -226,19 +226,41 @@ $statusBadge = static function (string $st): string {
     <div class="row g-3">
       <div class="col-lg-6">
         <div class="card-enterprise p-3 h-100">
-          <h6 class="fw-bold mb-2"><i class="fa-solid fa-user-check text-danger me-2"></i>Daftar Petugas Piket (Pegawai &amp; Relawan)</h6>
-          <div class="text-muted small mb-3">
-            Mode saat ini: <strong><?= !empty($settings['restrict_to_petugas_list']) ? 'Hanya Petugas Terpilih' : 'Semua Pegawai &amp; Relawan Aktif Dapat Presensi' ?></strong> (ubah di tab Pengaturan).
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div>
+              <h6 class="fw-bold mb-0"><i class="fa-solid fa-user-check text-danger me-2"></i>Daftar Personil Piket (Pegawai &amp; Relawan)</h6>
+              <div class="text-muted small">
+                Mode saat ini: <strong><?= !empty($settings['restrict_to_petugas_list']) ? 'Hanya Personil Terpilih' : 'Semua Pegawai &amp; Relawan Aktif Dapat Presensi' ?></strong>
+              </div>
+            </div>
+            <?php if ($canManage): ?>
+              <button type="button" class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalAddRelawan">
+                <i class="fa-solid fa-user-plus me-1"></i>Tambah Relawan
+              </button>
+            <?php endif; ?>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-7">
+              <input type="text" id="filterPersonilSearch" class="form-control form-control-sm" placeholder="Cari nama atau nomor WA...">
+            </div>
+            <div class="col-5">
+              <select id="filterPersonilType" class="form-select form-select-sm">
+                <option value="">Semua (Pegawai &amp; Relawan)</option>
+                <option value="pegawai">Hanya Pegawai</option>
+                <option value="relawan">Hanya Relawan</option>
+              </select>
+            </div>
           </div>
           <div class="table-responsive" style="max-height:420px;overflow:auto;">
-            <table class="table table-sm table-striped align-middle mb-0" style="font-size:0.84rem;">
+            <table class="table table-sm table-striped align-middle mb-0" id="tblPersonilPosko" style="font-size:0.84rem;">
               <thead><tr><th>Nama Personil</th><th>Unit / Jabatan</th><th>No. WA</th><th class="text-end">Status Piket</th></tr></thead>
               <tbody>
                 <?php foreach ($employees as $emp): ?>
-                <tr>
+                <?php $isRelawan = (($emp['person_type'] ?? 'pegawai') === 'relawan') || (($emp['employment_status'] ?? '') === 'relawan'); ?>
+                <tr data-ptype="<?= $isRelawan ? 'relawan' : 'pegawai' ?>" data-search="<?= e(mb_strtolower($emp['name'] . ' ' . ($emp['phone_wa'] ?? '') . ' ' . ($emp['position'] ?? ''))) ?>">
                   <td class="fw-semibold">
                     <?= e($emp['name']) ?>
-                    <?php if (($emp['person_type'] ?? 'pegawai') === 'relawan'): ?>
+                    <?php if ($isRelawan): ?>
                       <span class="badge bg-success-subtle text-success ms-1">Relawan</span>
                     <?php else: ?>
                       <span class="badge bg-primary-subtle text-primary ms-1">Pegawai</span>
@@ -557,6 +579,46 @@ $statusBadge = static function (string $st): string {
 </div>
 <?php endif; ?>
 
+<?php if ($canManage): ?>
+<!-- Modal Tambah Relawan Posko -->
+<div class="modal fade" id="modalAddRelawan" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="POST" action="<?= e(url('/presensi-posko/petugas/add-relawan')) ?>" class="modal-content">
+      <?= csrf_field() ?>
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold"><i class="fa-solid fa-user-plus text-success me-2"></i>Tambah Relawan Piket Posko</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Nama Lengkap Relawan</label>
+          <input type="text" name="name" class="form-control form-control-sm" required placeholder="cth: Ahmad Fajar">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Nomor WhatsApp (Wajib)</label>
+          <input type="text" name="phone_wa" class="form-control form-control-sm" required placeholder="0812xxxxxxxx / 62812xxxxxxxx">
+          <div class="form-text" style="font-size:0.74rem;">Digunakan untuk verifikasi otomatis saat relawan membuka link presensi.</div>
+        </div>
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Peran / Jabatan</label>
+            <input type="text" name="position" class="form-control form-control-sm" value="Relawan Posko" placeholder="KSR / TSR / Driver MJ">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Unit / Posko</label>
+            <input type="text" name="unit_name" class="form-control form-control-sm" value="Relawan / Posko">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+        <button type="submit" class="btn btn-success btn-sm fw-semibold"><i class="fa-solid fa-floppy-disk me-1"></i>Simpan Relawan</button>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -610,5 +672,19 @@ document.addEventListener('DOMContentLoaded', function () {
       initConfigMap();
     }
   }
+
+  var searchInp = document.getElementById('filterPersonilSearch');
+  var typeSel = document.getElementById('filterPersonilType');
+  function applyPersonilFilter() {
+    var q = (searchInp ? searchInp.value : '').toLowerCase().trim();
+    var t = typeSel ? typeSel.value : '';
+    document.querySelectorAll('#tblPersonilPosko tbody tr').forEach(function (tr) {
+      var matchQ = q === '' || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
+      var matchT = t === '' || tr.getAttribute('data-ptype') === t;
+      tr.style.display = (matchQ && matchT) ? '' : 'none';
+    });
+  }
+  if (searchInp) searchInp.addEventListener('input', applyPersonilFilter);
+  if (typeSel) typeSel.addEventListener('change', applyPersonilFilter);
 });
 </script>

@@ -297,12 +297,12 @@ final class PresensiPoskoController
         $logsResult = PresensiPoskoService::queryLogs($filters, $page, 25);
 
         $employees = Database::fetchAll(
-            "SELECT e.id, e.name, e.person_type, e.position, e.unit_name, e.bagian_name, e.phone_wa, e.is_active,
+            "SELECT e.id, e.name, e.person_type, e.employment_status, e.position, e.unit_name, e.bagian_name, e.phone_wa, e.is_active,
                     COALESCE(pp.status_aktif, 0) AS petugas_aktif,
                     pp.id AS petugas_row_id
              FROM employees e
              LEFT JOIN presensi_petugas pp ON pp.pegawai_id = e.id
-             WHERE e.deleted_at IS NULL AND e.person_type IN ('pegawai', 'relawan')
+             WHERE e.deleted_at IS NULL AND (e.person_type IN ('pegawai', 'relawan') OR e.employment_status = 'relawan')
              ORDER BY e.is_active DESC, e.person_type ASC, e.name ASC"
         );
 
@@ -461,6 +461,54 @@ final class PresensiPoskoController
 
         AuditLogger::log('presensi_petugas_toggled', 'presensi_posko', 'presensi_petugas', (string) $empId, ($active ? 'Mengaktifkan' : 'Menonaktifkan') . " petugas piket {$emp['name']}");
         flash('success', "Status piket {$emp['name']} berhasil diperbarui.");
+        Response::redirect('/presensi-posko#tab-petugas');
+    }
+
+    /**
+     * Quick-add Relawan into existing `employees` master table: POST /presensi-posko/petugas/add-relawan
+     */
+    public function storeRelawan(Request $request): void
+    {
+        PresensiPoskoService::ensureTablesExist();
+        $name = trim((string) $request->input('name', ''));
+        $position = trim((string) $request->input('position', 'Relawan Posko')) ?: 'Relawan Posko';
+        $unitName = trim((string) $request->input('unit_name', 'Relawan / Posko')) ?: 'Relawan / Posko';
+        $rawPhone = trim((string) $request->input('phone_wa', ''));
+        $normPhone = $rawPhone !== '' ? (EmployeesController::normalizeWaPhone($rawPhone) ?? '') : '';
+
+        if ($name === '' || $normPhone === '') {
+            flash('error', 'Nama lengkap dan nomor WhatsApp Relawan wajib diisi dengan benar.');
+            Response::redirect('/presensi-posko#tab-petugas');
+        }
+
+        // Prevent duplicate WhatsApp numbers across active employees/relawan
+        $existingAll = Database::fetchAll('SELECT id, name, phone_wa FROM employees WHERE deleted_at IS NULL AND phone_wa IS NOT NULL AND phone_wa != ""');
+        foreach ($existingAll as $ex) {
+            if (EmployeesController::normalizeWaPhone((string) $ex['phone_wa']) === $normPhone) {
+                flash('error', "Nomor WhatsApp {$normPhone} sudah terdaftar atas nama {$ex['name']}.");
+                Response::redirect('/presensi-posko#tab-petugas');
+            }
+        }
+
+        $empId = Database::insert('employees', [
+            'person_type' => 'relawan',
+            'unit_name' => $unitName,
+            'name' => $name,
+            'position' => $position,
+            'employment_status' => 'relawan',
+            'phone_wa' => $normPhone,
+            'is_active' => 1,
+            'created_by' => (int) Auth::id(),
+        ]);
+
+        Database::insert('presensi_petugas', [
+            'pegawai_id' => $empId,
+            'status_aktif' => 1,
+            'catatan' => 'Ditambahkan dari modul Presensi Piket Posko',
+        ]);
+
+        AuditLogger::log('presensi_relawan_added', 'presensi_posko', 'employees', (string) $empId, "Menambahkan Relawan Posko: {$name} ({$normPhone})");
+        flash('success', "Relawan {$name} ({$normPhone}) berhasil ditambahkan dan siap melakukan presensi.");
         Response::redirect('/presensi-posko#tab-petugas');
     }
 

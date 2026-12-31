@@ -863,7 +863,7 @@ final class PresensiPoskoService
         $tokenHash = hash('sha256', $rawCookieToken);
         $row = Database::fetch(
             "SELECT s.id AS session_id, s.pegawai_id, s.expires_at, s.status AS session_status, s.revoked_at,
-                    e.id, e.name, e.person_type, e.position, e.unit_name, e.bagian_name, e.seksi_name,
+                    e.id, e.name, e.person_type, e.employment_status, e.position, e.unit_name, e.bagian_name, e.seksi_name,
                     e.phone_wa, e.is_active, e.deleted_at, e.nip
              FROM presensi_sessions s
              INNER JOIN employees e ON e.id = s.pegawai_id
@@ -937,7 +937,7 @@ final class PresensiPoskoService
             trim((string) ($emp['bagian_name'] ?? '')),
             trim((string) ($emp['unit_name'] ?? '')),
         ]));
-        if (($emp['person_type'] ?? '') === 'relawan') {
+        if (($emp['person_type'] ?? '') === 'relawan' || ($emp['employment_status'] ?? '') === 'relawan') {
             if (empty($parts)) {
                 return 'Relawan Posko';
             }
@@ -1170,9 +1170,21 @@ final class PresensiPoskoService
             $totalPetugas = (int) Database::fetchColumn(
                 'SELECT COUNT(*) FROM presensi_petugas pp INNER JOIN employees e ON e.id = pp.pegawai_id WHERE pp.status_aktif = 1 AND e.deleted_at IS NULL AND e.is_active = 1'
             );
+            $totalPegawai = (int) Database::fetchColumn(
+                "SELECT COUNT(*) FROM presensi_petugas pp INNER JOIN employees e ON e.id = pp.pegawai_id WHERE pp.status_aktif = 1 AND e.deleted_at IS NULL AND e.is_active = 1 AND e.person_type = 'pegawai' AND COALESCE(e.employment_status,'') != 'relawan'"
+            );
+            $totalRelawan = (int) Database::fetchColumn(
+                "SELECT COUNT(*) FROM presensi_petugas pp INNER JOIN employees e ON e.id = pp.pegawai_id WHERE pp.status_aktif = 1 AND e.deleted_at IS NULL AND e.is_active = 1 AND (e.person_type = 'relawan' OR e.employment_status = 'relawan')"
+            );
         } else {
             $totalPetugas = (int) Database::fetchColumn(
-                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type IN ('pegawai', 'relawan')"
+                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND (person_type IN ('pegawai', 'relawan') OR employment_status = 'relawan')"
+            );
+            $totalPegawai = (int) Database::fetchColumn(
+                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND person_type = 'pegawai' AND COALESCE(employment_status,'') != 'relawan'"
+            );
+            $totalRelawan = (int) Database::fetchColumn(
+                "SELECT COUNT(*) FROM employees WHERE deleted_at IS NULL AND is_active = 1 AND (person_type = 'relawan' OR employment_status = 'relawan')"
             );
         }
 
@@ -1183,6 +1195,8 @@ final class PresensiPoskoService
 
         return [
             'total_petugas' => $totalPetugas,
+            'total_pegawai' => $totalPegawai,
+            'total_relawan' => $totalRelawan,
             'checked_in' => $checkedIn,
             'on_duty' => $onDuty,
             'checked_out' => $checkedOut,
@@ -1266,7 +1280,8 @@ final class PresensiPoskoService
             : '';
 
         return "📍 *INFORMASI & TATA CARA PRESENSI PETUGAS PIKET POSKO*\n"
-            . "*{$namaPosko}*\n\n"
+            . "*{$namaPosko}*\n"
+            . "_Khusus Pegawai & Relawan PMI Provinsi Jawa Tengah_\n\n"
             . "🔗 *Link Presensi (1 Link untuk Semua Petugas):*\n{$link}\n\n"
             . "📌 *Ketentuan Lokasi & Sesi:*\n"
             . "• {$geofenceInfo}\n"
