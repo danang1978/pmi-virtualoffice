@@ -168,6 +168,9 @@
         <button type="button" class="btn btn-light border btn-sm shadow-sm" id="btnResetPositions" title="Kembalikan Semua ke Meja">
           <i class="fa-solid fa-arrows-to-dot me-1"></i>Kembali ke Meja
         </button>
+        <button type="button" class="btn btn-success btn-sm shadow-sm" id="btnToggleAutoActivity" title="Aktifkan/Nonaktifkan Aktivitas Otomatis Kantor">
+          <i class="fa-solid fa-bolt me-1"></i>Auto Aktivitas: ON
+        </button>
       </div>
     </div>
   </div>
@@ -305,7 +308,16 @@
   let entities = [];
   let selectedId = null;
   let showAllBubbles = true;
+  let autoActivityEnabled = true;
   let animTick = 0;
+  const particles = [];
+  const dataPackets = [
+    { path: [{ gx: 4.2, gy: 1.8 }, { gx: 7.4, gy: 2.2 }, { gx: 10.7, gy: 2.2 }], t: 0.0, speed: 0.0045, color: '#38BDF8' },
+    { path: [{ gx: 2.2, gy: 3.4 }, { gx: 7.4, gy: 4.5 }, { gx: 11.4, gy: 7.4 }], t: 0.35, speed: 0.0038, color: '#EF4444' },
+    { path: [{ gx: 4.8, gy: 3.8 }, { gx: 7.4, gy: 4.5 }, { gx: 10.7, gy: 2.2 }], t: 0.65, speed: 0.0042, color: '#10B981' },
+    { path: [{ gx: 5.4, gy: 7.7 }, { gx: 7.4, gy: 6.0 }, { gx: 11.4, gy: 7.4 }], t: 0.15, speed: 0.0040, color: '#F59E0B' },
+    { path: [{ gx: 4.4, gy: 5.9 }, { gx: 7.4, gy: 4.5 }, { gx: 10.7, gy: 2.2 }], t: 0.80, speed: 0.0035, color: '#8B5CF6' }
+  ];
 
   function buildEntities(state) {
     const prevMap = {};
@@ -316,8 +328,11 @@
     (state.ai_agents || []).forEach((ag, i) => {
       const home = AI_DESKS[i % AI_DESKS.length];
       const prev = prevMap[ag.id];
+      const keepMotion = prev && (prev.autoBusy || (prev.waypoints && prev.waypoints.length > 0));
       next.push({
         ...ag,
+        originalBubble: ag.bubble,
+        bubble: keepMotion ? prev.bubble : ag.bubble,
         homeX: home.gx,
         homeY: home.gy,
         gx: prev ? prev.gx : home.gx,
@@ -325,6 +340,8 @@
         targetX: prev ? prev.targetX : home.gx,
         targetY: prev ? prev.targetY : home.gy,
         waypoints: prev ? prev.waypoints : [],
+        carrying: keepMotion ? (prev.carrying || '') : '',
+        autoBusy: keepMotion ? !!prev.autoBusy : false,
         shirt: ag.color || SHIRT_PALETTE[i % SHIRT_PALETTE.length],
         hair: i % 2 === 0 ? '#1E293B' : '#451A03'
       });
@@ -347,8 +364,11 @@
         humanSeatIdx++;
       }
       const prev = prevMap[st.id];
+      const keepMotion = prev && (prev.autoBusy || (prev.waypoints && prev.waypoints.length > 0));
       next.push({
         ...st,
+        originalBubble: st.bubble,
+        bubble: keepMotion ? prev.bubble : st.bubble,
         homeX: home.gx,
         homeY: home.gy,
         gx: prev ? prev.gx : home.gx,
@@ -356,6 +376,8 @@
         targetX: home.gx,
         targetY: home.gy,
         waypoints: prev ? prev.waypoints : [],
+        carrying: keepMotion ? (prev.carrying || '') : '',
+        autoBusy: keepMotion ? !!prev.autoBusy : false,
         shirt: st.is_head ? '#1E3A8A' : '#D71920',
         hair: '#0F172A'
       });
@@ -369,7 +391,7 @@
     }
   }
 
-  function sendEntityTo(id, destKey, customBubble) {
+  function sendEntityTo(id, destKey, customBubble, silent = false, carrying = '') {
     const ent = entities.find(e => e.id === id);
     if (!ent) return;
     let dest;
@@ -382,10 +404,15 @@
     }
     ent.waypoints = [
       { gx: ROOM_POINTS.corridor.gx, gy: ROOM_POINTS.corridor.gy },
-      { gx: dest.gx + (Math.random() * 0.4 - 0.2), gy: dest.gy + (Math.random() * 0.4 - 0.2) }
+      { gx: dest.gx + (Math.random() * 0.35 - 0.175), gy: dest.gy + (Math.random() * 0.35 - 0.175) }
     ];
-    if (customBubble) ent.bubble = customBubble;
-    selectEntity(ent.id);
+    if (customBubble !== undefined && customBubble !== null) {
+      ent.bubble = customBubble;
+    }
+    ent.carrying = carrying;
+    if (!silent) {
+      selectEntity(ent.id);
+    }
     rebuildBubbles();
   }
 
@@ -452,6 +479,9 @@
     // Brand Primary Accent Stripe on Back Wall
     drawPoly([iso(0.4, 0, 44), iso(6.2, 0, 44), iso(6.2, 0, 56), iso(0.4, 0, 56)], <?= json_encode($appSettings['primary_color'] ?? '#D71920') ?>, null);
 
+    // Command Center Wall Display on Back Right Wall
+    drawWallDisplay();
+
     // Dynamic Zone Labels on Floor
     ctx.save();
     ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
@@ -465,13 +495,72 @@
     ctx.restore();
   }
 
+  function drawWallDisplay() {
+    const b0 = iso(1.2, 0.05, 16), b1 = iso(5.4, 0.05, 16), b2 = iso(5.4, 0.05, 40), b3 = iso(1.2, 0.05, 40);
+    drawPoly([b0, b1, b2, b3], '#0F172A', '#334155', 1.5);
+    // PMI Cross Badge
+    const pm = iso(1.75, 0.08, 33);
+    ctx.fillStyle = '#D71920';
+    ctx.fillRect(pm.x - 3, pm.y - 7, 6, 14);
+    ctx.fillRect(pm.x - 7, pm.y - 3, 14, 6);
+    // Blinking LIVE indicator
+    if (Math.floor(animTick / 25) % 2 === 0) {
+      const ld = iso(4.9, 0.08, 35);
+      ctx.fillStyle = '#10B981';
+      ctx.beginPath(); ctx.arc(ld.x, ld.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+    // Animated bar charts
+    const barColors = ['#38BDF8', '#10B981', '#F59E0B', '#EF4444', '#A78BFA'];
+    for (let i = 0; i < 5; i++) {
+      const gx = 2.4 + i * 0.52;
+      const h = 5 + Math.abs(Math.sin(animTick * 0.045 + i * 1.1)) * 13;
+      const p0 = iso(gx, 0.08, 19), p1 = iso(gx + 0.34, 0.08, 19), p2 = iso(gx + 0.34, 0.08, 19 + h), p3 = iso(gx, 0.08, 19 + h);
+      drawPoly([p0, p1, p2, p3], barColors[i % barColors.length], null);
+    }
+  }
+
+  function drawDataStreams() {
+    dataPackets.forEach(pkt => {
+      pkt.t = (pkt.t + pkt.speed) % 1;
+      // Draw faint floor conduit
+      ctx.save();
+      ctx.strokeStyle = 'rgba(59, 130, 246, 0.14)';
+      ctx.setLineDash([4, 5]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      pkt.path.forEach((pt, idx) => {
+        const sp = iso(pt.gx, pt.gy, 8.6);
+        if (idx === 0) ctx.moveTo(sp.x, sp.y);
+        else ctx.lineTo(sp.x, sp.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      // Interpolate packet position along 2 segments
+      const segs = pkt.path.length - 1;
+      const scaled = pkt.t * segs;
+      const si = Math.min(segs - 1, Math.floor(scaled));
+      const lt = scaled - si;
+      const a = pkt.path[si], b = pkt.path[si + 1];
+      const gx = a.gx + (b.gx - a.gx) * lt;
+      const gy = a.gy + (b.gy - a.gy) * lt;
+      const p = iso(gx, gy, 9.5);
+      ctx.save();
+      ctx.fillStyle = pkt.color;
+      ctx.shadowColor = pkt.color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+  }
+
   function drawGlassPartition(x1, y1, x2, y2, height = 46) {
     const b1 = iso(x1, y1, 8), b2 = iso(x2, y2, 8);
     const t1 = iso(x1, y1, 8 + height), t2 = iso(x2, y2, 8 + height);
     drawPoly([b1, b2, t2, t1], 'rgba(226, 232, 240, 0.36)', '#1E293B', 1.8);
   }
 
-  function drawDesk(gx, gy, isExec = false) {
+  function drawDesk(gx, gy, isExec = false, idx = 0) {
     const w = isExec ? 1.8 : 1.45;
     const d = isExec ? 1.0 : 0.85;
     // Desk top
@@ -480,16 +569,26 @@
     drawIsoBox(gx - 0.35, gy - 0.25, 0.7, 0.14, 34, '#334155', '#0F172A', '#1E293B');
     // Screen glow
     const s0 = iso(gx - 0.3, gy - 0.1, 24), s1 = iso(gx + 0.3, gy - 0.1, 24), s2 = iso(gx + 0.3, gy - 0.1, 33), s3 = iso(gx - 0.3, gy - 0.1, 33);
-    drawPoly([s0, s1, s2, s3], isExec ? '#EF4444' : '#3B82F6', null);
+    drawPoly([s0, s1, s2, s3], isExec ? '#7F1D1D' : '#1E3A8A', null);
+    // Animated screen activity bars
+    const pulse = (Math.sin(animTick * 0.12 + idx * 1.3) + 1) * 0.5;
+    const barW = 0.15 + pulse * 0.35;
+    const b0 = iso(gx - 0.24, gy - 0.09, 27), b1 = iso(gx - 0.24 + barW, gy - 0.09, 27), b2 = iso(gx - 0.24 + barW, gy - 0.09, 30), b3 = iso(gx - 0.24, gy - 0.09, 30);
+    drawPoly([b0, b1, b2, b3], isExec ? '#F87171' : '#38BDF8', null);
+    // Status LED
+    const led = iso(gx + 0.22, gy - 0.09, 25.5);
+    ctx.fillStyle = Math.floor((animTick + idx * 9) / 20) % 2 === 0 ? '#10B981' : '#34D399';
+    ctx.beginPath(); ctx.arc(led.x, led.y, 1.8, 0, Math.PI * 2); ctx.fill();
   }
 
   function drawPlant(gx, gy) {
     drawIsoBox(gx - 0.22, gy - 0.22, 0.44, 0.44, 15, '#B45309', '#92400E', '#78350F');
+    const sway = Math.sin(animTick * 0.04 + gx) * 1.5;
     const c = iso(gx, gy, 24);
     ctx.fillStyle = '#15803D';
-    ctx.beginPath(); ctx.arc(c.x, c.y, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.x + sway * 0.5, c.y, 11, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#22C55E';
-    ctx.beginPath(); ctx.arc(c.x - 4, c.y - 4, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.x - 4 + sway, c.y - 4, 7, 0, Math.PI * 2); ctx.fill();
   }
 
   function drawLounge() {
@@ -498,6 +597,19 @@
     drawIsoBox(5.6, 10.85, 2.2, 0.25, 28, '#778E59', '#5A6D41', '#4A5B34');
     // Coffee table
     drawIsoBox(6.1, 9.0, 1.1, 0.7, 12, '#E8C38E', '#C99E64', '#B58950');
+    // Coffee cup & gentle rising steam
+    const cup = iso(6.65, 9.35, 15);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.arc(cup.x, cup.y, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#78350F';
+    ctx.beginPath(); ctx.arc(cup.x, cup.y, 1.8, 0, Math.PI * 2); ctx.fill();
+    for (let s = 0; s < 2; s++) {
+      const phase = ((animTick * 0.03 + s * 0.5) % 1);
+      ctx.fillStyle = `rgba(148, 163, 184, ${(1 - phase) * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(cup.x + Math.sin(phase * 6 + s) * 2.5, cup.y - 4 - phase * 12, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawMeetingTable() {
@@ -505,12 +617,14 @@
   }
 
   function drawAvatar(ent) {
-    const bob = ent.waypoints.length ? Math.abs(Math.sin(animTick * 0.22)) * 4 : Math.sin(animTick * 0.06 + ent.gx) * 1.2;
+    const isWalking = ent.waypoints.length > 0;
+    const walkStride = isWalking ? Math.sin(animTick * 0.32) : 0;
+    const bob = isWalking ? Math.abs(Math.sin(animTick * 0.32)) * 4.5 : Math.sin(animTick * 0.06 + ent.gx) * 1.1;
     const base = iso(ent.gx, ent.gy, 8);
     const isSel = ent.id === selectedId;
 
-    // Selection or Active Ring (like the glowing circle in reference image)
-    if (isSel || ent.status === 'working' || ent.waypoints.length > 0) {
+    // Selection or Active Ring
+    if (isSel || ent.status === 'working' || isWalking) {
       ctx.save();
       ctx.strokeStyle = isSel ? '#D71920' : (ent.type === 'ai' ? '#2563EB' : '#10B981');
       ctx.lineWidth = isSel ? 2.8 : 2;
@@ -526,14 +640,36 @@
     ctx.ellipse(base.x, base.y + 2, 11, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body / Torso
+    // Animated Legs
     const bodyY = base.y - 12 - bob;
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(base.x - 3, bodyY + 9);
+    ctx.lineTo(base.x - 3 - walkStride * 4, base.y + 1);
+    ctx.moveTo(base.x + 3, bodyY + 9);
+    ctx.lineTo(base.x + 3 + walkStride * 4, base.y + 1);
+    ctx.stroke();
+
+    // Body / Torso
     ctx.fillStyle = ent.shirt || '#2563EB';
     ctx.beginPath();
-    ctx.roundRect(base.x - 8, bodyY - 6, 16, 17, 6);
+    ctx.roundRect(base.x - 8, bodyY - 6, 16, 16, 6);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Animated Arms (swinging when walking, typing motion at desk)
+    const armOffset = isWalking ? walkStride * 4.5 : Math.sin(animTick * 0.35 + ent.gx) * 1.8;
+    ctx.strokeStyle = ent.shirt || '#2563EB';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(base.x - 8, bodyY - 2);
+    ctx.lineTo(base.x - 11, bodyY + 4 + armOffset);
+    ctx.moveTo(base.x + 8, bodyY - 2);
+    ctx.lineTo(base.x + 11, bodyY + 4 - armOffset);
     ctx.stroke();
 
     // Head
@@ -549,12 +685,30 @@
     ctx.arc(base.x, headY - 2.5, 8.5, Math.PI, Math.PI * 2);
     ctx.fill();
 
-    // AI Badge Antenna Dot for AI Staff
+    // AI Badge Antenna Dot + Orbit Sparkle for AI Staff
     if (ent.type === 'ai') {
       ctx.fillStyle = '#38BDF8';
       ctx.beginPath();
       ctx.arc(base.x + 8, headY - 7, 3.2, 0, Math.PI * 2);
       ctx.fill();
+      if (ent.status === 'working' || !isWalking) {
+        const sx = base.x + 8 + Math.cos(animTick * 0.14) * 5.5;
+        const sy = headY - 7 + Math.sin(animTick * 0.14) * 3.5;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.beginPath(); ctx.arc(sx, sy, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Carrying item badge (doc / coffee)
+    if (ent.carrying === 'doc') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#D71920';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(base.x + 9, bodyY - 3, 7, 9);
+      ctx.strokeRect(base.x + 9, bodyY - 3, 7, 9);
+    } else if (ent.carrying === 'coffee') {
+      ctx.fillStyle = '#92400E';
+      ctx.beginPath(); ctx.arc(base.x + 11, bodyY + 1, 3.2, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -573,8 +727,27 @@
       } else {
         ent.gx += (dx / dist) * speed;
         ent.gy += (dy / dist) * speed;
+        if (animTick % 6 === 0) {
+          particles.push({ gx: ent.gx, gy: ent.gy, life: 1.0 });
+        }
       }
     });
+  }
+
+  function drawParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life -= 0.04;
+      if (pt.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      const p = iso(pt.gx, pt.gy, 8.5);
+      ctx.fillStyle = `rgba(148, 163, 184, ${pt.life * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.5 * pt.life, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function progressColor(pct, type) {
@@ -628,9 +801,13 @@
     // Olive partition wall near AI Secretary (like reference image)
     drawIsoBox(2.8, 0.5, 0.25, 3.0, 26, '#849B64', '#6A804D', '#56693D');
 
+    // Animated Data Streams & Walking Dust
+    drawDataStreams();
+    drawParticles();
+
     // Desks
-    AI_DESKS.forEach(d => drawDesk(d.gx, d.gy, false));
-    drawDesk(10.7, 2.2, true); // Executive Desk
+    AI_DESKS.forEach((d, idx) => drawDesk(d.gx, d.gy, false, idx));
+    drawDesk(10.7, 2.2, true, 99); // Executive Desk
     drawMeetingTable();
     drawLounge();
 
@@ -687,7 +864,7 @@
           <div class="p-2 mb-2 rounded border bg-body-tertiary">
             <div class="d-flex justify-content-between align-items-center" style="font-size:0.74rem;">
               <a href="${wi.url}" class="text-truncate fw-semibold text-body text-decoration-none me-1">${escapeHtml(wi.title)}</a>
-              <span class="badge bg-light text-dark border">${wi.progress}%</span>
+              <span class="badge bg-light text-dark border text-capitalize flex-shrink-0">${wi.status ? escapeHtml(wi.status) + ' • ' : ''}${wi.progress}%</span>
             </div>
             <div class="progress mt-1" style="height:4px;">
               <div class="progress-bar" style="width:${wi.progress}%;background:${progressColor(wi.progress, ent.type)};"></div>
@@ -768,8 +945,65 @@
   });
 
   document.getElementById('btnResetPositions').addEventListener('click', () => {
-    entities.forEach(ent => sendEntityTo(ent.id, 'home'));
+    entities.forEach(ent => {
+      ent.autoBusy = false;
+      ent.carrying = '';
+      if (ent.originalBubble) ent.bubble = ent.originalBubble;
+      sendEntityTo(ent.id, 'home', ent.originalBubble, true, '');
+    });
   });
+
+  const btnAuto = document.getElementById('btnToggleAutoActivity');
+  if (btnAuto) {
+    btnAuto.addEventListener('click', () => {
+      autoActivityEnabled = !autoActivityEnabled;
+      btnAuto.className = autoActivityEnabled
+        ? 'btn btn-success btn-sm shadow-sm'
+        : 'btn btn-outline-secondary btn-sm shadow-sm';
+      btnAuto.innerHTML = autoActivityEnabled
+        ? '<i class="fa-solid fa-bolt me-1"></i>Auto Aktivitas: ON'
+        : '<i class="fa-solid fa-pause me-1"></i>Auto Aktivitas: OFF';
+    });
+  }
+
+  function runAutonomousActivity() {
+    if (!autoActivityEnabled || entities.length === 0) return;
+    const movingCount = entities.filter(e => e.autoBusy || (e.waypoints && e.waypoints.length > 0)).length;
+    if (movingCount >= 3) return;
+
+    const idle = entities.filter(e => !e.autoBusy && (!e.waypoints || e.waypoints.length === 0));
+    if (!idle.length) return;
+
+    const ent = idle[Math.floor(Math.random() * idle.length)];
+    const scenarios = ent.type === 'ai'
+      ? [
+          { dest: 'executive', bubble: 'Menyerahkan laporan ke Pimpinan', carrying: 'doc' },
+          { dest: 'meeting', bubble: 'Koordinasi tugas di Ruang Rapat', carrying: 'doc' },
+          { dest: 'lounge', bubble: 'Sinkronisasi data Posko & UDD', carrying: 'sync' }
+        ]
+      : [
+          { dest: 'meeting', bubble: 'Koordinasi tim di Ruang Rapat', carrying: 'doc' },
+          { dest: 'lounge', bubble: 'Rehat kopi sejenak di Lounge', carrying: 'coffee' },
+          { dest: ent.is_head ? 'meeting' : 'executive', bubble: ent.is_head ? 'Meninjau progres rapat' : 'Laporan progres ke Pimpinan', carrying: 'doc' }
+        ];
+    const pick = scenarios[Math.floor(Math.random() * scenarios.length)];
+    ent.autoBusy = true;
+    sendEntityTo(ent.id, pick.dest, pick.bubble, true, pick.carrying);
+
+    setTimeout(() => {
+      if (!entities.includes(ent)) return;
+      sendEntityTo(ent.id, 'home', ent.originalBubble || ent.bubble, true, '');
+      setTimeout(() => {
+        ent.autoBusy = false;
+        ent.carrying = '';
+        if (ent.originalBubble) ent.bubble = ent.originalBubble;
+        rebuildBubbles();
+      }, 2800);
+    }, 6500 + Math.floor(Math.random() * 3000));
+  }
+
+  setTimeout(runAutonomousActivity, 1500);
+  setInterval(runAutonomousActivity, 4500);
 
   document.getElementById('btnSimulateOrch').addEventListener('click', () => {
     const j = entities.find(e => e.slug === 'ai-journalist');
