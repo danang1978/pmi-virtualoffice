@@ -27,6 +27,11 @@ $statusBadge = static function (string $st): string {
         <i class="fa-regular fa-copy"></i>
       </button>
     </div>
+    <?php if ($canManage): ?>
+    <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalSharePresensiWa">
+      <i class="fa-brands fa-whatsapp me-1"></i>Share ke Grup WA
+    </button>
+    <?php endif; ?>
     <a href="<?= e($publicPresensiUrl) ?>" target="_blank" rel="noopener" class="btn btn-pmi btn-sm">
       <i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Buka Halaman Presensi
     </a>
@@ -500,6 +505,57 @@ $statusBadge = static function (string $st): string {
     </div>
   </div>
 </div>
+
+<?php if ($canManage): ?>
+<!-- Modal Share Link & Tata Cara Presensi ke Grup WA -->
+<div class="modal fade" id="modalSharePresensiWa" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form method="POST" action="<?= e(url('/presensi-posko/share-wa')) ?>" class="modal-content">
+      <?= csrf_field() ?>
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold"><i class="fa-brands fa-whatsapp text-success me-2"></i>Share Link &amp; Tata Cara Presensi ke Grup WhatsApp</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-5">
+            <label class="form-label small fw-semibold mb-1">Pilih Grup WA Tujuan (bisa lebih dari 1)</label>
+            <div class="border rounded p-2 bg-body-tertiary mb-2" style="max-height:200px;overflow:auto;">
+              <?php if (empty($waGroups)): ?>
+                <div class="text-muted small py-2 text-center">Belum ada grup WA tersinkron. Gunakan JID manual di bawah atau sinkronkan grup di menu WhatsApp AI Chatbot.</div>
+              <?php else: ?>
+                <?php foreach ($waGroups as $wg): ?>
+                <label class="form-check small mb-1" style="cursor:pointer;">
+                  <input class="form-check-input" type="checkbox" name="group_jids[]" value="<?= e($wg['jid']) ?>">
+                  <span class="fw-semibold"><?= e($wg['name']) ?></span>
+                </label>
+                <?php endforeach; ?>
+              <?php endif; ?>
+            </div>
+            <label class="form-label small fw-semibold mb-1">JID Grup Tambahan (opsional)</label>
+            <input type="text" name="manual_group_jids" class="form-control form-control-sm mb-2" placeholder="120363xxxx@g.us (pisahkan koma)">
+            <label class="form-label small fw-semibold mb-1">Nomor WA Pribadi Tujuan (opsional)</label>
+            <input type="text" name="manual_phones" class="form-control form-control-sm" placeholder="0812xxxx, 0818xxxx">
+          </div>
+          <div class="col-md-7">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-semibold mb-0">Isi Pesan (Link &amp; Tata Cara Presensi)</label>
+              <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="navigator.clipboard.writeText(document.getElementById('sharePresensiMessage').value);this.innerHTML='<i class=\'fa-solid fa-check me-1\'></i>Tersalin';">
+                <i class="fa-regular fa-copy me-1"></i>Salin Pesan
+              </button>
+            </div>
+            <textarea name="share_message" id="sharePresensiMessage" rows="15" class="form-control form-control-sm font-monospace" style="font-size:0.78rem;"><?= e((string) ($defaultShareMessage ?? '')) ?></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+        <button type="submit" class="btn btn-success btn-sm fw-semibold"><i class="fa-brands fa-whatsapp me-1"></i>Kirim ke Grup WA Sekarang</button>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>

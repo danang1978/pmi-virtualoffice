@@ -357,7 +357,24 @@ final class PresensiPoskoController
             'units' => array_column($units, 'unit_label'),
             'publicPresensiUrl' => $baseUrl . '/presensi',
             'webhookVerifyUrl' => $baseUrl . '/api/presensi/verify-webhook',
+            'waGroups' => WhatsAppBotController::getKnownGroups(),
+            'defaultShareMessage' => PresensiPoskoService::composeShareGuideMessage($settings),
         ]);
+    }
+
+    /**
+     * Share Presensi Link & Tata Cara to selected WA Groups/Numbers: POST /presensi-posko/share-wa
+     */
+    public function shareToWa(Request $request): void
+    {
+        $groupJids = is_array($request->body['group_jids'] ?? null) ? $request->body['group_jids'] : [];
+        $manualGroups = (string) $request->input('manual_group_jids', '');
+        $manualPhones = (string) $request->input('manual_phones', '');
+        $message = (string) $request->input('share_message', '');
+
+        $res = PresensiPoskoService::shareGuideToWa($groupJids, $manualGroups, $manualPhones, $message, (int) Auth::id());
+        flash($res['success'] ? 'success' : 'error', (string) $res['message']);
+        Response::redirect('/presensi-posko');
     }
 
     /**

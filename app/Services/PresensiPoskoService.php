@@ -5,6 +5,7 @@ namespace App\Services;
 
 use App\Controllers\EmployeesController;
 use App\Controllers\NataruPoskoController;
+use App\Controllers\WhatsAppBotController;
 use App\Core\AuditLogger;
 use App\Core\Database;
 use App\Core\RateLimiter;
@@ -1248,6 +1249,115 @@ final class PresensiPoskoService
             'per_page' => $perPage,
             'total_pages' => $totalPages,
         ];
+    }
+
+    public static function composeShareGuideMessage(?array $settings = null): string
+    {
+        $settings = $settings ?? self::getSettings();
+        $link = self::getPublicBaseUrl() . '/presensi';
+        $namaPosko = (string) ($settings['nama_posko'] ?? 'Posko PMI Provinsi Jawa Tengah');
+        $radius = max(10, (int) ($settings['radius_meter'] ?? 100));
+        $expiry = max(1, (int) ($settings['session_expiry_days'] ?? 30));
+        $geofenceInfo = !empty($settings['geofence_enabled'])
+            ? "Radius area posko: *{$radius} meter*"
+            : 'Geofencing radius: *Fleksibel (koordinat tetap dicatat)*';
+        $jadwalInfo = !empty($settings['jadwal_enabled'])
+            ? "\n⏰ *Jam Piket:* " . substr((string) ($settings['jadwal_mulai'] ?? '08:00'), 0, 5) . ' – ' . substr((string) ($settings['jadwal_selesai'] ?? '16:00'), 0, 5) . ' WIB'
+            : '';
+
+        return "📍 *INFORMASI & TATA CARA PRESENSI PETUGAS PIKET POSKO*\n"
+            . "*{$namaPosko}*\n\n"
+            . "🔗 *Link Presensi (1 Link untuk Semua Petugas):*\n{$link}\n\n"
+            . "📌 *Ketentuan Lokasi & Sesi:*\n"
+            . "• {$geofenceInfo}\n"
+            . "• Sesi verifikasi berlaku *{$expiry} hari* per perangkat{$jadwalInfo}\n\n"
+            . "📋 *TATA CARA PRESENSI:*\n"
+            . "*A. Penggunaan Pertama Kali (Verifikasi 1x):*\n"
+            . "1. Buka link presensi di atas.\n"
+            . "2. Tekan tombol *VERIFIKASI MELALUI WHATSAPP*.\n"
+            . "3. Kirim pesan kode verifikasi yang sudah terisi otomatis (jangan ubah kodenya).\n"
+            . "4. Klik link balasan yang dikirim Bot WhatsApp PMI (atau kembali ke browser) — identitas Anda akan tampil otomatis.\n\n"
+            . "*B. Check-In & Check-Out Piket:*\n"
+            . "1. Pastikan GPS/Lokasi HP aktif dan izinkan akses lokasi di browser.\n"
+            . "2. Pastikan berada di area posko (status *Lokasi Valid*).\n"
+            . "3. Tekan *CHECK-IN PIKET POSKO* saat mulai bertugas.\n"
+            . "4. Tekan *CHECK-OUT PIKET POSKO* saat selesai bertugas (durasi piket tercatat otomatis).\n\n"
+            . "ℹ️ _Pada penggunaan berikutnya di HP/browser yang sama, tidak perlu verifikasi WhatsApp ulang selama sesi masih aktif._\n"
+            . "⚠️ _Jika nomor WA belum terdaftar atau berganti nomor, silakan hubungi Admin Virtual Office._";
+    }
+
+    public static function shareGuideToWa(
+        array $groupJids,
+        string $manualGroupJids,
+        string $manualPhones,
+        ?string $customMessage,
+        int $adminId
+    ): array {
+        self::ensureTablesExist();
+        $targets = [];
+
+        foreach ($groupJids as $gj) {
+            $gj = trim((string) $gj);
+            if ($gj !== '') {
+                $targets[$gj] = 'group';
+            }
+        }
+        foreach ((preg_split('/[\r\n,;]+/', $manualGroupJids) ?: []) as $mg) {
+            $mg = trim($mg);
+            if ($mg !== '') {
+                if (!str_contains($mg, '@')) {
+                    $mg .= '@g.us';
+                }
+                $targets[$mg] = 'group';
+            }
+        }
+        foreach ((preg_split('/[\r\n,;]+/', $manualPhones) ?: []) as $mp) {
+            $norm = EmployeesController::normalizeWaPhone(trim($mp));
+            if ($norm !== null) {
+                $targets[$norm] = 'private';
+            }
+        }
+
+        if (empty($targets)) {
+            return ['success' => false, 'sent' => 0, 'message' => 'Pilih minimal satu grup WhatsApp atau masukkan nomor WA tujuan.'];
+        }
+
+        $msg = trim((string) $customMessage);
+        if ($msg === '') {
+            $msg = self::composeShareGuideMessage();
+        }
+
+        $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
+        $sent = 0;
+        $errors = [];
+
+        foreach ($targets as $target => $type) {
+            $res = WhatsAppBotController::sendWagwStatic($waSettings, (string) $target, $msg);
+            if (!empty($res['success'])) {
+                $sent++;
+            } else {
+                $errors[] = "{$target}: " . ($res['error'] ?? 'Gagal');
+            }
+            try {
+                Database::insert('wa_messages', [
+                    'chat_type' => $type,
+                    'chat_jid' => (string) $target,
+                    'sender_name' => 'Share Link Presensi Posko',
+                    'incoming_text' => '[Share Link & Tata Cara Presensi Posko]',
+                    'reply_text' => $msg,
+                    'model_used' => 'Presensi Piket Posko',
+                    'status' => !empty($res['success']) ? 'outbound_manual' : 'error',
+                    'reason' => !empty($res['success']) ? 'Link & tata cara presensi dibagikan ke WA' : ($res['error'] ?? 'Gagal'),
+                ]);
+            } catch (Throwable) {
+            }
+        }
+
+        if ($sent > 0) {
+            AuditLogger::log('presensi_link_shared', 'presensi_posko', 'presensi_settings', '1', "Membagikan link & tata cara presensi ke {$sent} tujuan WA");
+            return ['success' => true, 'sent' => $sent, 'message' => "Link & tata cara presensi berhasil dikirim ke {$sent} tujuan WhatsApp!"];
+        }
+        return ['success' => false, 'sent' => 0, 'message' => 'Gagal mengirim ke WhatsApp: ' . implode('; ', $errors)];
     }
 
     private static function logVerification(

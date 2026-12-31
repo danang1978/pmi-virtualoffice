@@ -534,9 +534,34 @@ $hasCheckOut = !empty($todayLog['checkout_at']);
       </script>
     <?php endif; ?>
 
+    <!-- Informasi & Tata Cara Presensi -->
+    <div class="card-clean mt-2">
+      <a class="d-flex justify-content-between align-items-center text-decoration-none text-dark fw-bold small" data-bs-toggle="collapse" href="#tataCaraPresensi" role="button" aria-expanded="false">
+        <span><i class="fa-solid fa-circle-question text-danger me-1"></i>Informasi &amp; Tata Cara Presensi</span>
+        <i class="fa-solid fa-chevron-down text-muted"></i>
+      </a>
+      <div class="collapse mt-2" id="tataCaraPresensi">
+        <div class="small text-muted border-top pt-2" style="line-height:1.55;">
+          <div class="mb-2">
+            <strong>1. Verifikasi Identitas (Cukup 1x):</strong>
+            Petugas cukup verifikasi melalui WhatsApp pada penggunaan pertama atau saat sesi berakhir. Identitas tampil otomatis dari data Pegawai/Relawan PMI Jateng.
+          </div>
+          <div class="mb-2">
+            <strong>2. Izin Lokasi &amp; Geofencing:</strong>
+            Aktifkan GPS HP dan izinkan akses lokasi browser. Presensi hanya dapat dilakukan jika posisi Anda berada dalam radius <strong><?= $radiusMeter ?> meter</strong> dari <strong><?= e($namaPosko) ?></strong><?= !$geofenceOn ? ' (geofencing sedang nonaktif)' : '' ?>.
+          </div>
+          <div class="mb-0">
+            <strong>3. Check-In &amp; Check-Out:</strong>
+            Tekan <strong>CHECK-IN</strong> saat mulai bertugas dan tekan <strong>CHECK-OUT</strong> saat selesai bertugas pada halaman yang sama. Durasi piket dihitung otomatis oleh server.
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="text-center text-muted mt-3" style="font-size:0.74rem;">
       &copy; <?= date('Y') ?> PMI Provinsi Jawa Tengah &bull; Virtual Office Presensi Piket Posko
     </div>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>
