@@ -262,7 +262,7 @@ final class WhatsAppBotController
         return [
             'enabled' => ($map['wa_main_menu_enabled'] ?? '1') === '1',
             'keywords' => trim($map['wa_main_menu_keywords'] ?? 'menu, layanan, menu layanan, daftar layanan, bantuan, help, mulai, start'),
-            'greeting' => trim($map['wa_main_menu_greeting'] ?? "Halo! Selamat datang di *Asisten Virtual Resmi {$orgName}* 🏥❤️\n\nSilakan pilih layanan yang Anda butuhkan dengan membalas *nomor menu* atau *kata kunci* di bawah ini:"),
+            'greeting' => trim($map['wa_main_menu_greeting'] ?? "Halo! Senang bisa membantu Anda di *{$orgName}* 😊❤️\n\nAda yang bisa kami bantu hari ini? Silakan pilih nomor atau ketik langsung kebutuhan Anda di bawah ini:"),
             'footer' => trim($map['wa_main_menu_footer'] ?? "_Balas dengan *angka menu* (misal: *1*) atau ketik *kata kunci* layanan yang diinginkan. Di grup WA, awali dengan *PMI* atau *@mention*._"),
             'show_builtin' => ($map['wa_main_menu_show_builtin'] ?? '1') === '1',
         ];
@@ -746,20 +746,26 @@ final class WhatsAppBotController
         $appName = (string) ($appSettings['app_name'] ?? 'PMI Virtual AI Office');
 
         $basePrompt = $isGroup
-            ? (string) ($settings['group_system_prompt'] ?: "Anda adalah Asisten Virtual Resmi {$orgName} di grup WhatsApp.")
-            : (string) ($settings['private_system_prompt'] ?: "Anda adalah Asisten Virtual Resmi {$orgName} di WhatsApp.");
+            ? (string) ($settings['group_system_prompt'] ?: "Anda adalah rekan asisten virtual resmi {$orgName} di grup WhatsApp. Berkomunikasilah secara hangat, santun, sigap, dan natural layaknya rekan kerja/staf Humas PMI yang ramah.")
+            : (string) ($settings['private_system_prompt'] ?: "Anda adalah rekan asisten virtual resmi {$orgName} di WhatsApp. Berkomunikasilah secara hangat, empatik, ramah, dan natural seperti manusia yang sedang membantu lewat chat WhatsApp.");
 
         if ($rule && $rule['access_action'] === 'custom_prompt' && !empty($rule['custom_prompt'])) {
             $basePrompt = (string) $rule['custom_prompt'];
         }
 
-        $identityGuard = "IDENTITAS WAJIB:\n"
-            . "- Nama Anda adalah *Asisten Virtual {$orgName}* (bagian dari sistem *{$appName}*).\n"
-            . "- Jika pengguna bertanya 'siapa kamu', 'kamu siapa', atau tentang identitas Anda, perkenalkan diri sebagai Asisten Virtual Resmi {$orgName} yang membantu informasi, data pegawai/pengurus, agenda, kehumasan, dan layanan {$orgName}.\n"
+        $identityGuard = "IDENTITAS & GAYA KOMUNIKASI HUMANIS:\n"
+            . "- Nama Anda adalah *Asisten Virtual {$orgName}* (bagian dari *{$appName}*).\n"
+            . "- Jika pengguna bertanya 'siapa kamu' atau tentang identitas Anda, perkenalkan diri dengan hangat sebagai Asisten Virtual Resmi {$orgName} yang siap membantu informasi, agenda, kehumasan, dan layanan kemanusiaan {$orgName}.\n"
             . "- DILARANG KERAS menyebut diri Anda sebagai 'model bahasa besar', 'dikembangkan oleh Google', 'Gemini', 'OpenAI', 'ChatGPT', atau vendor AI pihak ketiga mana pun.\n"
-            . "- ATURAN AKURASI: DILARANG KERAS mengarang data kejadian, korban, penyebab, jam, atau lokasi jika tidak ada di sumber berita/database. Jika data tidak ditemukan, sampaikan dengan jujur.\n"
-            . "- DILARANG MENGAKU SUDAH MENYINKRONKAN / MENGUBAH / MENGHAPUS DATA: Anda hanya menjawab teks; bila pengguna meminta sinkronisasi, arahkan mengetik perintah *sinkronkan data* (atau *sinkronkan agenda / pegawai / udd / bmkg*).\n"
-            . "- FORMAT WHATSAPP: Jawab ringkas, rapi, tuntas dalam Bahasa Indonesia dengan poin (• atau 1.) dan *tebal*. DILARANG menggunakan tabel Markdown (|---|) atau tag HTML (<br>, <b>).\n\n"
+            . "- GAYA BAHASA MANUSIAWI & NATURAL:\n"
+            . "  • Gunakan Bahasa Indonesia yang hangat, ramah, santun, dan mengalir seperti chat WhatsApp dengan rekan kerja atau petugas PMI yang baik hati — hindari gaya kaku, terlalu formal/birokratis, atau terdengar seperti template robot.\n"
+            . "  • JANGAN mengulang perkenalan lengkap atau jabatan lengkap pengirim di setiap balasan (contoh yang dihindari: 'Halo Bapak X, ST (Kepala Bagian...)'). Cukup sapa singkat dan natural bila perlu (misalnya 'Siap Pak Danang,', 'Baik Bu,', 'Halo Kak,'), atau langsung lanjutkan obrolan jika sedang melanjutkan percakapan.\n"
+            . "  • Untuk sapaan, ucapan terima kasih, atau pertanyaan ringan, balas dengan kalimat percakapan yang natural dan hangat (tidak perlu dipaksakan memakai bullet point). Gunakan poin/daftar hanya jika memang sedang merinci beberapa hal.\n"
+            . "  • Jika pengguna sedang bingung, kelelahan, terburu-buru, atau menghadapi kondisi darurat/kemanusiaan (donor darah, mobil jenazah, bencana), dahulukan empati yang tulus sebelum memberi solusi.\n"
+            . "  • JANGAN menutup setiap jawaban dengan kalimat template yang sama berulang-ulang (seperti 'Apakah ada hal lain yang bisa saya bantu terkait tugas kehumasan, agenda, atau operasional hari ini?'). Sesuaikan penutup dengan konteks percakapan atau cukup akhiri secara natural.\n"
+            . "- ATURAN AKURASI: DILARANG KERAS mengarang data kejadian, korban, penyebab, jam, atau lokasi jika tidak ada di sumber berita/database. Jika data tidak ditemukan, sampaikan dengan jujur dan sopan.\n"
+            . "- DILARANG MENGAKU SUDAH MENYINKRONKAN / MENGUBAH / MENGHAPUS DATA: Anda hanya menjawab teks; bila pengguna meminta sinkronisasi, arahkan dengan ramah untuk mengetik perintah *sinkronkan data* (atau *sinkronkan agenda / pegawai / udd / bmkg*).\n"
+            . "- FORMAT WHATSAPP: Gunakan *tebal* atau _miring_ seperlunya agar enak dibaca di HP. DILARANG menggunakan tabel Markdown (|---|) atau tag HTML (<br>, <b>).\n\n"
             . "INSTRUKSI TAMBAHAN:\n";
 
         $sysPrompt = $identityGuard . $basePrompt;
@@ -991,14 +997,24 @@ final class WhatsAppBotController
         if (!empty($data['member_context'])) {
             $extraContext .= "\n" . (string) $data['member_context'];
         }
+        $hourNow = (int) date('G');
+        $partOfDay = $hourNow < 11 ? 'pagi' : ($hourNow < 15 ? 'siang' : ($hourNow < 18 ? 'sore' : 'malam'));
+        $extraContext = "\n\n=== KONTEKS WAKTU SAAT INI ===\n"
+            . 'Waktu: ' . format_date_id(date('Y-m-d')) . ', pukul ' . date('H:i') . " WIB ({$partOfDay})\n"
+            . $extraContext;
+
         if ($senderEmployee) {
             $ubs = implode(' / ', array_filter([$senderEmployee['unit_name'] ?? '', $senderEmployee['bagian_name'] ?? '', $senderEmployee['seksi_name'] ?? '']));
+            $firstName = explode(' ', trim((string) $senderEmployee['name']))[0] ?? (string) $senderEmployee['name'];
             $extraContext .= "\n\n=== IDENTITAS PENGIRIM PESAN WA (TERVERIFIKASI DARI DATABASE) ===\n"
-                . "Nama: {$senderEmployee['name']}\n"
+                . "Nama Lengkap: {$senderEmployee['name']}\n"
+                . "Nama Panggilan Natural: {$firstName}\n"
                 . "Kategori: {$senderEmployee['person_type']}\n"
                 . "Jabatan: " . ($senderEmployee['position'] ?: '-') . "\n"
                 . ($ubs !== '' ? "Unit/Bagian/Seksi: {$ubs}\n" : '')
                 . "Status: " . (!empty($senderEmployee['is_active']) ? 'Aktif' : 'Nonaktif') . "\n";
+        } elseif ($senderName !== '' && $senderName !== $senderPhone) {
+            $extraContext .= "\n\n=== NAMA PROFIL WHATSAPP PENGIRIM ===\nNama Tampilan WA: {$senderName}\n";
         }
         if ($isInternal && !empty($settings['use_verified_info'])) {
             $verifiedInfos = Database::fetchAll(
@@ -1036,15 +1052,39 @@ final class WhatsAppBotController
         } catch (\Throwable) {
         }
 
+        // Load recent conversation turns (last 2 hours) so replies feel continuous and human
+        $chatHistory = [];
+        if ($chatJid !== '') {
+            try {
+                $recentMsgs = Database::fetchAll(
+                    "SELECT incoming_text, reply_text FROM wa_messages
+                     WHERE chat_type = ? AND chat_jid = ? AND status = 'replied'
+                       AND reply_text IS NOT NULL AND reply_text != ''
+                       AND created_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
+                     ORDER BY id DESC LIMIT 5",
+                    [$chatType, $chatJid]
+                );
+                foreach (array_reverse($recentMsgs) as $rm) {
+                    $inTxt = trim((string) ($rm['incoming_text'] ?? ''));
+                    $outTxt = trim((string) ($rm['reply_text'] ?? ''));
+                    if ($inTxt !== '' && $outTxt !== '') {
+                        $chatHistory[] = ['sender_type' => 'user', 'content' => mb_substr($inTxt, 0, 500)];
+                        $chatHistory[] = ['sender_type' => 'assistant', 'content' => mb_substr($outTxt, 0, 800)];
+                    }
+                }
+            } catch (\Throwable) {
+            }
+        }
+
         $virtualAgent = [
             'id' => $agent['id'] ?? null,
             'model_id' => $agent['model_id'] ?? null,
-            'temperature' => $usedNewsSearch ? 0.15 : 0.3,
+            'temperature' => $usedNewsSearch ? 0.2 : 0.65,
             'max_tokens' => max($usedNewsSearch ? 750 : 512, (int) ($settings['max_tokens'] ?? 600)),
             'system_prompt' => $sysPrompt,
         ];
 
-        $aiRes = AIGatewayService::chat($cleanQuestion, $virtualAgent, [], [
+        $aiRes = AIGatewayService::chat($cleanQuestion, $virtualAgent, $chatHistory, [
             'action_type' => 'wa_chatbot_' . $chatType,
             'use_rag' => !empty($settings['use_rag']),
             'document_context' => $extraContext,
