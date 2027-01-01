@@ -1167,6 +1167,8 @@ final class NataruPoskoController
 
         $tglId = format_date_id((string) $u['report_date']);
         $photoCount = count($photos);
+        $infografisUrl = rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . '/infografis/posko-nataru';
+        $pelaporLabel = !empty($u['petugas_nama']) ? trim((string) $u['petugas_nama']) : ('Tim ' . ($posko['pmi_cabang'] ?: 'Posko'));
         $msg = "📋 *UPDATE LAYANAN HARIAN POSKO NATARU — PMI JATENG*\n\n"
             . "• *Posko:* *{$posko['nama_posko']}* ({$posko['pmi_cabang']})\n"
             . "• *Tanggal / Shift:* {$tglId} ({$u['shift_label']})\n"
@@ -1176,7 +1178,8 @@ final class NataruPoskoController
             . (!empty($u['kendala']) ? "• *Kendala:* {$u['kendala']}\n" : '')
             . (!empty($u['petugas_nama']) ? "• *Pelapor:* {$u['petugas_nama']}" . (!empty($u['petugas_hp']) ? " ({$u['petugas_hp']})" : '') . "\n" : '')
             . ($photoCount > 0 ? "• *Foto Kegiatan:* 📸 {$photoCount} foto tersimpan di dashboard\n" : '')
-            . "\n🔗 Lihat Galeri & Rekap: " . rtrim((string) \App\Core\Env::get('APP_URL', url('/')), '/') . '/posko-nataru';
+            . "\n🙏 Terima kasih *{$pelaporLabel}* ({$posko['pmi_cabang']}) atas laporan update layanan hariannya. Semoga selalu sehat dan lancar dalam bertugas!"
+            . "\n📊 Infografis & Galeri Foto dapat dilihat di:\n🔗 {$infografisUrl}";
 
         $waSettings = Database::fetch('SELECT * FROM wa_bot_settings WHERE id = 1') ?: [];
         foreach ($targets as $target => $cType) {
